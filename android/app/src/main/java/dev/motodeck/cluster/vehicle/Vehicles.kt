@@ -153,7 +153,7 @@ object Vehicles {
     )
 
     // 注意：这是 450R（ThinkerRide 仪表），不是 450RR 曼岛一代（亿连蓝牙，[KOVE_450RR_MAN_ISLAND_1]）
-    val KOVE_450R = thinkerRide("kove-450r-thinkerride", "450R（曼岛一代，ThinkerRide 仪表）", 1280, 640)
+    val KOVE_450R = thinkerRide("kove-450r-thinkerride", "450R（ThinkerRide 仪表）", 1280, 640)
     val KOVE_450_RALLY = thinkerRide("kove-450-rally", "450 Rally", 1280, 640)
     val KOVE_800X = thinkerRide("kove-800x-thinkerride", "800X（ThinkerRide 仪表）", 600, 1024)
 

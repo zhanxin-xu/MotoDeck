@@ -447,7 +447,7 @@ flowchart LR
 | PXC（亿连 / CarbitLink 的 RV 投屏，TCP） | 亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组 | [凯越 450RR 曼岛一代](vehicles/kove-450rr-man-island-1.md) | 已移植，待实车测试 |
 | PXC，亿连 Wi‑Fi 族的 6 种方言（[说明](vehicles/easyconn-family.md)） | 手机加入仪表的 Wi‑Fi 直连组；部分车型也可连仪表热点 | 本田 / 新大洲本田 4 款、赛科龙 RT150E、春风 7 款、贝纳利 2 款、无极 2 款、升仕 4 款、钱江 SRT550、凯越 450RR 高性能版，共 22 款（[车型表](vehicles/README.md)） | 已移植，待实车测试（实验） |
 | PXC 厂商自家 App 分支，5 种方言（[说明](vehicles/pxc-vendor-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 台铃 4.3 寸（JPEG）、极核 6.2 寸 / AE5i Pro / SE+ / AE2 Pro / AE4i Pro+ / AE3 / AE6、钱江赛 450 / 骁 650，共 9 款 | 已移植，待实车测试（实验） |
-| ThinkerRide（TCP 推送 + 蓝牙配对，[说明](vehicles/thinkerride-family.md)） | 手机先连上仪表热点，仪表蓝牙配对后仪表回连 | 凯越 450R（曼岛一代，ThinkerRide 仪表）/ 450 Rally / 800X，共 3 款 | 已移植，待实车测试（实验） |
+| ThinkerRide（TCP 推送 + 蓝牙配对，[说明](vehicles/thinkerride-family.md)） | 手机先连上仪表热点，仪表蓝牙配对后仪表回连 | 凯越 450R（ThinkerRide 仪表）/ 450 Rally / 800X，共 3 款 | 已移植，待实车测试（实验） |
 | 九号 UDP（类 RTP，7 寸再套 KCP，[说明](vehicles/ninebot-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 九号 4.3 寸（JPEG）/ 5 寸 / 7 寸，共 3 款 | 已移植，待实车测试（实验）；车辆蓝牙唤醒未移植 |
 
 亿连 Wi‑Fi 族与 CarWithin 的差异都在方言参数和连接方式里，没有按车型名写的分支（见 [easyconn-family.md](vehicles/easyconn-family.md)）。台铃 / 极核这一支 PXC 的控制流程与亿连相反（默认每个请求都回、没见过的命令判失败），所以做成 PXC 的第二个分支：连接骨架共用（`PxcSessionBase`），收发各自实现、参数各自一份（`PxcVendorVariant`），同样没有车型名分支（见 [pxc-vendor-family.md](vehicles/pxc-vendor-family.md)）。画面格式（H.264 / JPEG）也是车辆配置（`VideoSpec.codec`），编排层按它选编码器。ThinkerRide 是另一套协议（手机监听、仪表回连、手机推送，配对走仪表蓝牙，CarWithin 移植自 MOTO-HUB），三款车只差分辨率（见 [thinkerride-family.md](vehicles/thinkerride-family.md)）。九号三种仪表只差画面方式（UDP 直推 H.264、KCP 可靠发送、JPEG），写成一个参数（见 [ninebot-family.md](vehicles/ninebot-family.md)）。CarWithin 里 Yunmo、凯越 TCP、首驱协议族**尚未移植**。

@@ -58,7 +58,7 @@
 | [极核 AE3 / AE3i](zeeho-ae3.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [极核 AE6 系列](zeeho-ae6.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [钱江 赛 450 / 骁 650](qj-sai450-xiao650.md) | PXC 厂商分支（ZEEHO_SE_PLUS） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
-| [凯越 450R（曼岛一代，ThinkerRide 仪表）](kove-450r-thinkerride.md) | ThinkerRide | 仪表蓝牙 + 仪表热点 | 已移植，待实车测试 |
+| [凯越 450R（ThinkerRide 仪表）](kove-450r-thinkerride.md) | ThinkerRide | 仪表蓝牙 + 仪表热点 | 已移植，待实车测试 |
 | [凯越 450 Rally](kove-450-rally.md) | ThinkerRide | 仪表蓝牙 + 仪表热点 | 已移植，待实车测试 |
 | [凯越 800X（ThinkerRide 仪表）](kove-800x-thinkerride.md) | ThinkerRide | 仪表蓝牙 + 仪表热点 | 已移植，待实车测试 |
 | [九号 4.3 寸仪表车型](ninebot-4-3in.md) | 九号 UDP（JPEG_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
