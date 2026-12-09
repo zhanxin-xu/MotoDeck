@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -74,7 +81,7 @@ fun AddAppsScreen(onBack: () -> Unit) {
             Text("快捷应用已满 ${QuickApps.MAX} 个，先移除一个", color = Moto.Yellow, modifier = Modifier.padding(vertical = 8.dp))
             return@Column
         }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索应用") }, singleLine = true)
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), placeholder = { Text("搜索应用") }, singleLine = true)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (recommended.isNotEmpty()) {
                 item { Section("推荐") }
@@ -106,7 +113,8 @@ private fun AppRow(c: Candidate, picked: MutableList<String>, room: Int) {
         Box(Modifier.size(40.dp)) { AppIcons.get(ctx, c.pkg)?.let { Image(it, null, Modifier.fillMaxSize()) } }
         Spacer(Modifier.size(12.dp))
         Text(c.label, Modifier.weight(1f), fontSize = 15.sp)
-        Checkbox(checked = checked, onCheckedChange = { toggle() }, enabled = canPick)
+        // Checkbox 自带 48dp 点击区域，勾选框比行右边缘缩进 12dp；往右挪 12dp 让它贴齐右边缘
+        Checkbox(checked = checked, onCheckedChange = { toggle() }, enabled = canPick, modifier = Modifier.offset(x = 12.dp))
     }
 }
 
@@ -120,14 +128,25 @@ fun FullscreenScreen(onBack: () -> Unit) {
     androidx.compose.runtime.DisposableEffect(Unit) {
         val old = activity?.requestedOrientation
         activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { if (old != null) activity.requestedOrientation = old }
+        // 全屏时隐藏状态栏和导航栏（从边缘滑动临时呼出），不挡画面和按钮
+        val bars = activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            bars?.show(WindowInsetsCompat.Type.systemBars())
+            if (old != null) activity.requestedOrientation = old
+        }
     }
     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black), contentAlignment = Alignment.Center) {
         val d = display ?: run { Text("没有虚拟屏", color = Moto.TextDim); return@Box }
         VdPreview(d, Modifier.aspectRatio(d.width.toFloat() / d.height, matchHeightConstraintsFirst = true))
-        Row(Modifier.align(Alignment.TopStart).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onBack) { Text("退出全屏") }
-            TextButton(onClick = { d.back() }) { Text("◁ 返回") }
+        // 按钮竖着放在左侧（仪表比手机窄时落在左边黑边里，不挡画面）；避开挖孔
+        Column(
+            Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OverlayButton(OverlayIcon.COLLAPSE, onClick = onBack)
+            OverlayButton(OverlayIcon.BACK, onClick = { d.back() })
         }
     }
 }

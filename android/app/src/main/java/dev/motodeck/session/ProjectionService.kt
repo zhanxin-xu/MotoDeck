@@ -68,6 +68,7 @@ class ProjectionService : Service() {
         when (intent?.action) {
             ACTION_DETACH -> Thread({ detachCluster() }, "cluster-detach").start()
             ACTION_CONNECT -> Thread({ runCatching { dev.motodeck.garage.ClusterConnect.connectCurrent(this) }.onFailure { AppLog.e("连接仪表失败", it) } }, "cluster-connect").start()
+            ACTION_CLOSE -> Thread({ runCatching { clearLastEnd(); closeDisplay(this) }.onFailure { AppLog.e("关闭虚拟屏失败", it) } }, "vd-close").start()
             ACTION_REOPEN -> Thread({ runCatching { reopen(this) }.onFailure { AppLog.e("放回虚拟屏失败", it) } }, "vd-reopen").start()
         }
         if (current.value == null) stopSelf()
@@ -78,6 +79,9 @@ class ProjectionService : Service() {
         scope.cancel()
         super.onDestroy()
     }
+
+    private fun closeAction() = Notification.Action.Builder(null, "关闭虚拟屏",
+        PendingIntent.getService(this, 4, Intent(this, ProjectionService::class.java).setAction(ACTION_CLOSE), PendingIntent.FLAG_IMMUTABLE)).build()
 
     private fun build(d: DisplaySession?, c: ClusterSession?, clusterState: String?): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -93,19 +97,21 @@ class ProjectionService : Service() {
         when (val sa = screenApp.value) {
             is ScreenApp.MovedToPhone -> return b.setContentTitle("${label(this, sa.component)}已切到手机上$black")
                 .setContentText(c?.vehicle?.title ?: "点「放回仪表」把它移回虚拟屏")
-                .addAction(Notification.Action.Builder(null, "放回仪表", reopen).build()).build()
+                .addAction(Notification.Action.Builder(null, "放回仪表", reopen).build()).apply { if (c == null) addAction(closeAction()) }.build()
             is ScreenApp.Exited -> return b.setContentTitle("${label(this, sa.component)}已退出$black")
                 .setContentText(c?.vehicle?.title ?: "虚拟屏上没有应用")
-                .addAction(Notification.Action.Builder(null, "重新打开", reopen).build()).build()
+                .addAction(Notification.Action.Builder(null, "重新打开", reopen).build()).apply { if (c == null) addAction(closeAction()) }.build()
             else -> {}
         }
         val connect = PendingIntent.getService(this, 3, Intent(this, ProjectionService::class.java).setAction(ACTION_CONNECT), PendingIntent.FLAG_IMMUTABLE)
+        // 没连仪表时随时能关掉虚拟屏（上面的应用退出、通知消失）
+        val close = closeAction()
         val end = lastEnd.value
         if (c == null && end != null && end.projecting) {
             // 投屏中仪表断开（如熄火）：虚拟屏和应用保留，一键按地址重连（交互设计 5.5、E14b）
             return b.setContentTitle((if (end.reconnectFailed) "没连上仪表。" else "仪表已断开。") + end.vehicle.link.prepareHint)
                 .setContentText(listOfNotNull(end.vehicle.title, appName).joinToString(" · "))
-                .addAction(Notification.Action.Builder(null, "重新连接", connect).build()).build()
+                .addAction(Notification.Action.Builder(null, "重新连接", connect).build()).addAction(close).build()
         }
         if (c != null) {
             b.setContentTitle(clusterState ?: "连接 ${c.vehicle.title}…")
@@ -116,6 +122,7 @@ class ProjectionService : Service() {
             b.setContentTitle("MotoDeck · 虚拟屏" + (appName?.let { "：$it" } ?: ""))
                 .setContentText(d?.let { "${it.width}×${it.height}，未连接仪表" } ?: "准备中")
             if (dev.motodeck.garage.Garage.current != null) b.addAction(Notification.Action.Builder(null, "连接仪表", connect).build())
+            b.addAction(close)
         }
         return b.build()
     }
@@ -126,10 +133,21 @@ class ProjectionService : Service() {
         private const val ACTION_DETACH = "dev.motodeck.action.DETACH_CLUSTER"
         private const val ACTION_REOPEN = "dev.motodeck.action.REOPEN_APP"
         private const val ACTION_CONNECT = "dev.motodeck.action.CONNECT_CLUSTER"
+        private const val ACTION_CLOSE = "dev.motodeck.action.CLOSE_DISPLAY"
         private const val POLL_MS = 2000L
 
-        /** 没有车时的默认尺寸：方便在手机上用（交互设计 5.4）。 */
-        val PHONE_DISPLAY = DisplaySpec(1280, 720, 160)
+        /**
+         * 没连仪表时虚拟屏用多大（交互设计 5.4）：有当前车辆就按这台车的仪表建（和上车后看到的一样，连上时不用再调整）；
+         * 没有车就按手机横屏的一半分辨率、同一条规则算 dpi（最短边约 600dp）。
+         * 原来固定 1280×720/160dpi（最短边 720dp），全屏看时字只有手机正常字号的一半左右。
+         */
+        fun defaultSpec(ctx: Context): DisplaySpec {
+            dev.motodeck.garage.Garage.current?.profile?.let { return it.virtualDisplay }
+            val m = ctx.resources.displayMetrics
+            val long = maxOf(m.widthPixels, m.heightPixels) / 2 / 2 * 2
+            val short = minOf(m.widthPixels, m.heightPixels) / 2 / 2 * 2
+            return DisplaySpec.forCluster(long, short, null)
+        }
 
         private val _current = MutableStateFlow<DisplaySession?>(null)
         val current: StateFlow<DisplaySession?> = _current.asStateFlow()
@@ -164,7 +182,8 @@ class ProjectionService : Service() {
 
         /** 确保有虚拟屏：没有就按 [spec] 建，有就就地调整到 [spec]（不重建、不关应用）。在后台线程调用。 */
         @Synchronized
-        fun ensureDisplay(ctx: Context, spec: DisplaySpec = PHONE_DISPLAY): DisplaySession {
+        fun ensureDisplay(ctx: Context, wanted: DisplaySpec? = null): DisplaySession {
+            val spec = wanted ?: defaultSpec(ctx)
             _current.value?.let { it.resize(spec.width, spec.height, spec.dpi); return it }
             val s = DisplaySession(spec.width, spec.height, spec.dpi)
             try {
@@ -182,7 +201,7 @@ class ProjectionService : Service() {
         /** 在虚拟屏上打开（或切到）一个应用；没有虚拟屏就先按 [spec] 建。在后台线程调用。 */
         @Synchronized
         fun openApp(ctx: Context, component: String, landscape: Boolean, spec: DisplaySpec? = null) {
-            val s = _current.value ?: ensureDisplay(ctx, spec ?: PHONE_DISPLAY)
+            val s = _current.value ?: ensureDisplay(ctx, spec)
             synchronized(landscapeByPackage) { landscapeByPackage[component.substringBefore('/')] = landscape }
             s.launch(component, landscape)
             _app.value = component

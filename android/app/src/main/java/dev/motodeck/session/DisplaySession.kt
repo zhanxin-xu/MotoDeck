@@ -45,8 +45,13 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
 
     val spec: dev.motodeck.cluster.vehicle.DisplaySpec get() = dev.motodeck.cluster.vehicle.DisplaySpec(width, height, dpi)
 
-    private val _preview = MutableStateFlow<Bitmap?>(null)
-    val preview: StateFlow<Bitmap?> = _preview.asStateFlow()
+    /** 预览帧：[bitmap] 可能带行尾填充，只画左上角 [width]×[height]。 */
+    class Frame(val bitmap: Bitmap, val width: Int, val height: Int, val seq: Long)
+    private val _preview = MutableStateFlow<Frame?>(null)
+    val preview: StateFlow<Frame?> = _preview.asStateFlow()
+    /** 三块位图轮流用：界面在画一块时，下一帧写另一块，不每帧分配新位图（原来每帧两次整屏分配，预览卡）。 */
+    private val previewBuffers = arrayOfNulls<Bitmap>(3)
+    private var previewIndex = 0
     private val _stats = MutableStateFlow(Stats(0, 0f))
     val stats: StateFlow<Stats> = _stats.asStateFlow()
 
@@ -100,12 +105,15 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
             val plane = it.planes[0]
             val rowPixels = plane.rowStride / plane.pixelStride
             if (captureFrames) captureFrame(plane.buffer, rowPixels, w, h)
-            if (!previewEnabled || now - lastPreviewAt < 66) return
+            // 预览最多 30fps
+            if (!previewEnabled || now - lastPreviewAt < 30) return
             lastPreviewAt = now
-            val bmp = Bitmap.createBitmap(rowPixels, h, Bitmap.Config.ARGB_8888)
+            previewIndex = (previewIndex + 1) % previewBuffers.size
+            val bmp = previewBuffers[previewIndex]?.takeIf { it.width == rowPixels && it.height == h }
+                ?: Bitmap.createBitmap(rowPixels, h, Bitmap.Config.ARGB_8888).also { previewBuffers[previewIndex] = it }
             plane.buffer.rewind()
             bmp.copyPixelsFromBuffer(plane.buffer)
-            _preview.value = if (rowPixels == w) bmp else Bitmap.createBitmap(bmp, 0, 0, w, h)
+            _preview.value = Frame(bmp, w, h, n)
         }
     }
 

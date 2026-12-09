@@ -186,17 +186,7 @@ fun resolveComponent(ctx: android.content.Context, input: String): String? {
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun DebugPreview(s: DisplaySession) {
-    val bmp by s.preview.collectAsState()
     val stats by s.stats.collectAsState()
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    DisposableEffect(s) {
-        s.previewEnabled = true
-        onDispose { s.previewEnabled = false }
-    }
     Text("虚拟屏 ${s.displayId}：${stats.frames} 帧，${"%.1f".format(stats.fps)} fps（预览可点击、拖动）", fontSize = 12.sp)
-    val m = Modifier.fillMaxWidth().aspectRatio(s.width.toFloat() / s.height).background(Color.Black)
-        .onSizeChanged { size = it }
-        .pointerInteropFilter { ev -> s.injectFromPreview(ev, size.width, size.height); true }
-    bmp?.let { Image(it.asImageBitmap(), "虚拟屏预览", m, contentScale = ContentScale.FillBounds) }
-        ?: Spacer(m.height(1.dp))
+    VdPreview(s, Modifier.fillMaxWidth().aspectRatio(s.width.toFloat() / s.height).background(Color.Black))
 }

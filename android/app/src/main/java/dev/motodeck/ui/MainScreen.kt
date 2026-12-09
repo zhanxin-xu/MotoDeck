@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import android.view.MotionEvent
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.input.pointer.RequestDisallowInterceptTouchEvent
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -118,7 +124,7 @@ object AppIcons {
 /** 在虚拟屏上打开快捷应用：按「横屏铺满」设置决定是否开兼容开关。在后台线程调用。 */
 fun openQuickApp(ctx: Context, pkg: String) {
     val component = QuickApps.launchComponent(ctx, pkg) ?: return AppLog.i("找不到 $pkg 的启动入口")
-    val spec = ProjectionService.current.value?.spec ?: ProjectionService.PHONE_DISPLAY
+    val spec = ProjectionService.current.value?.spec ?: ProjectionService.defaultSpec(ctx)
     ProjectionService.openApp(ctx, component, QuickApps.wantsCompat(pkg, spec))
 }
 
@@ -139,6 +145,7 @@ fun MainScreen(open: (Page) -> Unit) {
     val currentId by Garage.currentId.collectAsState()
     val current = vehicles.firstOrNull { it.id == currentId }
     var garage by remember { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
     // 仪表已断开：投屏中断开（如熄火），虚拟屏还在，等用户「重新连接」（交互设计 5.2）
     val disconnected = cluster == null && lastEnd?.projecting == true
     // 开关和 Wi-Fi 不是可观察的，主界面在前台时每 2 秒重读一次
@@ -172,7 +179,10 @@ fun MainScreen(open: (Page) -> Unit) {
         }
         else if (outdoorTip != null && !OutdoorTip.dismissed) Banner(outdoorTip, Moto.Yellow, "知道了") { OutdoorTip.dismissed = true; tick++ }
         launchError?.let { if (!running && !launching) Banner(it, Moto.Red) }
-        ScreenArea(display, running, onFullscreen = { open(Page.Fullscreen) })
+        ScreenArea(display, running, onFullscreen = { open(Page.Fullscreen) }, onClose = {
+            // 正在连仪表 / 投屏时先确认；没连仪表直接关
+            if (cluster != null) confirmClose = true else work { ProjectionService.clearLastEnd(); ProjectionService.closeDisplay(ctx) }
+        })
         VehicleRow(current?.name, phase, cluster?.streamingSince ?: 0L, disconnected, tick) {
             when {
                 current == null -> open(Page.SelectModel)
@@ -186,6 +196,16 @@ fun MainScreen(open: (Page) -> Unit) {
         Spacer(Modifier.height(8.dp))
     }
     if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
+    if (confirmClose) AlertDialog(
+        onDismissRequest = { confirmClose = false },
+        title = { Text("关闭虚拟屏？") },
+        text = { Text("会断开仪表，虚拟屏上的应用退出。") },
+        confirmButton = { TextButton(onClick = {
+            confirmClose = false
+            work { ProjectionService.detachCluster(); ProjectionService.clearLastEnd(); ProjectionService.closeDisplay(ctx) }
+        }) { Text("关闭") } },
+        dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("取消") } },
+    )
 }
 
 @Composable
@@ -229,9 +249,9 @@ private fun Banner(text: String, color: Color, action: String? = null, onAction:
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen: () -> Unit) {
+private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    val spec = display?.spec ?: ProjectionService.PHONE_DISPLAY
+    val spec = display?.spec ?: ProjectionService.defaultSpec(ctx)
     val screenApp by ProjectionService.screenApp.collectAsState()
     val shape = RoundedCornerShape(14.dp)
     Box(
@@ -240,10 +260,10 @@ private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen:
     ) {
         if (display != null) {
             VdPreview(display, Modifier.fillMaxSize())
-            Text("⤢", Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Color(0x66000000))
-                .clickable(onClick = onFullscreen).padding(horizontal = 10.dp, vertical = 4.dp), color = Color.White, fontSize = 18.sp)
-            Text("◁", Modifier.align(Alignment.BottomStart).padding(6.dp).clip(CircleShape).background(Color(0x66000000))
-                .clickable { display.back() }.padding(horizontal = 10.dp, vertical = 4.dp), color = Color.White, fontSize = 18.sp)
+            // 关闭虚拟屏（左上）、全屏（右上）、返回键（左下），同一种按钮，离边 8dp
+            OverlayButton(OverlayIcon.CLOSE, onClick = onClose, modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
+            OverlayButton(OverlayIcon.EXPAND, onClick = onFullscreen, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+            OverlayButton(OverlayIcon.BACK, onClick = { display.back() }, modifier = Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
         val (message, action) = when {
             !running -> "后台服务没有运行" to null
@@ -271,15 +291,26 @@ private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen:
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun VdPreview(s: DisplaySession, modifier: Modifier) {
-    val bmp by s.preview.collectAsState()
+    val frame by s.preview.collectAsState()
     var size by remember { mutableStateOf(IntSize.Zero) }
     LifecycleStartEffect(s) {
         s.previewEnabled = true
         onStopOrDispose { s.previewEnabled = false }
     }
-    val m = modifier.onSizeChanged { size = it }
-        .pointerInteropFilter { ev -> s.injectFromPreview(ev, size.width, size.height); true }
-    bmp?.let { Image(it.asImageBitmap(), "虚拟屏画面", m, contentScale = ContentScale.FillBounds) } ?: Box(m)
+    // 按下时不让外层（主界面的上下滚动）接管手势，否则在预览上拖动会被当成滚动页面、拖不动地图
+    val disallow = remember { RequestDisallowInterceptTouchEvent() }
+    Canvas(
+        modifier.onSizeChanged { size = it }
+            .pointerInteropFilter(disallow) { ev ->
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) disallow(true)
+                s.injectFromPreview(ev, size.width, size.height); true
+            },
+    ) {
+        // 只在绘制阶段读帧：新帧只触发重画，不重组
+        val f = frame ?: return@Canvas
+        drawImage(f.bitmap.asImageBitmap(), srcOffset = IntOffset.Zero, srcSize = IntSize(f.width, f.height),
+            dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()), filterQuality = FilterQuality.Low)
+    }
 }
 
 /** 车与仪表状态（交互设计 5.1）：点一下进我的车辆；没有车时进添加车辆。 */
@@ -314,7 +345,7 @@ private fun Dock(display: DisplaySession?, onAdd: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var pendingMove by remember { mutableStateOf<String?>(null) }
     var pendingOff by remember { mutableStateOf<String?>(null) }
-    val spec = display?.spec ?: ProjectionService.PHONE_DISPLAY
+    val spec = display?.spec ?: ProjectionService.defaultSpec(ctx)
 
     fun tap(pkg: String) = work {
         // 应用正在手机前台时，打开会把它整个移过来（交互设计 5.6）
@@ -328,10 +359,13 @@ private fun Dock(display: DisplaySession?, onAdd: () -> Unit) {
         if (apps.isNotEmpty()) Link(if (editing) "完成" else "编辑") { editing = !editing }
     }
     val cells: List<String?> = apps.map { it.pkg } + if (apps.size < QuickApps.MAX && !editing) listOf(null) else emptyList()
+    // 每排 4 格、格宽 = 图标宽，两端贴齐内容边缘、中间平分；不满 4 个的排用空格占位，位置与上一排对齐
     for (row in cells.chunked(4)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (pkg in row) {
-                Box(Modifier.weight(1f)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            for (slot in 0 until 4) {
+                if (slot >= row.size) { Spacer(Modifier.width(DOCK_CELL)); continue }
+                val pkg = row[slot]
+                Box(Modifier.width(DOCK_CELL)) {
                     if (pkg == null) AddCell(onAdd)
                     else DockCell(
                         pkg = pkg, index = apps.indexOfFirst { it.pkg == pkg }, count = apps.size,
@@ -444,6 +478,9 @@ private fun DockCell(
         }
     }
 }
+
+/** 快捷应用格宽 = 图标宽。 */
+private val DOCK_CELL = 64.dp
 
 @Composable
 private fun AddCell(onAdd: () -> Unit) {
