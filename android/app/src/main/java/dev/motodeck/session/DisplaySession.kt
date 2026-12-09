@@ -36,8 +36,6 @@ class DisplaySession(val width: Int, val height: Int, val dpi: Int) {
 
     var displayId = -1
         private set
-    var landscapePackage: String? = null
-        private set
 
     private val _preview = MutableStateFlow<Bitmap?>(null)
     val preview: StateFlow<Bitmap?> = _preview.asStateFlow()
@@ -62,10 +60,8 @@ class DisplaySession(val width: Int, val height: Int, val dpi: Int) {
         reader.setOnImageAvailableListener({ r -> onFrame(r) }, Handler(thread.looper))
         val d = DaemonClient.require()
         val pkg = component.substringBefore('/')
-        if (landscape) {
-            d.setLandscapeCompat(pkg, true)
-            landscapePackage = pkg
-        }
+        // 横屏铺满的兼容开关打开后长期保持，结束投屏时不恢复（恢复会结束该应用，白皮书 6.2）
+        if (landscape) d.setLandscapeCompat(pkg, true)
         displayId = d.createDisplay("main", width, height, dpi, reader.surface)
         AppLog.i("虚拟屏 $displayId 已建（${width}x$height/$dpi）")
         AppLog.i("启动 $component：" + d.startActivity(displayId, component))
@@ -144,7 +140,6 @@ class DisplaySession(val width: Int, val height: Int, val dpi: Int) {
     fun stop() {
         val d = DaemonClient.get()
         if (displayId >= 0) runCatching { d?.releaseDisplay(displayId) }.onFailure { AppLog.e("释放屏失败", it) }
-        landscapePackage?.let { pkg -> runCatching { d?.setLandscapeCompat(pkg, false) } }
         AppLog.i("虚拟屏 $displayId 已结束，共 ${frames.get()} 帧")
         displayId = -1
         injectExecutor.shutdown()

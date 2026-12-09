@@ -38,6 +38,7 @@ interface IMotoDeckDaemon {
     boolean injectKey(int displayId, in KeyEvent event);
 
     /** 横屏铺满所需的兼容开关（白皮书 6.2）。enable=false 时 reset。 */
+    /** 横屏铺满兼容开关。打开后长期保持（已开着则什么都不做）；关 = reset，会结束该应用。 */
     void setLandscapeCompat(String packageName, boolean enable);
 
     /** 输入法显示在哪：0 = 虚拟屏自己（LOCAL），1 = 手机主屏（FALLBACK_DISPLAY），2 = 不显示（HIDE）。 */

@@ -5,7 +5,7 @@ package dev.motodeck.protocol;
 /** App 与守护进程共用的常量。用 Java 写，避免守护进程依赖 Kotlin 标准库之外的东西出问题。 */
 public final class Protocol {
     /** IMotoDeckDaemon 有任何变化都要递增。 */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     public static final String APP_PACKAGE = "dev.motodeck";
     public static final String BINDER_RECEIVER = "dev.motodeck.client.DaemonBinderReceiver";

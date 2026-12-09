@@ -99,9 +99,9 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 | `releaseDisplay` | displayId | — |
 | `startActivity` | displayId、组件名 | `am start` 的输出；只能启动到本 App 建的屏上 |
 | `injectMotion` / `injectKey` | displayId、`MotionEvent` / `KeyEvent` | 是否成功；只能注入到本 App 建的屏上 |
-| `setLandscapeCompat` | 包名、开 / 关 | 只操作 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 这一个兼容开关（6.2），关 = reset 回默认 |
+| `setLandscapeCompat` | 包名、开 / 关 | 只操作 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 这一个兼容开关（6.2）。开：已开着就什么都不做，否则打开（仅这一次会结束该应用）；关 = reset 回默认（会结束该应用）。协议版本 3 起开关长期保持 |
 | `setImePolicy` | 屏 id、策略（0 虚拟屏 / 1 手机主屏 / 2 不显示） | 输入法显示在哪（6.3）；建屏时默认 1。协议版本 2 起提供 |
-| `shutdown` | — | 释放所有屏、reset 兼容开关后退出（oneway） |
+| `shutdown` | — | 释放所有屏后退出（oneway）；兼容开关保持不动 |
 
 接口只暴露上面这些固定能力，**不提供执行任意 shell 命令的接口**。
 
@@ -141,7 +141,7 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
 1. 虚拟屏的 sw（最短边 dp = 短边像素 × 160 / dpi）≥ 600，让系统把它当大屏。例如 1280×720 配 160dpi，sw = 720。
 2. 守护进程执行 `am compat enable UNIVERSAL_RESIZABLE_BY_DEFAULT <包名>`（Android 16+ 可按包覆盖）。
 
-这样高德以平板式横屏布局铺满整屏。该开关只在大屏上生效，手机主屏不受影响；结束投屏时用 `am compat reset` 恢复。百度地图不用开关就是横屏。
+这样高德以平板式横屏布局铺满整屏。该开关只在大屏上生效，手机主屏不受影响。`am compat enable/reset` 会结束目标应用，所以协议版本 3 起开关**打开后长期保持**：第一次打开时结束一次该应用，之后再投屏发现已开着就不动它，结束投屏、守护进程退出时也不恢复，避免打断导航。卸载 MotoDeck 后开关仍留在系统里，只影响大屏，可在设置里关闭（会结束该应用）。百度地图不用开关就是横屏。
 
 **2026-12-09 复测（小米 17 Pro，Android 17）**，高德不开兼容开关的表现：
 
@@ -290,7 +290,7 @@ M1 实测（[验证记录](validation/m1-skeleton.md)）：
 2. **App 校验守护进程**：Binder 接收器校验发送方 uid 为 2000（API 34+ 用 `BroadcastReceiver.getSentFromUid()`；更低版本改用 ContentProvider `call()` 搭配 `Binder.getCallingUid()`）。
 3. **最小接口面**：不提供执行任意命令的接口；`startActivity`、注入只允许作用于 MotoDeck 建的虚拟屏；兼容开关只能动 `UNIVERSAL_RESIZABLE_BY_DEFAULT`；组件名、包名用正则校验，`am` 以参数数组执行，不经过 shell 解析。
 4. **版本握手**：App 升级后，守护进程仍运行旧代码，`HELLO` 发现版本不一致时由 App 关闭旧进程并重新拉起。
-5. 守护进程拉起后**常驻待命**（自动拉起要求它在出门前就已就绪），但不主动做任何事。App 在 `HELLO` 时交给守护进程一个令牌 Binder，守护进程 `linkToDeath`：App 进程死亡时，立即释放它建的所有虚拟屏并 `am compat reset` 它改过的兼容开关。守护进程在收到 `SHUTDOWN`，或发现自己所在的 APK 已被替换（App 升级、卸载）时退出。
+5. 守护进程拉起后**常驻待命**（自动拉起要求它在出门前就已就绪），但不主动做任何事。App 在 `HELLO` 时交给守护进程一个令牌 Binder，守护进程 `linkToDeath`：App 进程死亡时，立即释放它建的所有虚拟屏（兼容开关长期保持，不恢复，见 6.2）。守护进程在收到 `SHUTDOWN`，或发现自己所在的 APK 已被替换（App 升级、卸载）时退出。
 
 ## 11. 兼容性
 
@@ -429,7 +429,7 @@ CarWithin 里其他用 PXC 的车（台铃、极核、本田、春风、升仕�
 | 亿连蓝牙配网 + 建 5GHz Wi-Fi 直连组 | `link/EasyConnBleLink.kt` | 手机自测：建组（`p2p0` 192.168.49.1，5200MHz）、在组地址上监听三个端口、组内地址按 App uid 走 `p2p0`、释放组 ✅（VPN 连着时未测）；蓝牙扫描见下 |
 | PXC 帧格式 | `protocol/pxc/PxcFraming.kt` | 单元测试：分片、心跳字节、仪表标记位、坏长度、半个帧头 |
 | PXC 会话 | `protocol/pxc/PxcSession.kt` | 单元测试：本机回环上的假仪表按实车时序跑完唤醒、身份（验签）、授权、显示参数、媒体协商、开流、时间同步、拉帧、两次 SWITCH_FRONT、P2C 心跳 |
-| 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测：1280×704 虚拟屏 → 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |
+| 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测（当时虚拟屏为 1280×704，现已改为原生 640×352）：→ 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |
 | 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、调试界面「仪表」一栏 | 编译通过，待实车 |
 
 HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck 发起的扫描会被拒（日志 `MIUI PERMISSION DENIED`），解锁后正常。用户在解锁状态下点扫描不受影响；以后做锁屏自动重连时要考虑这一点。详见 [验证记录](validation/m2-cluster-port.md)。

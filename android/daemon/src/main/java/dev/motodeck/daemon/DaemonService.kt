@@ -42,7 +42,6 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
 
     /** 强引用：VirtualDisplay 被 GC 会导致 BufferQueue abandoned、停帧。 */
     private val displays = LinkedHashMap<Int, VirtualDisplay>()
-    private val compatPackages = LinkedHashSet<String>()
     private var client: IBinder? = null
     private var clientDeath: IBinder.DeathRecipient? = null
     private val startedAt = SystemClock.elapsedRealtime()
@@ -148,14 +147,20 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
 
     override fun setLandscapeCompat(packageName: String?, enable: Boolean) {
         require(packageName != null && PACKAGE.matches(packageName)) { "bad package $packageName" }
-        val out = if (enable) {
-            synchronized(this) { compatPackages += packageName }
-            exec("am", "compat", "enable", COMPAT_CHANGE, packageName)
-        } else {
-            synchronized(this) { compatPackages -= packageName }
-            exec("am", "compat", "reset", COMPAT_CHANGE, packageName)
+        // 打开后长期保持（白皮书 6.2）：开关只在大屏上生效，不影响手机主屏；
+        // 只有第一次打开会让系统结束该应用以便生效，之后不再动它，停止投屏、守护进程退出时也不恢复。
+        val out = when {
+            enable && compatEnabled(packageName) -> "已开着，跳过"
+            enable -> exec("am", "compat", "enable", COMPAT_CHANGE, packageName)
+            else -> exec("am", "compat", "reset", COMPAT_CHANGE, packageName)
         }
         Dlog.i("兼容开关 $COMPAT_CHANGE $packageName enable=$enable：$out")
+    }
+
+    private fun compatEnabled(packageName: String): Boolean {
+        val line = exec("dumpsys", "platform_compat").lineSequence().firstOrNull { "name=$COMPAT_CHANGE;" in it } ?: return false
+        val overrides = line.substringAfter("packageOverrides={", "").substringBefore('}')
+        return overrides.split(", ").any { it == "$packageName=true" }
     }
 
     // ---------------- 输入 ----------------
@@ -182,14 +187,9 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
 
     fun releaseEverything() {
         val vds: List<VirtualDisplay>
-        val pkgs: List<String>
-        synchronized(this) {
-            vds = displays.values.toList(); displays.clear()
-            pkgs = compatPackages.toList(); compatPackages.clear()
-        }
+        synchronized(this) { vds = displays.values.toList(); displays.clear() }
         vds.forEach { runCatching { it.release() } }
-        pkgs.forEach { runCatching { exec("am", "compat", "reset", COMPAT_CHANGE, it) } }
-        if (vds.isNotEmpty() || pkgs.isNotEmpty()) Dlog.i("已释放 ${vds.size} 块屏，恢复 ${pkgs.size} 个兼容开关")
+        if (vds.isNotEmpty()) Dlog.i("已释放 ${vds.size} 块屏")
     }
 
     @Synchronized

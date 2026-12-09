@@ -24,6 +24,16 @@
 | 11 | 编码器：按 450RR 配置建 1280×704/160 虚拟屏跑高德，取最新一帧按 30fps 送 GL → MediaCodec，跑 4 秒（`ENCODER_SELFTEST`） | ✅ `c2.qti.avc.encoder` 硬件编码；提交 119 次输出 118 帧，关键帧 8 个；第 1 帧即含 SPS/PPS/IDR；码流拉回电脑 `ffprobe`：h264 Baseline、level 3.0、640×352、118 帧，抽帧画面正常 |
 | 10 | 覆盖安装后守护进程自动重新拉起，无线调试恢复为关 | ✅ |
 
+## 追加（同日）：虚拟屏改为仪表原生分辨率
+
+| # | 场景 | 结果 |
+|---|---|---|
+| 12 | 450RR 虚拟屏改为 640×352 / 80dpi（不缩放），`ENCODER_SELFTEST` 5 秒 | ✅ 高德平板式横屏铺满；码流 Baseline 640×352，149 帧 |
+| 13 | 兼容开关第一次打开 | ✅ 守护进程执行 `am compat enable`，高德被结束一次后在虚拟屏上启动（pid 31512 → 4727） |
+| 14 | 再次投屏 | ✅ 守护进程检测到已开着，记录「已开着，跳过」，高德进程不变（4727） |
+| 15 | 结束投屏后 | ✅ 开关保持（`packageOverrides={com.autonavi.minimap=true}`），没有被恢复 |
+| 16 | 输入法默认弹在手机主屏（`FALLBACK_DISPLAY`） | ✅ 主屏键盘拼音选词后文字进入虚拟屏里高德的搜索框；对照 `LOCAL` 键盘在虚拟屏上 |
+
 ## 问题 1：HyperOS 拦截蓝牙扫描
 
 扫描启动后系统蓝牙日志立刻出现 `BtScan.ScanController: MIUI PERMISSION DENIED: dev.motodeck`，回调没有任何结果（连其他有名字的蓝牙设备都没有）。
