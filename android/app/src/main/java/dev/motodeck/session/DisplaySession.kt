@@ -150,8 +150,12 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
         val old = reader
         reader = next
         width = newWidth; height = newHeight; dpi = newDpi
-        old.setOnImageAvailableListener(null, null)
-        old.close()
+        // 旧的 ImageReader 必须在出帧线程上关：onFrame 可能正在从它的缓冲区拷像素，
+        // 在别的线程 close 会把这块内存释放掉，拷贝读到已释放内存直接崩溃（SIGSEGV，整个 App 退出、虚拟屏跟着没了）
+        Handler(thread.looper).post {
+            old.setOnImageAvailableListener(null, null)
+            old.close()
+        }
         AppLog.i("虚拟屏 $displayId 调整为 ${newWidth}x$newHeight/$newDpi")
     }
 
@@ -206,7 +210,9 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
         AppLog.i("虚拟屏 $displayId 已结束，共 ${frames.get()} 帧")
         displayId = -1
         injectExecutor.shutdown()
-        reader.close()
+        // 同 resize：在出帧线程上关，排在正在处理的那一帧之后
+        val r = reader
+        Handler(thread.looper).post { r.setOnImageAvailableListener(null, null); r.close() }
         thread.quitSafely()
     }
 }
