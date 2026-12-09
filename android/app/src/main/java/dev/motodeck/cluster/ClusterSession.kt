@@ -27,20 +27,37 @@ import java.util.UUID
 
 /**
  * 一次"把虚拟屏投到仪表"（白皮书 13.5 的编排层）：连接 → 协议握手 → 按帧率编码最新一帧并交给协议发送。
- * 虚拟屏由调用方先建好（[display]），会话结束时虚拟屏和上面的应用保留。任一环节失败整体结束，并释放蓝牙与 Wi-Fi 直连组。
+ * 虚拟屏由调用方先建好（[display]），会话结束时虚拟屏和上面的应用保留。
+ *
+ * 断开分两级（交互设计 7.3）：画面推送断了、连接层还在时，按车辆配置的退避自动重新握手（E14a，待实车验证仪表是否接受）；
+ * 连接层断了（如熄火、直连组掉线）就结束会话，并释放蓝牙与 Wi-Fi 直连组，由上层提示「重新连接」（E14b）。
  */
 class ClusterSession(
     context: Context,
     val vehicle: VehicleProfile,
-    private val device: EasyConnBleLink.Device,
+    val device: EasyConnBleLink.Device,
     private val display: DisplaySession,
-    private val onFinished: (String) -> Unit,
+    /** 第一次出画面（握手成功）时调用一次：连接页据此判定「成功」。 */
+    private val onStreaming: () -> Unit,
+    private val onFinished: (End) -> Unit,
 ) {
+    enum class Phase { CONNECTING, STREAMING, RECOVERING, ENDED }
+
+    /** 会话结束的原因。[everStreamed] 区分「连接失败」与「投屏中断开」；[linkLost] 表示连接层断了。 */
+    data class End(val reason: String, val everStreamed: Boolean, val linkLost: Boolean)
+
     private val app = context.applicationContext
     private val _state = MutableStateFlow("准备连接 ${device.name}")
     val state: StateFlow<String> = _state.asStateFlow()
+    private val _phase = MutableStateFlow(Phase.CONNECTING)
+    val phase: StateFlow<Phase> = _phase.asStateFlow()
+    /** 开始出画面的时刻（elapsedRealtime），主界面显示已连接时长。 */
+    @Volatile var streamingSince = 0L
+        private set
 
     @Volatile private var stopped = false
+    @Volatile private var linkUp = false
+    @Volatile private var everStreamed = false
     @Volatile private var link: EasyConnBleLink? = null
     @Volatile private var protocol: ClusterProtocol? = null
     @Volatile private var worker: Thread? = null
@@ -55,7 +72,7 @@ class ClusterSession(
             onStatus = { message, _ -> status(message) },
             onLog = { AppLog.i(it) },
             onRoute = { route -> onRoute(route) },
-            onFailed = { reason -> finish(reason) },
+            onFailed = { reason -> linkUp = false; finish(reason, linkLost = true) },
         )
         link = l
         l.start()
@@ -63,38 +80,57 @@ class ClusterSession(
 
     private fun onRoute(route: ClusterRoute) {
         if (stopped || worker != null) return
+        linkUp = true
         status("已连上 ${route.label}（${route.remote.hostAddress}），协商投屏…")
         worker = Thread({ runProtocol(route) }, "cluster-session").also { it.start() }
     }
 
     private fun runProtocol(route: ClusterRoute) {
-        var reason = "投屏已结束"
-        val p = when (val ps = vehicle.protocol) {
-            is ProtocolSpec.Pxc -> PxcSession(route, ps.variant, PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) })
-        }
-        protocol = p
-        var encoder: H264Encoder? = null
-        try {
-            val size = p.start()
-            if (size.width != vehicle.video.width || size.height != vehicle.video.height) {
-                AppLog.i("仪表协商尺寸 ${size.width}×${size.height}，与配置 ${vehicle.video.width}×${vehicle.video.height} 不同，以仪表为准")
+        var attempt = 0
+        var lastError = "投屏已结束"
+        while (!stopped) {
+            val p = when (val ps = vehicle.protocol) {
+                is ProtocolSpec.Pxc -> PxcSession(route, ps.variant, PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) })
             }
-            // 虚拟屏始终等于仪表实际分辨率：不同就就地调整，不重建、不缩放
-            val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
-            display.resize(vd.width, vd.height, vd.dpi)
-            encoder = H264Encoder(size.width, size.height, vehicle.video) { AppLog.i(it) }
-            status("投屏中 · ${route.label} · ${size.width}×${size.height}")
-            encodeLoop(encoder, p)
-        } catch (t: Throwable) {
-            if (!stopped) {
-                AppLog.e("仪表投屏中断", t)
-                reason = "仪表投屏中断：${t.message ?: t.javaClass.simpleName}"
+            protocol = p
+            var encoder: H264Encoder? = null
+            try {
+                val size = p.start()
+                if (size.width != vehicle.video.width || size.height != vehicle.video.height) {
+                    AppLog.i("仪表协商尺寸 ${size.width}×${size.height}，与配置 ${vehicle.video.width}×${vehicle.video.height} 不同，以仪表为准")
+                }
+                // 虚拟屏始终等于仪表实际分辨率：不同就就地调整，不重建、不缩放
+                val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
+                display.resize(vd.width, vd.height, vd.dpi)
+                encoder = H264Encoder(size.width, size.height, vehicle.video) { AppLog.i(it) }
+                attempt = 0
+                streamingSince = SystemClock.elapsedRealtime()
+                _phase.value = Phase.STREAMING
+                status("投屏中 · ${route.label} · ${size.width}×${size.height}")
+                if (!everStreamed) { everStreamed = true; runCatching(onStreaming).onFailure { AppLog.e("onStreaming", it) } }
+                encodeLoop(encoder, p)
+            } catch (t: Throwable) {
+                if (!stopped) {
+                    AppLog.e("仪表画面推送中断", t)
+                    lastError = t.message ?: t.javaClass.simpleName
+                }
+            } finally {
+                runCatching { encoder?.close() }
+                runCatching { p.close() }
             }
-        } finally {
-            runCatching { encoder?.close() }
-            runCatching { p.close() }
-            finish(reason)
+            if (stopped || !linkUp) break
+            if (attempt >= vehicle.reconnect.maxAttempts) {
+                finish("画面推送恢复失败（$lastError）")
+                return
+            }
+            val wait = vehicle.reconnect.delayFor(attempt++)
+            _phase.value = Phase.RECOVERING
+            status("画面中断，正在恢复…（第 $attempt 次）")
+            AppLog.i("连接还在，${wait}ms 后第 $attempt 次重新握手")
+            val until = SystemClock.elapsedRealtime() + wait
+            while (!stopped && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
         }
+        finish(lastError)
     }
 
     /** 仪表逐帧拉取：画面不变也按帧率重复送最后一帧，否则仪表等不到帧会超时断开。 */
@@ -132,6 +168,7 @@ class ClusterSession(
     fun stop() {
         if (stopped) return
         stopped = true
+        _phase.value = Phase.ENDED
         protocol?.cancel()
         worker?.let { if (it !== Thread.currentThread()) it.join(3000) }
         runCatching { protocol?.close() }
@@ -139,16 +176,17 @@ class ClusterSession(
         status("仪表投屏已停止")
     }
 
-    private fun finish(reason: String) {
+    private fun finish(reason: String, linkLost: Boolean = false) {
         val first = !stopped
         stopped = true
+        _phase.value = Phase.ENDED
         // 连接层先断（如直连组掉线）时也要让协议和编码循环退出；close 可重复调用
         protocol?.cancel()
         runCatching { protocol?.close() }
         release()
         status(reason)
         AppLog.i("仪表会话结束：$reason")
-        if (first) onFinished(reason)
+        if (first) onFinished(End(reason, everStreamed, linkLost))
     }
 
     /** 关蓝牙并移除 Wi-Fi 直连组（CarWithin #276：停播时释放热点）。 */

@@ -73,6 +73,13 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "OPEN" -> ProjectionService.openApp(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: return) ?: return, i.getBooleanExtra("landscape", true))
             "UNPROJECT" -> ProjectionService.closeDisplay(ctx)
             "REOPEN" -> ProjectionService.reopen(ctx)
+            // 车辆：GARAGE_ADD --es address AA:BB.. --es name KY..（不连接，直接保存，测界面用）；GARAGE_CLEAR 删除全部
+            "GARAGE_ADD" -> dev.motodeck.garage.Garage.addOrSwitch(i.getStringExtra("vehicle") ?: Vehicles.KOVE_450RR_MAN_ISLAND_1.id,
+                EasyConnBleLink.Device(i.getStringExtra("address") ?: "00:11:22:33:44:55", i.getStringExtra("name") ?: "KYTEST"))
+            "GARAGE_CLEAR" -> dev.motodeck.garage.Garage.vehicles.value.forEach { dev.motodeck.garage.Garage.delete(it.id) }
+            // 模拟投屏中仪表断开（everStreamed=true），检查「仪表已断开 / 重新连接」
+            "FAKE_DISCONNECT" -> ProjectionService.debugSetLastEnd(ProjectionService.Companion.LastEnd(Vehicles.KOVE_450RR_MAN_ISLAND_1,
+                dev.motodeck.cluster.ClusterSession.End("P2P 热点已断开", everStreamed = true, linkLost = true)))
             "SCREEN_APP" -> AppLog.i("[debug] 虚拟屏应用：${ProjectionService.screenApp.value}；手机主屏顶层：${DaemonClient.get()?.getTopActivity(0)}")
             "RESIZE" -> ProjectionService.current.value?.resize(i.getIntExtra("width", 640), i.getIntExtra("height", 352), i.getIntExtra("dpi", 93))
                 ?: AppLog.i("[debug] 没有虚拟屏")

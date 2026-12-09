@@ -63,7 +63,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.motodeck.client.DaemonClient
-import dev.motodeck.cluster.vehicle.Vehicles
+import dev.motodeck.cluster.ClusterSession
+import dev.motodeck.garage.ClusterConnect
+import dev.motodeck.garage.Garage
 import dev.motodeck.dock.LandscapeMode
 import dev.motodeck.dock.QuickApps
 import dev.motodeck.launch.AppLog
@@ -130,7 +132,14 @@ fun MainScreen(open: (Page) -> Unit) {
     val launchError by Starter.lastError.collectAsState()
     val display by ProjectionService.current.collectAsState()
     val cluster by ProjectionService.cluster.collectAsState()
-    val clusterState = cluster?.state?.collectAsState()?.value
+    val phase = cluster?.phase?.collectAsState()?.value
+    val lastEnd by ProjectionService.lastEnd.collectAsState()
+    val vehicles by Garage.vehicles.collectAsState()
+    val currentId by Garage.currentId.collectAsState()
+    val current = vehicles.firstOrNull { it.id == currentId }
+    var garage by remember { mutableStateOf(false) }
+    // 仪表已断开：投屏中断开（如熄火），虚拟屏还在，等用户「重新连接」（交互设计 5.2）
+    val disconnected = cluster == null && lastEnd?.end?.everStreamed == true
     // 开关和 Wi-Fi 不是可观察的，主界面在前台时每 2 秒重读一次
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
@@ -153,12 +162,19 @@ fun MainScreen(open: (Page) -> Unit) {
         if (ready == Ready.WifiOnly) Banner("USB 调试是关的，离开 Wi‑Fi 后后台服务会停止", Moto.Yellow)
         launchError?.let { if (!running && !launching) Banner(it, Moto.Red) }
         ScreenArea(display, running, onFullscreen = { open(Page.Fullscreen) })
-        VehicleRow(clusterState)
+        VehicleRow(current?.name, phase, cluster?.streamingSince ?: 0L, disconnected, tick) {
+            when {
+                current == null -> open(Page.SelectModel)
+                vehicles.size == 1 -> open(Page.VehicleSettings(current.id))
+                else -> garage = true
+            }
+        }
         Dock(display, onAdd = { open(Page.AddApps) })
         Spacer(Modifier.weight(1f))
-        MainButton(ready, wifi, clusterState, cluster != null, onConnect = { open(Page.Connect) })
+        MainButton(ready, wifi, phase, disconnected, current?.id, current?.profile?.link?.prepareHint, open)
         Spacer(Modifier.height(8.dp))
     }
+    if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
 }
 
 @Composable
@@ -246,13 +262,25 @@ fun VdPreview(s: DisplaySession, modifier: Modifier) {
     bmp?.let { Image(it.asImageBitmap(), "虚拟屏画面", m, contentScale = ContentScale.FillBounds) } ?: Box(m)
 }
 
+/** 车与仪表状态（交互设计 5.1）：点一下进我的车辆；没有车时进添加车辆。 */
 @Composable
-private fun VehicleRow(clusterState: String?) {
-    // 车辆保存与切换在下一步（交互设计 7.2）；目前只有一款车
-    val vehicle = Vehicles.KOVE_450RR_MAN_ISLAND_1
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(vehicle.title, fontSize = 15.sp, color = Moto.Text, fontWeight = FontWeight.Medium)
-        Text(" · " + (clusterState ?: "未连接"), fontSize = 14.sp, color = Moto.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun VehicleRow(name: String?, phase: ClusterSession.Phase?, since: Long, disconnected: Boolean, tick: Int, onClick: () -> Unit) {
+    val (status, color) = when {
+        name == null -> "添加" to Moto.Accent
+        phase == ClusterSession.Phase.CONNECTING -> "连接中" to Moto.TextDim
+        phase == ClusterSession.Phase.RECOVERING -> "重新握手中" to Moto.Yellow
+        phase == ClusterSession.Phase.STREAMING -> {
+            @Suppress("UNUSED_EXPRESSION") tick
+            val s = (android.os.SystemClock.elapsedRealtime() - since) / 1000
+            "已连接 %d:%02d".format(s / 60, s % 60) to Moto.Green
+        }
+        disconnected -> "仪表已断开" to Moto.Yellow
+        else -> "未连接" to Moto.TextDim
+    }
+    Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name ?: "还没有车", fontSize = 15.sp, color = Moto.Text, fontWeight = FontWeight.Medium)
+        Text(" · $status", fontSize = 14.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("  ›", fontSize = 14.sp, color = Moto.TextDim)
     }
 }
 
@@ -410,9 +438,12 @@ private fun AddCell(onAdd: () -> Unit) {
 }
 
 @Composable
-private fun MainButton(ready: Ready, wifi: Boolean, clusterState: String?, hasCluster: Boolean, onConnect: () -> Unit) {
+private fun MainButton(
+    ready: Ready, wifi: Boolean, phase: ClusterSession.Phase?, disconnected: Boolean, vehicleId: String?, hint: String?, open: (Page) -> Unit,
+) {
     val ctx = LocalContext.current
-    val streaming = clusterState?.startsWith("投屏中") == true
+    val hasCluster = phase != null && phase != ClusterSession.Phase.ENDED
+    val streaming = phase == ClusterSession.Phase.STREAMING
     val (label, enabled, action) = when {
         ready == Ready.Starting -> Triple("启动中…", false) {}
         ready == Ready.NotRunning && wifi -> Triple("启动", true) { Starter.launch(ctx) }
@@ -421,7 +452,10 @@ private fun MainButton(ready: Ready, wifi: Boolean, clusterState: String?, hasCl
         }
         hasCluster && streaming -> Triple("断开仪表", true) { work { ProjectionService.detachCluster() } }
         hasCluster -> Triple("取消", true) { work { ProjectionService.detachCluster() } }
-        else -> Triple("连接仪表", true, onConnect)
+        vehicleId == null -> Triple("添加车辆", true) { open(Page.SelectModel) }
+        // 按绑定的仪表地址直连，不扫描、不进连接页（交互设计 7.3）
+        disconnected -> Triple("重新连接", true) { work { ClusterConnect.connectCurrent(ctx) } }
+        else -> Triple("连接仪表", true) { open(Page.Connect(ConnectMode.Bound(vehicleId))) }
     }
     Button(
         onClick = action, enabled = enabled,
@@ -429,6 +463,12 @@ private fun MainButton(ready: Ready, wifi: Boolean, clusterState: String?, hasCl
         shape = RoundedCornerShape(14.dp),
         colors = if (hasCluster) ButtonDefaults.buttonColors(containerColor = Moto.CardHigh, contentColor = Moto.Text) else ButtonDefaults.buttonColors(),
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+    if (disconnected && !hasCluster) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(hint?.let { "$it，然后点「重新连接」" } ?: "", Modifier.weight(1f), fontSize = 12.sp, color = Moto.TextDim)
+            TextButton(onClick = { ProjectionService.clearLastEnd() }) { Text("结束投屏", fontSize = 13.sp) }
+        }
+    }
     if (ready == Ready.NotRunning && !wifi) {
         Text("启动需要连着 Wi‑Fi，可以连家里的 Wi‑Fi 或朋友的热点", fontSize = 12.sp, color = Moto.TextDim)
     }

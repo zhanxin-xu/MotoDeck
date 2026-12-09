@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+package dev.motodeck.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.motodeck.cluster.vehicle.DisplaySpec
+import dev.motodeck.cluster.vehicle.VehicleProfile
+import dev.motodeck.cluster.vehicle.Vehicles
+import dev.motodeck.garage.Garage
+import dev.motodeck.session.ProjectionService
+
+/** 车型列表副标题：仪表尺寸（有才写）· 连接方式。 */
+private fun VehicleProfile.subtitle() = listOfNotNull(screenInch?.let { "${it.toString().removeSuffix(".0")} 寸" }, link.label).joinToString(" · ")
+
+/** B1 选车型（交互设计 4.7）：品牌 → 车型两级，搜索时直接列结果；顶部「接着添加」。 */
+@Composable
+fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
+    BackHandler(onBack = onBack)
+    var query by remember { mutableStateOf("") }
+    var brand by remember { mutableStateOf<String?>(null) }
+    var notListed by remember { mutableStateOf(false) }
+    val vehicles by Garage.vehicles.collectAsState()
+    val pick = { id: String -> Garage.lastPickedModel = id; onPick(id) }
+    val resume = (listOfNotNull(Garage.lastPickedModel) + vehicles.map { it.modelId }).distinct().mapNotNull { Vehicles.byId(it) }
+
+    Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ 返回") }
+            Text("选车型", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索品牌或车型，如 450RR") }, singleLine = true)
+        when {
+            query.isNotBlank() -> {
+                val hits = Vehicles.all.filter { it.title.contains(query.trim(), true) }
+                if (hits.isEmpty()) Text("没有找到「$query」", color = Moto.TextDim)
+                hits.forEach { ModelRow(it, showBrand = true) { pick(it.id) } }
+            }
+            brand != null -> {
+                TextButton(onClick = { brand = null }) { Text("‹ 全部品牌") }
+                Vehicles.all.filter { it.brand == brand }.forEach { ModelRow(it, showBrand = false) { pick(it.id) } }
+            }
+            else -> {
+                if (resume.isNotEmpty()) {
+                    Text("接着添加", fontSize = 13.sp, color = Moto.TextDim)
+                    resume.forEach { ModelRow(it, showBrand = true) { pick(it.id) } }
+                    Text("全部品牌", fontSize = 13.sp, color = Moto.TextDim)
+                }
+                Vehicles.all.groupBy { it.brand }.forEach { (b, models) ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).clickable { brand = b }.padding(16.dp)) {
+                        Text(b, Modifier.weight(1f), fontSize = 16.sp)
+                        Text("${models.size} 款 ›", color = Moto.TextDim)
+                    }
+                }
+            }
+        }
+        TextButton(onClick = { notListed = true }) { Text("我的车不在列表里", color = Moto.TextDim) }
+    }
+    if (notListed) AlertDialog(
+        onDismissRequest = { notListed = false },
+        title = { Text("暂不支持") },
+        text = { Text("这款车的仪表还没有适配。虚拟屏仍然可以在手机上使用。") },
+        confirmButton = { TextButton(onClick = { notListed = false; onBack() }) { Text("知道了") } },
+    )
+}
+
+@Composable
+private fun ModelRow(v: VehicleProfile, showBrand: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).clickable(onClick = onClick).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (showBrand) v.title else v.model, fontSize = 16.sp)
+                if (v.experimental) Text("  实验", fontSize = 11.sp, color = Moto.Yellow)
+            }
+            Text(v.subtitle(), fontSize = 12.sp, color = Moto.TextDim)
+        }
+        Text("›", color = Moto.TextDim, fontSize = 18.sp)
+    }
+}
+
+/** 车辆设置（交互设计 7.1）：名称、车型、绑定的仪表、显示大小（高级）、删除。 */
+@Composable
+fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val vehicles by Garage.vehicles.collectAsState()
+    val v = vehicles.firstOrNull { it.id == id } ?: return Column(Modifier.safeDrawingPadding().padding(16.dp)) {
+        Text("这台车已删除"); TextButton(onClick = onBack) { Text("返回") }
+    }
+    var name by remember(id) { mutableStateOf(v.name) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val model = v.model
+    val auto = model?.let { DisplaySpec.forCluster(it.video.width, it.video.height, it.layoutDpi).dpi }
+
+    Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { if (name.isNotBlank() && name != v.name) Garage.update(v.copy(name = name.trim())); onBack() }) { Text("‹ 返回") }
+            Text("车辆设置", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
+        Item("车型", model?.title ?: "${v.modelId}（已不受支持）")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("绑定的仪表", fontSize = 13.sp, color = Moto.TextDim)
+                Text(v.deviceName, fontSize = 16.sp)
+            }
+            OutlinedButton(onClick = { open(Page.Connect(ConnectMode.Rebind(v.id))) }) { Text("重新绑定") }
+        }
+        if (model != null && auto != null) {
+            Text("显示大小（高级）", fontSize = 13.sp, color = Moto.TextDim)
+            val dpi = v.layoutDpi ?: auto
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { Garage.update(v.copy(layoutDpi = (dpi - 8).coerceAtLeast(DisplaySpec.MIN_DPI))) }) { Text("字小一点") }
+                Text("  ${dpi}dpi  ", fontSize = 15.sp)
+                OutlinedButton(onClick = { Garage.update(v.copy(layoutDpi = (dpi + 8).coerceAtMost(DisplaySpec.MAX_DPI))) }) { Text("字大一点") }
+            }
+            val sw = DisplaySpec.forCluster(model.video.width, model.video.height, dpi).smallestWidthDp
+            Text(
+                (if (v.layoutDpi == null) "自动（按仪表 ${model.video.width}×${model.video.height} 算）。" else "已手动设置，自动值是 ${auto}dpi。") +
+                    if (sw < DisplaySpec.LARGE_SCREEN_DP) "字调大后地图类应用可能改用手机布局。" else "",
+                fontSize = 12.sp, color = Moto.TextDim,
+            )
+            if (v.layoutDpi != null) TextButton(onClick = { Garage.update(v.copy(layoutDpi = null)) }) { Text("恢复自动") }
+            Text("虚拟屏分辨率固定等于仪表分辨率，下次连接时生效。", fontSize = 12.sp, color = Moto.TextDim)
+        }
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = { confirmDelete = true }) { Text("删除这台车", color = Moto.Red) }
+    }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("删除「${v.name}」？") },
+        text = { Text("会忘掉绑定的仪表，以后要重新添加。") },
+        confirmButton = { TextButton(onClick = {
+            confirmDelete = false
+            if (ProjectionService.cluster.value != null && Garage.currentId.value == v.id) work { ProjectionService.detachCluster() }
+            Garage.delete(v.id); onBack()
+        }) { Text("删除", color = Moto.Red) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun Item(label: String, value: String) = Column {
+    Text(label, fontSize = 13.sp, color = Moto.TextDim)
+    Text(value, fontSize = 16.sp)
+}
+
+/** 我的车辆（底部弹出，交互设计 7.2）。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GarageSheet(onDismiss: () -> Unit, open: (Page) -> Unit) {
+    val vehicles by Garage.vehicles.collectAsState()
+    val currentId by Garage.currentId.collectAsState()
+    var confirmSwitch by remember { mutableStateOf<String?>(null) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Moto.Card) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("我的车辆", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            vehicles.sortedByDescending { it.lastConnected }.forEach { v ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        if (v.id == currentId) return@clickable
+                        if (ProjectionService.cluster.value != null) confirmSwitch = v.id else { Garage.select(v.id); onDismiss() }
+                    }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (v.id == currentId) "✓" else "", Modifier.size(24.dp), color = Moto.Accent)
+                    Column(Modifier.weight(1f)) {
+                        Text(v.name, fontSize = 16.sp)
+                        Text(v.model?.title ?: v.modelId, fontSize = 12.sp, color = Moto.TextDim)
+                    }
+                    TextButton(onClick = { onDismiss(); open(Page.VehicleSettings(v.id)) }) { Text("›", fontSize = 20.sp) }
+                }
+            }
+            TextButton(onClick = { onDismiss(); open(Page.SelectModel) }) { Text("＋ 添加车辆") }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+    confirmSwitch?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmSwitch = null },
+            title = { Text("切换车辆") },
+            text = { Text("会先断开当前仪表。") },
+            confirmButton = { TextButton(onClick = {
+                confirmSwitch = null
+                work { ProjectionService.detachCluster(); ProjectionService.clearLastEnd() }
+                Garage.select(id); onDismiss()
+            }) { Text("断开并切换") } },
+            dismissButton = { TextButton(onClick = { confirmSwitch = null }) { Text("取消") } },
+        )
+    }
+}

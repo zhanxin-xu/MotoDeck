@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+package dev.motodeck.garage
+
+import android.content.Context
+import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.vehicle.VehicleProfile
+import dev.motodeck.cluster.vehicle.Vehicles
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/**
+ * 用户保存的一台车 = 车型 + 绑定的仪表 + 这台车自己的设置（交互设计 7.1）。
+ * 第一次连接成功时才创建，所以每台车都一定有绑定的仪表。
+ */
+data class SavedVehicle(
+    val id: String,
+    val name: String,
+    val modelId: String,
+    /** 仪表标识：亿连方案是仪表的蓝牙地址，下次按地址直连、不扫描（参照 CarWithin）。 */
+    val deviceAddress: String,
+    /** 仪表显示名，例如蓝牙名 KY12AB34。 */
+    val deviceName: String,
+    /** 「显示大小」：手动 dpi，null 表示按仪表自动算。 */
+    val layoutDpi: Int? = null,
+    val lastConnected: Long = 0,
+) {
+    val model: VehicleProfile? get() = Vehicles.byId(modelId)
+
+    /** 连接用的车辆配置：车型配置 + 这台车的显示大小。 */
+    val profile: VehicleProfile? get() = model?.let { m -> layoutDpi?.let { m.copy(layoutDpi = it) } ?: m }
+
+    val device get() = EasyConnBleLink.Device(deviceAddress, deviceName)
+}
+
+/** 我的车辆（交互设计 7.2）。存在 SharedPreferences 里，量很小。 */
+object Garage {
+    private const val PREFS = "garage"
+    private lateinit var appContext: Context
+
+    private val _vehicles = MutableStateFlow<List<SavedVehicle>>(emptyList())
+    val vehicles: StateFlow<List<SavedVehicle>> = _vehicles.asStateFlow()
+    private val _currentId = MutableStateFlow<String?>(null)
+    val currentId: StateFlow<String?> = _currentId.asStateFlow()
+
+    val current: SavedVehicle? get() = _vehicles.value.firstOrNull { it.id == _currentId.value }
+
+    fun init(ctx: Context) {
+        appContext = ctx.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val arr = runCatching { JSONArray(prefs.getString("vehicles", "[]")) }.getOrDefault(JSONArray())
+        _vehicles.value = (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            SavedVehicle(
+                id = o.getString("id"), name = o.getString("name"), modelId = o.getString("modelId"),
+                deviceAddress = o.getString("deviceAddress"), deviceName = o.getString("deviceName"),
+                layoutDpi = if (o.has("layoutDpi")) o.getInt("layoutDpi") else null,
+                lastConnected = o.optLong("lastConnected"),
+            )
+        }
+        _currentId.value = prefs.getString("current", null)?.takeIf { id -> _vehicles.value.any { it.id == id } }
+            ?: _vehicles.value.maxByOrNull { it.lastConnected }?.id
+    }
+
+    @Synchronized
+    private fun save(list: List<SavedVehicle>, current: String?) {
+        _vehicles.value = list
+        _currentId.value = current
+        val arr = JSONArray()
+        for (v in list) arr.put(JSONObject().apply {
+            put("id", v.id); put("name", v.name); put("modelId", v.modelId)
+            put("deviceAddress", v.deviceAddress); put("deviceName", v.deviceName)
+            v.layoutDpi?.let { put("layoutDpi", it) }
+            put("lastConnected", v.lastConnected)
+        })
+        appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("vehicles", arr.toString()).putString("current", current).apply()
+    }
+
+    fun byId(id: String?): SavedVehicle? = _vehicles.value.firstOrNull { it.id == id }
+
+    fun byDevice(address: String): SavedVehicle? = _vehicles.value.firstOrNull { it.deviceAddress.equals(address, true) }
+
+    /**
+     * 添加车辆时第一次连接成功：新建并设为当前车辆。名称默认等于车型名，同车型已有时加序号。
+     * 这块仪表已经属于另一台车时不新建，切到那台车（交互设计 4.7）；返回 true 表示是已有的车。
+     */
+    fun addOrSwitch(modelId: String, device: EasyConnBleLink.Device): Pair<SavedVehicle, Boolean> {
+        byDevice(device.address)?.let { existing ->
+            val v = existing.copy(lastConnected = System.currentTimeMillis())
+            save(_vehicles.value.map { if (it.id == v.id) v else it }, v.id)
+            return v to true
+        }
+        val model = Vehicles.byId(modelId) ?: error("未知车型 $modelId")
+        val same = _vehicles.value.count { it.modelId == modelId }
+        val v = SavedVehicle(
+            id = UUID.randomUUID().toString(),
+            name = if (same == 0) model.title else "${model.title} ${same + 1}",
+            modelId = modelId, deviceAddress = device.address, deviceName = device.name,
+            lastConnected = System.currentTimeMillis(),
+        )
+        save(_vehicles.value + v, v.id)
+        return v to false
+    }
+
+    fun update(v: SavedVehicle) = save(_vehicles.value.map { if (it.id == v.id) v else it }, _currentId.value)
+
+    fun touch(id: String) = byId(id)?.let { update(it.copy(lastConnected = System.currentTimeMillis())) }
+
+    /** 重新绑定成功才替换仪表。 */
+    fun rebind(id: String, device: EasyConnBleLink.Device) =
+        byId(id)?.let { update(it.copy(deviceAddress = device.address, deviceName = device.name, lastConnected = System.currentTimeMillis())) }
+
+    fun select(id: String) = save(_vehicles.value, id)
+
+    /** 删除；删的是当前车辆时切到最近连接过的另一台，没有就为空。 */
+    fun delete(id: String) {
+        val rest = _vehicles.value.filterNot { it.id == id }
+        val cur = if (_currentId.value == id) rest.maxByOrNull { it.lastConnected }?.id else _currentId.value
+        save(rest, cur)
+    }
+
+    /** 上次在 B1 选过、还没连成功的车型（交互设计 4.7「接着添加」）。 */
+    var lastPickedModel: String?
+        get() = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("lastPickedModel", null)
+        set(v) { appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("lastPickedModel", v).apply() }
+}

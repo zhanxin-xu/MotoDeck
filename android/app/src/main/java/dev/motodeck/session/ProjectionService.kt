@@ -53,7 +53,7 @@ class ProjectionService : Service() {
     private fun observe() {
         val clusterState = cluster.flatMapLatest { it?.state ?: flowOf(null) }
         scope.launch {
-            combine(current, cluster, clusterState, screenApp) { d, c, s, _ -> Triple(d, c, s) }.collect { (d, c, s) ->
+            combine(current, cluster, clusterState, screenApp, lastEnd) { d, c, s, _, _ -> Triple(d, c, s) }.collect { (d, c, s) ->
                 if (d == null) { stopSelf(); return@collect }
                 getSystemService(NotificationManager::class.java).notify(NOTIF_ID, build(d, c, s))
             }
@@ -67,6 +67,7 @@ class ProjectionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_DETACH -> Thread({ detachCluster() }, "cluster-detach").start()
+            ACTION_CONNECT -> Thread({ runCatching { dev.motodeck.garage.ClusterConnect.connectCurrent(this) }.onFailure { AppLog.e("连接仪表失败", it) } }, "cluster-connect").start()
             ACTION_REOPEN -> Thread({ runCatching { reopen(this) }.onFailure { AppLog.e("放回虚拟屏失败", it) } }, "vd-reopen").start()
         }
         if (current.value == null) stopSelf()
@@ -98,6 +99,14 @@ class ProjectionService : Service() {
                 .addAction(Notification.Action.Builder(null, "重新打开", reopen).build()).build()
             else -> {}
         }
+        val connect = PendingIntent.getService(this, 3, Intent(this, ProjectionService::class.java).setAction(ACTION_CONNECT), PendingIntent.FLAG_IMMUTABLE)
+        val end = lastEnd.value
+        if (c == null && end != null && end.end.everStreamed) {
+            // 投屏中仪表断开（如熄火）：虚拟屏和应用保留，一键按地址重连（交互设计 5.5、E14b）
+            return b.setContentTitle("仪表已断开。${end.vehicle.link.prepareHint}")
+                .setContentText(listOfNotNull(end.vehicle.title, appName).joinToString(" · "))
+                .addAction(Notification.Action.Builder(null, "重新连接", connect).build()).build()
+        }
         if (c != null) {
             b.setContentTitle(clusterState ?: "连接 ${c.vehicle.title}…")
                 .setContentText(listOfNotNull(c.vehicle.title, appName).joinToString(" · "))
@@ -106,6 +115,7 @@ class ProjectionService : Service() {
         } else {
             b.setContentTitle("MotoDeck · 虚拟屏" + (appName?.let { "：$it" } ?: ""))
                 .setContentText(d?.let { "${it.width}×${it.height}，未连接仪表" } ?: "准备中")
+            if (dev.motodeck.garage.Garage.current != null) b.addAction(Notification.Action.Builder(null, "连接仪表", connect).build())
         }
         return b.build()
     }
@@ -115,6 +125,7 @@ class ProjectionService : Service() {
         private const val NOTIF_ID = 3
         private const val ACTION_DETACH = "dev.motodeck.action.DETACH_CLUSTER"
         private const val ACTION_REOPEN = "dev.motodeck.action.REOPEN_APP"
+        private const val ACTION_CONNECT = "dev.motodeck.action.CONNECT_CLUSTER"
         private const val POLL_MS = 2000L
 
         /** 没有车时的默认尺寸：方便在手机上用（交互设计 5.4）。 */
@@ -124,6 +135,11 @@ class ProjectionService : Service() {
         val current: StateFlow<DisplaySession?> = _current.asStateFlow()
         private val _cluster = MutableStateFlow<ClusterSession?>(null)
         val cluster: StateFlow<ClusterSession?> = _cluster.asStateFlow()
+
+        /** 上一次仪表会话怎么结束的；新会话开始或用户「结束投屏」时清掉。 */
+        data class LastEnd(val vehicle: VehicleProfile, val end: ClusterSession.End)
+        private val _lastEnd = MutableStateFlow<LastEnd?>(null)
+        val lastEnd: StateFlow<LastEnd?> = _lastEnd.asStateFlow()
         /** 虚拟屏上最近一个应用（组件名）：打开的，或轮询看到的前台应用。 */
         private val _app = MutableStateFlow<String?>(null)
         val app: StateFlow<String?> = _app.asStateFlow()
@@ -171,18 +187,33 @@ class ProjectionService : Service() {
          * 仪表会话结束（断线、失败）时只清掉会话，虚拟屏和应用保留。在后台线程调用。
          */
         @Synchronized
-        fun attachCluster(ctx: Context, vehicle: VehicleProfile, device: EasyConnBleLink.Device, defaultApp: String?, landscape: Boolean) {
+        fun attachCluster(
+            ctx: Context, vehicle: VehicleProfile, device: EasyConnBleLink.Device, defaultApp: String?, landscape: Boolean,
+            onStreaming: () -> Unit = {},
+        ) {
             detachCluster()
+            _lastEnd.value = null
             val display = ensureDisplay(ctx, vehicle.virtualDisplay)
             if (_app.value == null && defaultApp != null) openApp(ctx, defaultApp, landscape)
             lateinit var session: ClusterSession
-            session = ClusterSession(ctx, vehicle, device, display) { reason ->
-                AppLog.i("仪表投屏结束：$reason（虚拟屏保留）")
-                synchronized(this) { if (_cluster.value === session) _cluster.value = null }
+            session = ClusterSession(ctx, vehicle, device, display, onStreaming) { end ->
+                AppLog.i("仪表投屏结束：${end.reason}（虚拟屏保留）")
+                synchronized(this) {
+                    if (_cluster.value === session) {
+                        _lastEnd.value = LastEnd(vehicle, end)
+                        _cluster.value = null
+                    }
+                }
             }
             _cluster.value = session
             session.start()
         }
+
+        /** 仅 debug：模拟"投屏中仪表断开"，检查界面与通知（没有实车时）。 */
+        fun debugSetLastEnd(v: LastEnd?) { _lastEnd.value = v }
+
+        /** 「结束投屏」：仪表已断开时不再提示重新连接。 */
+        fun clearLastEnd() { _lastEnd.value = null }
 
         /** 断开仪表，虚拟屏保留。 */
         @Synchronized
@@ -235,6 +266,7 @@ class ProjectionService : Service() {
             detachCluster()
             val s = _current.value ?: return
             _current.value = null
+            _lastEnd.value = null
             _app.value = null
             _screenApp.value = ScreenApp.None
             poller?.interrupt(); poller = null

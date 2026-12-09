@@ -24,8 +24,17 @@ data class VehicleProfile(
     val status: Status,
     /** 适配说明，相对仓库根目录。 */
     val doc: String,
+    /** 仪表尺寸（英寸），车型列表副标题用；不确定时留空，不猜。 */
+    val screenInch: Float? = null,
+    /** 仪表能否触摸或用按键操作虚拟屏（交互设计 7.4）。 */
+    val clusterInput: Boolean = false,
+    /** 画面推送断了、连接还在时自动重新握手的退避（交互设计 7.3、E14a）。 */
+    val reconnect: RetrySpec = RetrySpec(),
 ) {
     val title get() = "$brand $model"
+
+    /** 还没实车验证的车型在列表里标「实验」。 */
+    val experimental get() = status != Status.VERIFIED
 
     /** 虚拟屏 = 仪表分辨率，不缩放（白皮书 6.2）。 */
     val virtualDisplay: DisplaySpec get() = DisplaySpec.forCluster(video.width, video.height, layoutDpi)
@@ -34,6 +43,11 @@ data class VehicleProfile(
         PORTED_UNTESTED("已移植，待实车测试"),
         VERIFIED("实车验证通过"),
     }
+}
+
+/** 重新握手的退避：第 n 次重试前等 backoffMs[n]（超出取最后一个），最多 [maxAttempts] 次。 */
+data class RetrySpec(val backoffMs: List<Long> = listOf(1000, 2000, 4000, 8000), val maxAttempts: Int = 5) {
+    fun delayFor(attempt: Int): Long = backoffMs[minOf(attempt, backoffMs.size - 1)]
 }
 
 data class VideoSpec(
@@ -76,6 +90,10 @@ data class DisplaySpec(val width: Int, val height: Int, val dpi: Int) {
 
 /** 怎么找到仪表并建立网络。 */
 sealed interface LinkSpec {
+    /** 车型列表副标题里的连接方式。 */
+    val label: String
+    /** 连接前、断开后告诉用户在仪表上做什么（交互设计 7.3、E14b）。 */
+    val prepareHint: String
     /**
      * 亿连 / CarbitLink 蓝牙配网：手机按蓝牙名或亿连服务 UUID 找到仪表，经 GATT 握手后
      * 手机建 5GHz Wi-Fi 直连组，把热点名和密码发给仪表，仪表连入后回报自己的 IP。
@@ -85,7 +103,10 @@ sealed interface LinkSpec {
         val namePrefixes: List<String>,
         /** 亿连方案通用的名称关键字。 */
         val nameKeywords: List<String> = listOf("CARBIT", "EASYCONN"),
-    ) : LinkSpec
+        override val prepareHint: String = "在仪表上打开「连接设置 → WIFI连接」页面",
+    ) : LinkSpec {
+        override val label get() = "蓝牙 + Wi‑Fi 直连"
+    }
 }
 
 /** 用哪个协议族、带什么参数。 */

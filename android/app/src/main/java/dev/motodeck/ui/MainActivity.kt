@@ -11,15 +11,36 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.motodeck.dock.QuickApps
 import dev.motodeck.launch.AppLog
 import java.util.function.Consumer
 
-/** 页面（交互设计第 2 节）。不引入导航库：只有主界面和几个二级页，返回键回主界面。 */
-enum class Page { Main, AddApps, Fullscreen, Connect, Diagnostics }
+/**
+ * 页面（交互设计第 2 节）。不引入导航库：只有主界面和几个二级页，返回键回主界面。
+ * 全屏页会转横屏，Activity 自己处理方向变化（Manifest configChanges），所以页面状态不用存进 Bundle。
+ */
+sealed interface Page {
+    data object Main : Page
+    data object AddApps : Page
+    data object Fullscreen : Page
+    data object Diagnostics : Page
+    data object SelectModel : Page
+    data class Connect(val mode: ConnectMode) : Page
+    data class VehicleSettings(val id: String) : Page
+}
+
+/** 连接页的三种用途（交互设计 7.3）。 */
+sealed interface ConnectMode {
+    /** 添加车辆（B2）：扫描选仪表，第一次连接成功才保存。 */
+    data class Add(val modelId: String) : ConnectMode
+    /** 连已保存的车：按绑定的仪表地址直连。 */
+    data class Bound(val vehicleId: String) : ConnectMode
+    /** 重新绑定：扫描选仪表，成功才替换。 */
+    data class Rebind(val vehicleId: String) : ConnectMode
+}
 
 class MainActivity : ComponentActivity() {
     private val logText = mutableStateOf("")
@@ -36,14 +57,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             MotoTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    var page by rememberSaveable { mutableStateOf(Page.Main) }
+                    var page by remember { mutableStateOf<Page>(Page.Main) }
                     val back = { page = Page.Main }
-                    when (page) {
+                    when (val p = page) {
                         Page.Main -> MainScreen(open = { page = it })
                         Page.AddApps -> AddAppsScreen(onBack = back)
                         Page.Fullscreen -> FullscreenScreen(onBack = back)
-                        Page.Connect -> ConnectScreen(onBack = back)
                         Page.Diagnostics -> DiagnosticsScreen(logText.value, onBack = back)
+                        Page.SelectModel -> SelectModelScreen(onBack = back, onPick = { page = Page.Connect(ConnectMode.Add(it)) })
+                        is Page.Connect -> ConnectScreen(p.mode, onBack = back)
+                        is Page.VehicleSettings -> VehicleSettingsScreen(p.id, open = { page = it }, onBack = back)
                     }
                 }
             }

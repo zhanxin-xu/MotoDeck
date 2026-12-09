@@ -12,6 +12,8 @@ class MotoDeckApp : Application() {
         super.onCreate()
         AppLog.init(this)
         DaemonClient.init(this)
+        dev.motodeck.garage.Garage.init(this)
+        dev.motodeck.dock.QuickApps.load(this)
         Thread({ runCatching { Launcher.recoverOnStart(this) } }, "recover").start()
     }
 }
