@@ -29,7 +29,7 @@ class DisplaySpecTest {
     @Test
     fun overrideAndClamp() {
         assertEquals(80, DisplaySpec.forCluster(640, 352, 80).dpi)
-        assertEquals(DisplaySpec.MIN_DPI, DisplaySpec.forCluster(320, 200).dpi)
+        assertEquals(DisplaySpec.MIN_DPI, DisplaySpec.forCluster(240, 120).dpi)
     }
 
     @Test

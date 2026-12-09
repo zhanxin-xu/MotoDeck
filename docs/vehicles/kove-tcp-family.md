@@ -70,7 +70,8 @@
 - `KoveTcpFramesTest`（10 项）：CarWithin `ProfileTest` 的两项（逐 NAL 封装、空 NAL）、`BmsMeterProtocolTest` 的整帧封装逐字节移植；iOS `Kove450RRSmoke.swift` 的 SPS/PPS/IDR 夹具、时间戳边界、3 / 4 字节起始码混用、载荷上限 ±1、256 / 257 个 NAL、各种坏 Annex-B、启动 / 周期尺寸报文；协议分析文档里的完整 `OK`；EY `activate` 帧。
 - `KoveTcpLoopbackTest`（11 项）：回环假仪表跑曼岛二代（启动报文、分片送来的 `OK`、视频口 JSON 事件、按送帧算时间戳、控制口从不被写、关连接）、2 秒尺寸报文与视频不交错、硬汉（控制口先收到 `activate`、只校验尺寸非 0、30 帧后报 800/592）、`OK` 不符 / 尺寸为 0、等不到 `OK`、仪表 `mirrorControl` 退出、坏 JSON 事件、取消叫醒握手、取消后不再发尺寸报文、缺仪表地址、连不上。
 - `VehiclesTest.koveTcpFamilyMatchesCarWithin`：分辨率、帧率、码率、Main 档、两款的全部参数、热点网关、名称规则、和同名凯越车型不混。
-- 手机上（无车，2026-12-09，高通 `c2.qti.avc.encoder` 硬件编码器，每项 4 秒，先结束高德再冷启动测）：编码器自测通过。
+- 手机上（无车，2026-12-09，高通 `c2.qti.avc.encoder` 硬件编码器，每项 4 秒，整轮开始前结束一次高德）：编码器自测通过。
   - H.264 Main 640×352 30fps：输出 119 帧，关键帧 8 个，首帧带 SPS / PPS / IDR。
   - H.264 Main 592×800 30fps：输出 119 帧，关键帧 8 个，首帧带 SPS / PPS / IDR。
+- 画面方向（每次先结束高德再冷启动）：450RR 曼岛二代横屏铺满；800X 硬汉是竖屏尺寸（与 CarWithin 一致），高德用手机竖屏布局。
 - **没有在 MotoDeck 上实车测试**。CarWithin 记录：曼岛二代原厂仪表 iOS 实车出画（2026-12-02，两段共 20 分 36 秒）；800X 硬汉有贡献者实车出画（CarWithin issue #163）；两款的 Android 版都没有实车记录。

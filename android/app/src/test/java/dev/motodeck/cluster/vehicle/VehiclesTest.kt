@@ -49,6 +49,8 @@ class VehiclesTest {
             assertTrue("${v.title} 没有实车验证，应标「实验」", v.experimental)
             val vd = v.virtualDisplay
             assertTrue("${v.title} 虚拟屏 dpi ${vd.dpi}", vd.dpi in DisplaySpec.MIN_DPI..DisplaySpec.MAX_DPI)
+            // 横屏仪表的最短边要够高德用横屏布局，否则竖屏加白边（首驱 4.3 寸曾因 dpi 下限只有 554dp）
+            if (vd.width > vd.height) assertTrue("${v.title} 最短边 ${vd.smallestWidthDp}dp", vd.smallestWidthDp >= DisplaySpec.LANDSCAPE_MAP_DP)
         }
     }
 

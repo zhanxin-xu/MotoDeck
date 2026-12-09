@@ -99,7 +99,7 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
 
     @Synchronized
     override fun createDisplay(name: String?, width: Int, height: Int, densityDpi: Int, surface: Surface?): Int {
-        require(width in 64..8192 && height in 64..8192 && densityDpi in 60..1000) { "bad size ${width}x$height/$densityDpi" }
+        require(width in 64..8192 && height in 64..8192 && densityDpi in MIN_DPI..1000) { "bad size ${width}x$height/$densityDpi" }
         require(displays.size < MAX_DISPLAYS) { "too many displays" }
         val vd = displayManager.createVirtualDisplay(
             "motodeck-" + (name ?: "display").take(32), width, height, densityDpi, surface, DISPLAY_FLAGS
@@ -120,7 +120,7 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
 
     @Synchronized
     override fun resizeDisplay(displayId: Int, width: Int, height: Int, densityDpi: Int) {
-        require(width in 64..8192 && height in 64..8192 && densityDpi in 60..1000)
+        require(width in 64..8192 && height in 64..8192 && densityDpi in MIN_DPI..1000)
         own(displayId).resize(width, height, densityDpi)
         Dlog.i("屏 $displayId 调整为 ${width}x$height/$densityDpi")
     }
@@ -242,6 +242,8 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
     companion object {
         private const val MAX_DISPLAYS = 4
         private const val COMPAT_CHANGE = "UNIVERSAL_RESIZABLE_BY_DEFAULT"
+        /** 与 App 的 DisplaySpec.MIN_DPI 一致：小仪表（如 480×208）要压到 40 多 dpi 才能让最短边 ≥ 720dp。 */
+        private const val MIN_DPI = 40
         private val COMPONENT = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+$")
         private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
 

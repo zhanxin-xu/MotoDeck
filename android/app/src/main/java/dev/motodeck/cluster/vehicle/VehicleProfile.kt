@@ -101,7 +101,11 @@ data class DisplaySpec(val width: Int, val height: Int, val dpi: Int) {
          */
         const val LANDSCAPE_MAP_DP = 720
         const val PHONE_DP = 360
-        const val MIN_DPI = 60
+        /**
+         * 下限只防误填。原为 60：首驱 4.3 寸 480×208 按规则要 46dpi，被抬到 60 后最短边只剩 554dp，
+         * 高德竖屏加白边（2026-12-09 实测）。守护进程的检查与此一致。
+         */
+        const val MIN_DPI = 40
         const val MAX_DPI = 480
 
         /**
