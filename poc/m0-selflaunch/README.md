@@ -30,3 +30,18 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew :app:assembleDebug
 ## 密钥
 
 adb 客户端 RSA-2048 私钥用 Android Keystore 中不可导出的 AES-256-GCM 密钥加密后保存在 App 私有目录（与 Shizuku 做法相同）。可在系统「无线调试 → 已配对的设备」里撤销 `MotoDeck-M0` 的信任。
+
+## 验证结果（2026-12-09，小米 17 Pro / HyperOS，Android 16）
+
+| 场景 | 结果 |
+|---|---|
+| 通知栏输入配对码配对 | ✅ 一次成功（HyperOS 需「原生样式」通知） |
+| USB 开、无线开，自连拉起 | ✅ 5.1s；首次自动授予 WRITE_SECURE_SETTINGS；守护进程 uid 2000、PPID 1、cgroup `/system/uid_0/pid_<adbd>` |
+| App 被 force-stop 后重开 | ✅ 2s 内重新收到 Binder，守护进程不受影响 |
+| USB 开、无线关 | ✅ 5.8s；临时开无线 → 握手后恢复为关；守护进程存活 |
+| **拔线，USB 与无线都关**（真正的无电脑场景） | ✅ 6.5s；临时开两个 → 握手后无线恢复为关、USB 留着保活；锁屏后守护进程持续存活约 2.5 分钟直到手动停止 |
+| 停止并恢复 | ✅ SHUTDOWN 后 USB 调试自动关回 |
+
+踩坑：`shell:` 命令里 `setsid app_process ... &` 后若 sh 立刻退出，adbd 清理进程组时后台子进程还没执行到 `setsid()`，会被连带杀掉（daemon.log 为空、logcat 无 ART 启动日志）。在同一条命令里轮询 `pidof` 直到守护进程出现再返回即可。
+
+未验证：重启后（系统会关闭无线调试）能否直接拉起；只有 Wi-Fi 直连、没有连 Wi-Fi 时能否自连。
