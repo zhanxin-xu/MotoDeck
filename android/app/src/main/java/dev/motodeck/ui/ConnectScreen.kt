@@ -128,7 +128,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
                 if (existed) Toast.makeText(ctx, "这块仪表已经是「${v.name}」", Toast.LENGTH_LONG).show()
             }
             is ConnectMode.Rebind -> Garage.rebind(mode.vehicleId, device)
-            is ConnectMode.Bound -> {}
+            is ConnectMode.Bound -> Garage.touch(mode.vehicleId)
         }
         onBack()
     }
@@ -137,7 +137,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
         val e = lastEnd ?: return@LaunchedEffect
         if (e === staleEnd) return@LaunchedEffect
         val s = step
-        if (s is Step.Connecting && !e.end.everStreamed) step = Step.Failed(failureText(e.end, saved?.name, thinkerRide), s.device)
+        if (s is Step.Connecting && !e.end.everStreamed) step = Step.Failed(clusterFailureText(e.end, saved?.name, thinkerRide), s.device)
     }
 
     val cancel = {
@@ -248,8 +248,8 @@ private fun WifiSettingsLink() {
 /** [ClusterSession] 重试用尽时给原因加的前缀；ThinkerRide 不自动重试，提示里去掉它。 */
 private const val RETRY_FAILED = "画面推送恢复失败（"
 
-/** 失败原因说成「在仪表上做什么」（体验约定 3）；技术细节在日志里。 */
-private fun failureText(end: ClusterSession.End, vehicleName: String?, thinkerRide: Boolean): String {
+/** 失败原因说成「在仪表上做什么」（体验约定 3）；技术细节在日志里。供连接页和主界面原地直连共用。 */
+internal fun clusterFailureText(end: ClusterSession.End, vehicleName: String?, thinkerRide: Boolean): String {
     val r = end.reason
     return when {
         // ThinkerRide 的报错已经写明在仪表上做什么（按连接方式判断，不按措辞，免得截走亿连蓝牙的报错）

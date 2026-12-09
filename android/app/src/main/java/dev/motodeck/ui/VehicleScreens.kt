@@ -190,7 +190,11 @@ fun GarageSheet(onDismiss: () -> Unit, open: (Page) -> Unit) {
             vehicles.sortedByDescending { it.lastConnected }.forEach { v ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .clickable {
-                        if (v.id == currentId) return@clickable
+                        if (v.id == currentId) {
+                            onDismiss()
+                            open(Page.VehicleSettings(v.id))
+                            return@clickable
+                        }
                         if (ProjectionService.cluster.value != null) confirmSwitch = v.id else { Garage.select(v.id); onDismiss() }
                     }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (v.id == currentId) "✓" else "", Modifier.size(24.dp), color = Moto.Accent)

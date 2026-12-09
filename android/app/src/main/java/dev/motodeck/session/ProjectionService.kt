@@ -207,7 +207,8 @@ class ProjectionService : Service() {
         }
 
         /**
-         * 连接仪表：虚拟屏没有就按车辆配置建，有就调整到仪表分辨率；没有应用时打开 [defaultApp]。
+         * 连接仪表：虚拟屏没有就按车辆配置建，有就调整到仪表分辨率；
+         * 虚拟屏上没有前台应用时自动打开 [defaultApp]，若之前的应用被切回手机或已退出则自动拉回，避免仪表黑屏。
          * 仪表会话结束（断线、失败）时只清掉会话，虚拟屏和应用保留。在后台线程调用。
          */
         @Synchronized
@@ -219,7 +220,7 @@ class ProjectionService : Service() {
             val resuming = _lastEnd.value?.let { it.projecting && it.vehicle.id == vehicle.id } == true
             _lastEnd.value = null
             val display = ensureDisplay(ctx, vehicle.virtualDisplay)
-            if (_app.value == null && defaultApp != null) openApp(ctx, defaultApp, landscape)
+            ensureAppOnDisplay(ctx, display, defaultApp, landscape)
             lateinit var session: ClusterSession
             session = ClusterSession(ctx, vehicle, device, display, onStreaming) { end ->
                 AppLog.i("仪表投屏结束：${end.reason}（虚拟屏保留）")
@@ -232,6 +233,16 @@ class ProjectionService : Service() {
             }
             _cluster.value = session
             session.start()
+        }
+
+        private fun ensureAppOnDisplay(ctx: Context, display: DisplaySession, defaultApp: String?, landscape: Boolean) {
+            val top = if (display.displayId >= 0) runCatching { DaemonClient.get()?.getTopActivity(display.displayId) }.getOrNull() else null
+            val screenEmpty = if (top != null) top.isEmpty() else _screenApp.value !is ScreenApp.Showing
+            when {
+                _app.value == null && defaultApp != null -> openApp(ctx, defaultApp, landscape)
+                screenEmpty && _app.value != null -> reopen(ctx)
+                screenEmpty && defaultApp != null -> openApp(ctx, defaultApp, landscape)
+            }
         }
 
         /** 仅 debug：模拟"投屏中仪表断开"，检查界面与通知（没有实车时）。 */

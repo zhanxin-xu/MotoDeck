@@ -5,6 +5,8 @@ package dev.motodeck.ui
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +37,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,8 +77,11 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.motodeck.auto.AutoLaunch
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.ClusterSession
+import dev.motodeck.cluster.link.ClusterLinks
+import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.garage.ClusterConnect
 import dev.motodeck.garage.Garage
+import dev.motodeck.garage.SavedVehicle
 import dev.motodeck.check.RunChecks
 import dev.motodeck.dock.LandscapeMode
 import dev.motodeck.dock.QuickApps
@@ -144,6 +150,7 @@ fun MainScreen(open: (Page) -> Unit) {
     val display by ProjectionService.current.collectAsState()
     val cluster by ProjectionService.cluster.collectAsState()
     val phase = cluster?.phase?.collectAsState()?.value
+    val clusterState = cluster?.state?.collectAsState()?.value
     val lastEnd by ProjectionService.lastEnd.collectAsState()
     val vehicles by Garage.vehicles.collectAsState()
     val currentId by Garage.currentId.collectAsState()
@@ -151,7 +158,29 @@ fun MainScreen(open: (Page) -> Unit) {
     var garage by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
     // 仪表已断开：投屏中断开（如熄火），虚拟屏还在，等用户「重新连接」（交互设计 5.2）
-    val disconnected = cluster == null && lastEnd?.projecting == true
+    val end = lastEnd
+    val disconnected = cluster == null && end?.projecting == true
+    // 主界面原地直连失败：还没出画面就结束了，留在主界面展示原因并给「重试连接 / 重新扫描」出口
+    val connectFailed = cluster == null && end != null && !end.projecting && !end.end.everStreamed &&
+        current != null && end.vehicle.id == current.modelId
+    val askClusterPerms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val v = Garage.current ?: return@rememberLauncherForActivityResult
+        val profile = v.profile ?: return@rememberLauncherForActivityResult
+        if (ClusterLinks.hasPermissions(ctx, profile.link)) {
+            work { ClusterConnect.connectCurrent(ctx) }
+        } else {
+            open(Page.Connect(ConnectMode.Bound(v.id)))
+        }
+    }
+    fun connectCurrentInline() {
+        val v = current ?: return
+        val profile = v.profile ?: return
+        if (ClusterLinks.hasPermissions(ctx, profile.link)) {
+            work { ClusterConnect.connectCurrent(ctx) }
+        } else {
+            askClusterPerms.launch(ClusterLinks.permissions(profile.link))
+        }
+    }
     // 开关和 Wi-Fi 不是可观察的：切回前台立刻重检，在前台时每 2 秒重读一次
     var tick by remember { mutableIntStateOf(0) }
     val rev by RunChecks.revision.collectAsState()
@@ -195,15 +224,28 @@ fun MainScreen(open: (Page) -> Unit) {
             if (cluster != null) confirmClose = true else work { ProjectionService.clearLastEnd(); ProjectionService.closeDisplay(ctx) }
         })
         VehicleRow(current?.name, phase, cluster?.streamingSince ?: 0L, disconnected, tick) {
-            when {
-                current == null -> open(Page.SelectModel)
-                vehicles.size == 1 -> open(Page.VehicleSettings(current.id))
-                else -> garage = true
+            if (current == null) open(Page.SelectModel) else garage = true
+        }
+        if (phase == ClusterSession.Phase.CONNECTING || phase == ClusterSession.Phase.RECOVERING) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(clusterState ?: "正在连接仪表…", fontSize = 12.sp, color = Moto.TextDim)
             }
         }
         Dock(display, onAdd = { open(Page.AddApps) })
         Spacer(Modifier.weight(1f))
-        MainButton(ready, wifi, phase, disconnected, lastEnd?.reconnectFailed == true, current?.id, current?.profile?.link?.prepareHint, missing > 0, open)
+        MainButton(
+            ready = ready,
+            wifi = wifi,
+            phase = phase,
+            disconnected = disconnected,
+            connectFailed = connectFailed,
+            lastEnd = lastEnd,
+            vehicle = current,
+            needsSetup = missing > 0,
+            onConnectCurrent = { connectCurrentInline() },
+            open = open,
+        )
         Spacer(Modifier.height(8.dp))
     }
     if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
@@ -520,12 +562,22 @@ private fun AddCell(onAdd: () -> Unit) {
 
 @Composable
 private fun MainButton(
-    ready: Ready, wifi: Boolean, phase: ClusterSession.Phase?, disconnected: Boolean, retryFailed: Boolean, vehicleId: String?, hint: String?,
-    needsSetup: Boolean, open: (Page) -> Unit,
+    ready: Ready,
+    wifi: Boolean,
+    phase: ClusterSession.Phase?,
+    disconnected: Boolean,
+    connectFailed: Boolean,
+    lastEnd: ProjectionService.Companion.LastEnd?,
+    vehicle: SavedVehicle?,
+    needsSetup: Boolean,
+    onConnectCurrent: () -> Unit,
+    open: (Page) -> Unit,
 ) {
     val ctx = LocalContext.current
     val hasCluster = phase != null && phase != ClusterSession.Phase.ENDED
     val streaming = phase == ClusterSession.Phase.STREAMING
+    val hint = vehicle?.profile?.link?.prepareHint
+    val retryFailed = lastEnd?.reconnectFailed == true
     val (label, enabled, action) = when {
         // 必需项没满足：去处理（交互设计 3.3）；但正在投屏 / 仪表已断开时不抢主按钮
         needsSetup && !hasCluster && !disconnected -> Triple("去处理", true) { open(Page.RunCheck) }
@@ -536,10 +588,11 @@ private fun MainButton(
         }
         hasCluster && streaming -> Triple("断开仪表", true) { work { ProjectionService.detachCluster() } }
         hasCluster -> Triple("取消", true) { work { ProjectionService.detachCluster() } }
-        vehicleId == null -> Triple("添加车辆", true) { open(Page.SelectModel) }
-        // 按绑定的仪表地址直连，不扫描、不进连接页（交互设计 7.3）
-        disconnected -> Triple("重新连接", true) { work { ClusterConnect.connectCurrent(ctx) } }
-        else -> Triple("连接仪表", true) { open(Page.Connect(ConnectMode.Bound(vehicleId))) }
+        vehicle == null -> Triple("添加车辆", true) { open(Page.SelectModel) }
+        // 已绑定车辆统一在主界面原地一键直连（不跳二级页），出问题时下方给「重新扫描」进连接页排查
+        disconnected -> Triple("重新连接", true) { onConnectCurrent() }
+        connectFailed -> Triple("重试连接", true) { onConnectCurrent() }
+        else -> Triple("连接仪表", true) { onConnectCurrent() }
     }
     Button(
         onClick = action, enabled = enabled,
@@ -547,13 +600,26 @@ private fun MainButton(
         shape = RoundedCornerShape(14.dp),
         colors = if (hasCluster) ButtonDefaults.buttonColors(containerColor = Moto.CardHigh, contentColor = Moto.Text) else ButtonDefaults.buttonColors(),
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-    if (disconnected && !hasCluster) {
+    if (disconnected && !hasCluster && vehicle != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 (if (retryFailed) "没连上仪表。" else "") + (hint?.let { "$it，然后点「重新连接」" } ?: ""),
                 Modifier.weight(1f), fontSize = 12.sp, color = if (retryFailed) Moto.Yellow else Moto.TextDim,
             )
-            Link("结束投屏", Modifier.padding(start = 12.dp), fontSize = 13.sp) { ProjectionService.clearLastEnd() }
+            Link("重新扫描", Modifier.padding(start = 12.dp), fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
+            Link("结束投屏", Modifier.padding(start = 12.dp), color = Moto.TextDim, fontSize = 13.sp) { ProjectionService.clearLastEnd() }
+        }
+    } else if (connectFailed && !hasCluster && vehicle != null && lastEnd != null) {
+        val thinkerRide = vehicle.profile?.link is LinkSpec.ThinkerRide
+        Text(clusterFailureText(lastEnd.end, vehicle.name, thinkerRide), fontSize = 12.sp, color = Moto.Red)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (vehicle.device.isHotspot || thinkerRide) {
+                Link("打开 Wi‑Fi 设置", fontSize = 13.sp) {
+                    ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            Link("重新扫描", fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
+            Link("忽略", color = Moto.TextDim, fontSize = 13.sp) { ProjectionService.clearLastEnd() }
         }
     }
     if (ready == Ready.NotRunning && !wifi) {
