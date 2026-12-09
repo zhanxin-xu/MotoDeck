@@ -6,6 +6,7 @@ import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 import dev.motodeck.cluster.protocol.ninebot.NinebotParams
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideParams
+import dev.motodeck.cluster.protocol.yunmo.YunmoParams
 
 /**
  * 一款车的全部适配信息，纯数据（白皮书 13.5 原则 1）。协议、连接、编码各层只读这里的参数。
@@ -184,4 +185,7 @@ sealed interface ProtocolSpec {
 
     /** 九号（4.3 / 5 / 7 寸）：手机加入仪表的 Wi‑Fi 直连组后往仪表推 UDP。 */
     data class Ninebot(val params: NinebotParams) : ProtocolSpec
+
+    /** Yunmo（凯越 625X / 摩托莫里尼 X-Cape 1200，CarWithin 移植自 MOTO-HUB）：手机连仪表 TCP 8200，推 JPEG，仪表逐张确认。 */
+    data class Yunmo(val params: YunmoParams = YunmoParams()) : ProtocolSpec
 }

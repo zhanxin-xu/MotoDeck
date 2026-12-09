@@ -8,6 +8,7 @@ package dev.motodeck.cluster.vehicle
 import dev.motodeck.cluster.protocol.ninebot.NinebotParams
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
+import dev.motodeck.cluster.protocol.yunmo.YunmoParams
 
 /** 车型清单。新增车型 = 在这里加一份配置 + 在 docs/vehicles/ 写一份适配说明。 */
 object Vehicles {
@@ -199,6 +200,27 @@ object Vehicles {
         NinebotParams.Mode.H264_KCP, 7f,
     )
 
+    /**
+     * Yunmo（CarWithin 4e2ebf2 `KOVE_625X` / `MORINI_XCAPE_1200`，`StreamProfile.yunmo()`，移植自 MOTO-HUB）：
+     * 手机连仪表 TCP 8200 推 JPEG（10fps、质量 80），仪表逐张确认（见 docs/vehicles/yunmo-family.md）。
+     * 连接方式照 CarWithin：任意名字的 Wi‑Fi 直连设备（`matches()` 只要求名字非空，所以列出全部由用户选），或网关 192.168.4.1 的仪表热点。
+     */
+    private fun yunmo(id: String, brand: String, model: String, width: Int, height: Int) = VehicleProfile(
+        id = id, brand = brand, model = model,
+        video = VideoSpec(width, height, 10, 1_500_000, codec = VideoSpec.Codec.JPEG, jpegQuality = 80),
+        link = LinkSpec.ClusterWifi(
+            namePattern = null,
+            hotspot = LinkSpec.ClusterWifi.Hotspot(gateway = "192.168.4.1"),
+            prepareHint = "在仪表上打开互联页面",
+        ),
+        protocol = ProtocolSpec.Yunmo(YunmoParams()),
+        status = VehicleProfile.Status.PORTED_UNTESTED,
+        doc = "docs/vehicles/$id.md",
+    )
+
+    val KOVE_625X = yunmo("kove-625x", "凯越", "625X", 640, 480)
+    val MORINI_X_CAPE_1200 = yunmo("morini-x-cape-1200", "摩托莫里尼", "X-Cape 1200", 1024, 464)
+
     val all: List<VehicleProfile> = listOf(
         KOVE_450RR_MAN_ISLAND_1,
         HONDA_NS150LA, HONDA_NWG150, HONDA_NS150GX, HONDA_NS125LA, ZONGSHEN_RT150E,
@@ -210,6 +232,7 @@ object Vehicles {
         QJ_SAI450,
         KOVE_450R, KOVE_450_RALLY, KOVE_800X,
         NINEBOT_43, NINEBOT_5, NINEBOT_7,
+        KOVE_625X, MORINI_X_CAPE_1200,
     )
 
     fun byId(id: String?): VehicleProfile? = all.firstOrNull { it.id == id }

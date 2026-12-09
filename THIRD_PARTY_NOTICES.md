@@ -43,6 +43,9 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `protocol/ninebot/NinebotSession.kt` | `MirrorSession.java` 的九号部分（`socket()`、UDP / KCP 分支、`runJpeg()`） | 三种画面方式成为参数；心跳与 KCP 确认放到后台线程 |
 | `protocol/ninebot/Kcp.java` | `Kcp.java`（KCP 的 Java 移植，见下文 KCP） | 只改包名 |
 | `vehicle/Vehicles.kt`（`ninebot()`） | `InstrumentOutput.kt` 的 `NINEBOT_JPEG`、`NINEBOT_FIVE`、`NINEBOT_SEVEN`，`StreamProfile`，`DeviceCatalog` 的九号名称规则 | 改写成车辆配置 |
+| `protocol/yunmo/YunmoFrames.kt` | `YunmoConnection.java` 的帧格式（`header()`、`simple()`、`send()`、`read()`）（CarWithin 移植自 MOTO-HUB，见下文） | 只改成 Kotlin、拆成单独文件 |
+| `protocol/yunmo/YunmoSession.kt` | `YunmoConnection.java`、`MirrorSession.runYunmo()` | 端口与等待时长成为参数；停止分成 `cancel()` / `close()` |
+| `vehicle/Vehicles.kt`（`yunmo()`） | `InstrumentOutput.kt` 的 `KOVE_625X`、`MORINI_XCAPE_1200`、`apGateway`，`StreamProfile.yunmo()` | 改写成车辆配置 |
 
 CarWithin 自身收录的上游里，这次引入了 MOTO-HUB 的 ThinkerRide 和 KCP（见下两节）；CarNine、NineCast（九号车辆蓝牙）等其他上游都没有引入。
 
@@ -52,6 +55,7 @@ CarWithin 自身收录的上游里，这次引入了 MOTO-HUB 的 ThinkerRide �
 - 版权：Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors
 - 许可：AGPL-3.0-only，与 MotoDeck 相同，见 [LICENSE](LICENSE)（CarWithin 保存的 `App/MOTO-HUB-LICENSE.txt` 与之逐字相同）
 - 用途：ThinkerRide 协议（上游 `apps/android/app/src/main/java/io/motohub/android/tbox/` 的 `ThinkerRideProtocol.kt`、`ThinkerRideTransport.kt`、`ThinkerRideBleLink.kt`）。CarWithin 先改写成 Swift、再移植到 Android，MotoDeck 从 CarWithin 的 Android 版移植；`protocol/thinkerride/` 下三个文件和对应测试的文件头都保留了 MOTO-HUB 的版权行。
+- 用途：Yunmo 协议（同一目录的 `YunmoProtocol.kt`、`YunmoTransport.kt`）。同样经 CarWithin iOS 1.0.8 的 `YunmoProtocol.swift` / `YunmoConnection.swift` 再到 Android 的 `YunmoConnection.java`；`protocol/yunmo/` 下两个文件和对应测试（`YunmoFramesTest` 的夹具来自 CarWithin iOS 的 `Tools/MotorcycleProtocolSmoke.swift`）的文件头都保留了 MOTO-HUB 的版权行。
 
 ### KCP（经 CarWithin 引入）
 

@@ -93,6 +93,7 @@ class VehiclesTest {
                 "honda-ns150la", "honda-nwg150", "honda-ns150gx-2025", "honda-ns125la", "zongshen-rt150e",
                 "cfmoto-5in", "cfmoto-6-2in", "cfmoto-700mt-adv", "cfmoto-800mt", "cfmoto-675srr", "cfmoto-500sr", "cfmoto-800mt-x",
                 "zontes-150d",
+                "kove-625x", "morini-x-cape-1200",
             ),
             withHotspot,
         )
@@ -242,5 +243,30 @@ class VehiclesTest {
         // 7 寸规则太宽，不自动连
         assertFalse(n7.autoConnect)
         assertTrue(n43.autoConnect && n5.autoConnect)
+    }
+
+    /** Yunmo 两款（CarWithin InstrumentOutput `KOVE_625X` / `MORINI_XCAPE_1200`，`StreamProfile.yunmo()`、`apGateway`、`matches()`）。 */
+    @Test
+    fun yunmoFamilyMatchesCarWithin() {
+        val family = Vehicles.all.filter { it.protocol is ProtocolSpec.Yunmo }
+        assertEquals(listOf(Vehicles.KOVE_625X, Vehicles.MORINI_X_CAPE_1200), family)
+        assertEquals(VideoSpec(640, 480, 10, 1_500_000, codec = VideoSpec.Codec.JPEG, jpegQuality = 80), Vehicles.KOVE_625X.video)
+        assertEquals(VideoSpec(1024, 464, 10, 1_500_000, codec = VideoSpec.Codec.JPEG, jpegQuality = 80), Vehicles.MORINI_X_CAPE_1200.video)
+        for (v in family) {
+            assertEquals(v.title, ProtocolSpec.Yunmo(dev.motodeck.cluster.protocol.yunmo.YunmoParams()), v.protocol)
+            assertEquals(v.title, 8200, (v.protocol as ProtocolSpec.Yunmo).params.port)
+            // 任意名字的直连设备都可能是（CarWithin 只要求名字非空）：不按名字认、不自动连，列出全部由用户选
+            assertNull(v.title, wifi(v).namePattern)
+            assertFalse(v.title, wifi(v).matchesName("DIRECT-anything"))
+            assertEquals(v.title, "192.168.4.1", wifi(v).hotspot?.gateway)
+            assertEquals(v.title, "在仪表上打开互联页面", v.link.prepareHint)
+            assertTrue(v.title, v.experimental)
+        }
+        assertEquals("凯越 625X", Vehicles.KOVE_625X.title)
+        assertEquals("摩托莫里尼 X-Cape 1200", Vehicles.MORINI_X_CAPE_1200.title)
+        // 625X 是 Yunmo，不能和凯越其他车型（亿连 / ThinkerRide）混
+        for (other in Vehicles.all.filter { it.brand == "凯越" && it !== Vehicles.KOVE_625X }) {
+            assertFalse(other.title, other.protocol is ProtocolSpec.Yunmo)
+        }
     }
 }
