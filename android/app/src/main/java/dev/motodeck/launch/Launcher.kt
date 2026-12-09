@@ -71,9 +71,11 @@ object Launcher {
 
             if (!t.canWrite()) {
                 AppLog.i("授予自己 WRITE_SECURE_SETTINGS：" +
-                    shell(adb, "pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS && echo granted").trim())
+                    shellWithTimeout(adb, "pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS && echo granted", 10_000))
             }
-            val out = shell(adb, Protocol.launchCommand(ctx.applicationInfo.uid)).trim()
+            // 以收到守护进程 Binder 为准，不依赖 shell 输出读完：开机后高负载时实测出现过命令已执行完、
+            // libadb 却一直收不到流结束而永久阻塞，导致后面的开关恢复没有执行
+            val out = shellWithTimeout(adb, Protocol.launchCommand(ctx.applicationInfo.uid), 10_000)
             AppLog.i("拉起：$out")
             if (!DaemonClient.await(8000)) return fail("8 秒内没收到守护进程 Binder（$out）")
             val info = DaemonClient.hello()
@@ -132,6 +134,20 @@ object Launcher {
     }
 
     private fun fail(msg: String): Result = Result.Failed(msg).also { AppLog.i("❌ $msg") }
+
+    /** 读 shell 输出最多等 timeoutMs；超时就不等了（之后 MotoAdbManager.reset() 关连接会让读线程退出）。 */
+    private fun shellWithTimeout(adb: MotoAdbManager, cmd: String, timeoutMs: Long): String {
+        val result = java.util.concurrent.FutureTask { shell(adb, cmd) }
+        Thread(result, "adb-shell").apply { isDaemon = true }.start()
+        return try {
+            result.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS).trim()
+        } catch (e: java.util.concurrent.TimeoutException) {
+            AppLog.i("⚠️ ${timeoutMs / 1000} 秒内没读完 shell 输出，继续")
+            "（输出未读完）"
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
 
     private fun shell(adb: MotoAdbManager, cmd: String): String {
         adb.openStream("shell:$cmd").use { s ->

@@ -75,6 +75,9 @@ object AutoLaunch {
                 NetworkRequest.Builder()
                     .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                     .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) // 仪表或无外网的 Wi-Fi 也算
+                    // JobScheduler 按 App 的默认网络判断；开着 VPN 时默认网络是 VPN（WIFI|VPN），
+                    // 默认的 NOT_VPN 要求会让任务永远不执行（实测：开机后 ExpressVPN 连上，任务一直排队）
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                     .build()
             )
             .build()
@@ -103,7 +106,8 @@ object AutoLaunch {
             notify(ctx, "USB 调试是关的，没有自动启动", "自动启动会让 USB 调试一直开着，所以只在它本来就开着时进行。需要时请手动启动")
             return true
         }
-        val wifi = network ?: WifiState.wifiNetwork(ctx)
+        // 不用 JobParameters.network：开着 VPN 时那是 VPN 网络，标识会算错；只认底层真正的 Wi-Fi
+        val wifi = WifiState.wifiNetwork(ctx)
         if (wifi == null) return false.also { AppLog.i("没有连接 Wi-Fi，等连上后再试") }
         val key = WifiState.networkKey(ctx, wifi)
         if (key == null || key !in knownNetworks(ctx)) {
