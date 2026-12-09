@@ -10,13 +10,8 @@ import dev.motodeck.cluster.link.ClusterRoute
 import dev.motodeck.cluster.protocol.ClusterProtocol
 import dev.motodeck.cluster.video.Avc
 import org.json.JSONObject
-import java.io.Closeable
 import java.io.IOException
-import java.net.BindException
-import java.net.InetSocketAddress
-import java.net.ServerSocket
 import java.net.Socket
-import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.SimpleDateFormat
@@ -24,37 +19,30 @@ import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 
 /**
- * PXC（亿连 RV 投屏）会话。时序（白皮书 13.5、适配说明）：
+ * PXC 亿连（RV 投屏）分支的会话；连接骨架在 [PxcSessionBase]。时序（白皮书 13.5、适配说明）：
  * 1. 手机先在本机地址监听控制 / 媒体 / 拉帧三个端口，再连仪表的唤醒端口发 `0x70000010`；
  * 2. 仪表回连：控制端口两条（C2P 发 `0x10000`，P2C 发 `0x20000`）、媒体端口一条、拉帧端口一条；
  * 3. 控制通道上交换身份（`0x10010`）、授权（`0x103e0` → `0x201c0`）、时间同步（`0x10450`）；
  * 4. 媒体通道协商尺寸（`0x10`）并请求开流（`0x70`）；之后仪表在拉帧通道上每要一帧发一次 `0x72`。
  */
 class PxcSession(
-    private val route: ClusterRoute,
+    route: ClusterRoute,
     private val variant: PxcVariant,
     private val identityStore: PxcIdentityStore,
     private val phone: PhoneInfo,
-    private val log: (String) -> Unit,
-    private val readyTimeoutMs: Long = 20_000,
-) : ClusterProtocol {
-    private val resources = CopyOnWriteArrayList<Closeable>()
-    private val threads = Executors.newCachedThreadPool()
+    log: (String) -> Unit,
+    readyTimeoutMs: Long = 20_000,
+) : PxcSessionBase(
+    route, Ports(variant.wakePort, variant.controlPort, variant.mediaPort, variant.videoPort), log, readyTimeoutMs,
+) {
     private val identified = CountDownLatch(1)
-    private val videoArrived = CountDownLatch(1)
     private val mediaStarted = CountDownLatch(1)
 
     private lateinit var identity: PxcIdentity
-    @Volatile private var closed = false
-    @Volatile private var failure: IOException? = null
-    @Volatile private var video: Socket? = null
     @Volatile private var reverseControl: Socket? = null
     @Volatile private var instrumentIdentity: String? = null
     /** 本次身份交换签出的 HUID，[PxcVariant.verifyMediaIdentityEcho] 时媒体协商要回显它。 */
@@ -71,103 +59,20 @@ class PxcSession(
 
     override fun start(): ClusterProtocol.VideoSize {
         identity = identityStore.load(variant.identityKeyBits)
-        // 所有监听都要在通知仪表之前就绪
-        for (port in intArrayOf(variant.controlPort, variant.mediaPort, variant.videoPort)) {
-            val server = track(ServerSocket())
-            server.reuseAddress = true
-            try {
-                server.bind(InetSocketAddress(route.local, port))
-            } catch (e: BindException) {
-                throw IOException("TCP $port 被占用：请先退出亿连骑行、CarWithin 等其他投屏 App 后重试", e)
-            }
-            threads.execute { accept(server, port) }
-        }
-        log("PXC：已在 ${route.local.hostAddress} 监听 ${variant.controlPort}/${variant.mediaPort}/${variant.videoPort}，唤醒仪表")
-        var attempt = 1
-        while (true) {
-            try {
-                outbound(variant.wakePort).use { s ->
-                    s.getOutputStream().write(
-                        PxcFraming.message(
-                            0x70000010, 0,
-                            JSONObject().put("phoneType", variant.wakePhoneType).put("packageName", variant.hostPackage).toString(),
-                        ),
-                    )
-                    val reply = PxcFraming.read(s.getInputStream(), true)
-                    if (reply.command != 0x70000011 || !json(reply).optBoolean("status"))
-                        throw IOException("仪表未接受投屏连接请求")
-                }
-                log("PXC：${variant.wakePort} 唤醒成功")
-                break
-            } catch (e: IOException) {
-                log("PXC：${variant.wakePort} 第 $attempt 次连接失败：${e.message}")
-                if (variant.wakeOptionalOnceIdentified && identified.count == 0L) {
-                    log("PXC：仪表已自行连上并报了身份，不再唤醒")
-                    break
-                }
-                if (attempt >= variant.wakeAttempts || closed) throw e
-                Thread.sleep(variant.wakeRetryDelayMs)
-                attempt++
-            }
-        }
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(readyTimeoutMs)
-        while (!closed && failure == null &&
-            (identified.count != 0L || videoArrived.count != 0L || mediaStarted.count != 0L)
-        ) {
-            if (System.nanoTime() >= deadline) throw SocketTimeoutException("仪表会话 ${readyTimeoutMs / 1000} 秒内未就绪：请退出其他投屏 App 后重试，必要时重新连接仪表")
-            Thread.sleep(50)
-        }
-        check()
+        listen()
+        wake(
+            phoneType = variant.wakePhoneType, packageName = variant.hostPackage,
+            attempts = variant.wakeAttempts, retryDelayMs = variant.wakeRetryDelayMs, allowInstrumentTag = true,
+            giveUpWaking = { variant.wakeOptionalOnceIdentified && identified.count == 0L },
+        )
+        awaitReady { identified.count == 0L && videoArrived.count == 0L && mediaStarted.count == 0L }
         log("PXC：会话已就绪，等待仪表逐帧拉取（${mediaWidth}×$mediaHeight）")
         return ClusterProtocol.VideoSize(mediaWidth, mediaHeight)
     }
 
-    private fun <T : Closeable> track(c: T): T {
-        resources.add(c)
-        if (closed) { c.close(); throw IOException("仪表会话已停止") }
-        return c
-    }
+    override fun onMedia(socket: Socket) = media(socket)
 
-    private fun outbound(port: Int): Socket {
-        val s = track(Socket())
-        route.bind?.invoke(s)
-        s.bind(InetSocketAddress(route.local, 0))
-        s.connect(InetSocketAddress(route.remote, port), 3000)
-        s.soTimeout = 3000
-        return s
-    }
-
-    private fun accept(server: ServerSocket, port: Int) {
-        try {
-            while (!closed) {
-                val s = track(server.accept())
-                if (route.remote != s.inetAddress) { s.close(); continue }
-                s.tcpNoDelay = true
-                s.soTimeout = 10_000
-                if (port == variant.videoPort) {
-                    if (video != null) { s.close(); continue }
-                    video = s
-                    videoArrived.countDown()
-                    log("PXC：$port 拉帧通道已接入")
-                } else {
-                    log("PXC：$port 通道已接入")
-                    threads.execute { handle(s, port) }
-                }
-            }
-        } catch (e: Exception) {
-            if (!closed) log("PXC：$port 监听异常：${e.javaClass.simpleName} / ${e.message}")
-            fail(e)
-        }
-    }
-
-    private fun handle(s: Socket, port: Int) {
-        try {
-            if (port == variant.mediaPort) media(s) else control(s)
-        } catch (e: Exception) {
-            if (!closed) log("PXC：$port 通道异常：${e.javaClass.simpleName} / ${e.message}")
-            fail(e)
-        }
-    }
+    override fun onControl(socket: Socket) = control(socket)
 
     // ---------------- 控制通道（C2P / P2C 共用一个端口） ----------------
 
@@ -250,7 +155,7 @@ class PxcSession(
         log("PXC：P2C 通道就绪（0x20000）")
         if (variant.sendDisplayOnReverseReady) {
             if (variant.announceDisplayMode) sendControl(socket, 0x202d0, 4, null)
-            sendControl(socket, 0x20020, if (variant.announceDisplayMode) 8 else 0, display())
+            sendControl(socket, 0x20020, if (variant.announceDisplayMode) 8 else 0, display(phone, 2))
             log(if (variant.announceDisplayMode) "PXC → 已发 0x202d0 + 0x20020 显示参数" else "PXC → 已发 0x20020 显示参数")
         }
         if (serialResult != null) {
@@ -429,55 +334,6 @@ class PxcSession(
                 }
             }
         }
-    }
-
-    override fun cancel() {
-        // 唤醒阻塞在拉帧请求上的读
-        try { video?.shutdownInput() } catch (_: IOException) {}
-    }
-
-    // ---------------- 工具 ----------------
-
-    private fun sendControl(s: Socket, command: Int, id: Int, json: String?) {
-        synchronized(s) {
-            s.getOutputStream().write(PxcFraming.message(command, id, json))
-            s.getOutputStream().flush()
-        }
-    }
-
-    private fun sendControlBytes(s: Socket, command: Int, id: Int, payload: ByteArray) {
-        synchronized(s) {
-            s.getOutputStream().write(PxcFraming.messageBytes(command, id, payload))
-            s.getOutputStream().flush()
-        }
-    }
-
-    /** 显示参数（mode 2）：竖屏尺寸、旋转 0。CarWithin 实测用的是手机真实屏幕尺寸，保持一致。 */
-    private fun display(): String {
-        val w = minOf(phone.screenWidth, phone.screenHeight)
-        val h = maxOf(phone.screenWidth, phone.screenHeight)
-        return JSONObject().put("displayRotation", 0).put("width", w).put("height", h)
-            .put("enableAccessibility", false).put("enableAOAHid", false).put("mode", 2).toString()
-    }
-
-    private fun json(m: PxcFraming.Message) = JSONObject(String(m.payload, Charsets.UTF_8))
-
-    private fun check() {
-        failure?.let { throw it }
-        if (closed) throw IOException("仪表会话已停止")
-    }
-
-    private fun fail(e: Exception) {
-        if (!closed) {
-            failure = e as? IOException ?: IOException(e)
-            close()
-        }
-    }
-
-    override fun close() {
-        closed = true
-        for (c in resources) try { c.close() } catch (_: IOException) {}
-        threads.shutdownNow()
     }
 
     companion object {

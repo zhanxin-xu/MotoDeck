@@ -142,7 +142,7 @@ class WifiDirectClientLink(
                 val local = localIpv4(iface) ?: return@requestGroupInfo retry(check)
                 routeDelivered = true
                 cb.onLog("Wi‑Fi 直连：已核对组主 ${device.address}，$iface ${local.hostAddress} → ${remote.hostAddress}")
-                cb.onRoute(ClusterRoute(iface, local, remote, "Wi‑Fi 直连 ${device.name}"))
+                cb.onRoute(ClusterRoute(iface, local, remote, "Wi‑Fi 直连 ${device.name}", peerName = device.name))
             }
         }
     }

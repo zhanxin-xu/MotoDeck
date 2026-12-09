@@ -19,7 +19,8 @@
 
 用户保存的车辆（`garage/Garage.kt`）只存名称、车型 id、绑定的仪表（蓝牙地址或 Wi‑Fi 直连设备地址 + 名称；热点方式是按车型的固定值）和用户在「显示大小」里调的 dpi；其余都从车型配置读，车型配置更新后已保存的车跟着变。
 
-亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）共用的连接方式、协议方言和逐项来源见 [easyconn-family.md](easyconn-family.md)。
+亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）共用的连接方式、协议方言和逐项来源见 [easyconn-family.md](easyconn-family.md)；
+台铃 / 极核（PXC 厂商自家 App 分支）见 [pxc-vendor-family.md](pxc-vendor-family.md)。
 
 | 车型 | 协议族 | 连接方式 | 状态 |
 |---|---|---|---|
@@ -46,3 +47,12 @@
 | [升仕 150D](zontes-150d.md) | PXC（ZONTES_150D） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [钱江 SRT550](qj-srt550.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [凯越 450RR 高性能版](kove-450rr-hp.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [台铃 4.3 寸仪表车型](tailing-4-3in.md) | PXC 厂商分支（TAILING_DASH，JPEG） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [极核 6.2 寸仪表车型](zeeho-6-2in.md) | PXC 厂商分支（ZEEHO_LEGACY） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [极核 AE5i Pro](zeeho-ae5i-pro.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [极核 SE+](zeeho-se-plus.md) | PXC 厂商分支（ZEEHO_SE_PLUS） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [极核 AE2 Pro](zeeho-ae2-pro.md) | PXC 厂商分支（ZEEHO_AE2） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [极核 AE4i Pro+](zeeho-ae4i-pro-plus.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [极核 AE3 / AE3i](zeeho-ae3.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [极核 AE6 系列](zeeho-ae6.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [钱江 赛 450 / 骁 650](qj-sai450-xiao650.md) | PXC 厂商分支（ZEEHO_SE_PLUS） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |

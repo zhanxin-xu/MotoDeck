@@ -16,7 +16,7 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 - 来源：<https://github.com/xmz28/CarWithin>，main `4e2ebf2` 合并 #271（`d97caf2`）、#276（`9d56b2a`）、#277（`9a969cb`）、#278（`319903f`）、#279（`1e99445`）、#280（`ef0da94`）后的状态
 - 版权：Copyright © 2026 xmz28 and CarWithin contributors
 - 许可：AGPL-3.0-only，与 MotoDeck 相同，见 [LICENSE](LICENSE)
-- 用途：M2 凯越 450RR 曼岛一代（亿连蓝牙配网 + PXC RV 投屏）这一条路径，以及亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）。每个文件头部注明"部分代码来自 CarWithin"及对应上游文件：
+- 用途：M2 凯越 450RR 曼岛一代（亿连蓝牙配网 + PXC RV 投屏）这一条路径，亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型），以及台铃 / 极核（PXC 厂商自家 App 分支）。每个文件头部注明"部分代码来自 CarWithin"及对应上游文件：
 
 | MotoDeck 文件（`android/app/src/main/java/dev/motodeck/cluster/`） | 上游文件 | 改动 |
 |---|---|---|
@@ -31,6 +31,10 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `protocol/pxc/PxcReplies.kt` | `TailingConnection.easyConnCaptureReply()`、`zontes150DCaptureReply()`、`easyConnTimeSyncReply()` | 按车型的判断改成参数，时间由调用方传入 |
 | `link/WifiDirectClientLink.kt` | `P2pController.java`、`Target.java` | 一个实例只连一块仪表，交出 `ClusterRoute`；扫描拆成独立的 Scanner |
 | `link/ClusterHotspotLink.kt` | `ProjectionService.connectInstrumentAp()` | 不读 SSID；主动连出的 socket 绑定到热点网络，监听断开 |
+| `protocol/pxc/PxcSessionBase.kt` | `TailingConnection.java` 的 `start()`、`outbound()`、`accept()`、`sendControl()`、`display()`、`fail()`/`close()` | 两条 PXC 分支共用的骨架 |
+| `protocol/pxc/PxcVendorSession.kt` | `TailingConnection.java` 的非 EasyConn 路径（`handle()`、`auxiliary()`、`phoneInfo()`、`zeehoKeepalive()`、`send()`、`sendAvc()`、`finishMedia()`）、`MirrorSession.runTailing()` | 按车型的判断改成 `PxcVendorVariant` 参数 |
+| `vehicle/PxcVendorDialects.kt` | `StreamProfile`（`isZeeho()`、`adaptiveZeeho()`、`usesNewZeehoMedia()`、`acceptsMediaSize()`）、`DeviceCatalog` | 展开成每种方言一份 `PxcVendorVariant`，"新一代"不再按宽高推断 |
+| `video/JpegEncoder.kt` | `MirrorSession.runTailing()` 的 `Bitmap.compress` | 画面不变时复用上一张 |
 
 CarWithin 自身收录的其他上游（下表）这次都没有引入。
 

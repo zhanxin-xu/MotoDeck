@@ -15,10 +15,11 @@ import dev.motodeck.cluster.protocol.ClusterProtocol
 import dev.motodeck.cluster.protocol.pxc.PhoneInfo
 import dev.motodeck.cluster.protocol.pxc.PrefsPxcIdentityStore
 import dev.motodeck.cluster.protocol.pxc.PxcSession
+import dev.motodeck.cluster.protocol.pxc.PxcVendorSession
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
-import dev.motodeck.cluster.video.H264Encoder
+import dev.motodeck.cluster.video.FrameEncoder
 import dev.motodeck.launch.AppLog
 import dev.motodeck.session.DisplaySession
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,9 +91,13 @@ class ClusterSession(
         while (!stopped) {
             val p = when (val ps = vehicle.protocol) {
                 is ProtocolSpec.Pxc -> PxcSession(route, ps.variant, PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) })
+                is ProtocolSpec.PxcVendor -> PxcVendorSession(
+                    route, ps.variant, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
+                    PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) },
+                )
             }
             protocol = p
-            var encoder: H264Encoder? = null
+            var encoder: FrameEncoder? = null
             try {
                 val size = p.start()
                 if (size.width != vehicle.video.width || size.height != vehicle.video.height) {
@@ -101,7 +106,7 @@ class ClusterSession(
                 // 虚拟屏始终等于仪表实际分辨率：不同就就地调整，不重建、不缩放
                 val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
                 display.resize(vd.width, vd.height, vd.dpi)
-                encoder = H264Encoder(size.width, size.height, vehicle.video) { AppLog.i(it) }
+                encoder = FrameEncoder.create(size.width, size.height, vehicle.video) { AppLog.i(it) }
                 attempt = 0
                 streamingSince = SystemClock.elapsedRealtime()
                 _phase.value = Phase.STREAMING
@@ -133,7 +138,7 @@ class ClusterSession(
     }
 
     /** 仪表逐帧拉取：画面不变也按帧率重复送最后一帧，否则仪表等不到帧会超时断开。 */
-    private fun encodeLoop(encoder: H264Encoder, p: ClusterProtocol) {
+    private fun encodeLoop(encoder: FrameEncoder, p: ClusterProtocol) {
         val interval = 1_000_000_000L / vehicle.video.fps
         val began = System.nanoTime()
         var next = began
@@ -205,7 +210,8 @@ class ClusterSession(
     @Suppress("DEPRECATION")
     private fun phoneInfo(): PhoneInfo {
         val size = android.graphics.Point()
-        app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(size)
-        return PhoneInfo(Build.BRAND, Build.MODEL, Build.VERSION.RELEASE, size.x, size.y)
+        val screen = app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        screen.getRealSize(size)
+        return PhoneInfo(Build.BRAND, Build.MODEL, Build.VERSION.RELEASE, size.x, size.y, Build.VERSION.SDK_INT, screen.rotation)
     }
 }

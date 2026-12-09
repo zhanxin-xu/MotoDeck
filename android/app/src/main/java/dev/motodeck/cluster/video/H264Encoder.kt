@@ -18,7 +18,7 @@ import dev.motodeck.cluster.vehicle.VideoSpec
  * Bitmap → GL → MediaCodec 的 H.264 编码器（白皮书第 5 节的第一版路径）。
  * 必须在同一个线程上创建、提交和关闭（GL 上下文绑定线程）。
  */
-class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, log: (String) -> Unit) : AutoCloseable {
+class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, log: (String) -> Unit) : FrameEncoder {
     private val codec: MediaCodec
     private val gpu: GpuEncoderSurface
     private val info = MediaCodec.BufferInfo()
@@ -61,14 +61,14 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
     }
 
     /** 把一帧画面送进编码器；[changed] 为否时复用上次上传的纹理（画面不变也要按帧率出帧）。 */
-    fun submit(bitmap: Bitmap, ptsUs: Long, changed: Boolean) = gpu.submit(bitmap, ptsUs, changed)
+    override fun submit(bitmap: Bitmap, ptsUs: Long, changed: Boolean) { gpu.submit(bitmap, ptsUs, changed) }
 
-    fun requestKeyFrame() {
+    override fun requestKeyFrame() {
         codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
     }
 
     /** 取出所有已编码好的帧；关键帧前面补上 SPS/PPS。 */
-    fun drain(onFrame: (ByteArray) -> Unit) {
+    override fun drain(onFrame: (ByteArray) -> Unit) {
         while (true) {
             val index = codec.dequeueOutputBuffer(info, 0)
             if (index == MediaCodec.INFO_TRY_AGAIN_LATER) return

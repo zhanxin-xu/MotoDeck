@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 //
-// 名称规则用例部分来自 CarWithin（xmz28，AGPL-3.0）：HondaNwg150Test、BmsMeterProtocolTest（上游 4e2ebf2）。
+// 名称规则用例部分来自 CarWithin（xmz28，AGPL-3.0）：HondaNwg150Test、BmsMeterProtocolTest、ZeehoIdentityTest、
+// TailingProtocolTest、ProfileTest、PortedInstrumentProfilesTest（上游 4e2ebf2）。
 package dev.motodeck.cluster.vehicle
 
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
+import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -52,7 +54,7 @@ class VehiclesTest {
 
     @Test
     fun easyConnWifiFamilyUsesTwoThousandBitKeysAndCarWithinCanvases() {
-        val family = Vehicles.all.filter { it.link is LinkSpec.ClusterWifi }
+        val family = Vehicles.all.filter { it.link is LinkSpec.ClusterWifi && it.protocol is ProtocolSpec.Pxc }
         assertEquals(22, family.size)
         for (v in family) assertEquals(2048, variant(v).identityKeyBits)
         assertEquals(VideoSpec(1024, 608, 30, 4_000_000), Vehicles.HONDA_NWG150.video)
@@ -95,5 +97,91 @@ class VehiclesTest {
             withHotspot,
         )
         assertEquals("192.168.13.1", wifi(Vehicles.ZONTES_150D).hotspot?.gateway)
+    }
+
+    // ---------------- 台铃 / 极核 ----------------
+
+    private fun vendor(v: VehicleProfile) = (v.protocol as ProtocolSpec.PxcVendor).variant
+    private val vendorFamily get() = Vehicles.all.filter { it.protocol is ProtocolSpec.PxcVendor }
+
+    @Test
+    fun vendorFamilyCodecMatchesPullFormat() {
+        assertEquals(9, vendorFamily.size)
+        for (v in vendorFamily) {
+            val expected = if (vendor(v).pull == PxcVendorVariant.PullFormat.JPEG) VideoSpec.Codec.JPEG else VideoSpec.Codec.H264
+            assertEquals(v.title, expected, v.video.codec)
+            assertEquals(v.title, VideoSpec.H264Profile.BASELINE, v.video.h264Profile)
+            assertTrue(v.title, v.link is LinkSpec.ClusterWifi && (v.link as LinkSpec.ClusterWifi).hotspot == null)
+        }
+        assertEquals(VideoSpec(480, 272, 20, 1_500_000, codec = VideoSpec.Codec.JPEG, jpegQuality = 80), Vehicles.TAILING_43.video)
+        // AE6 与 AE4i Pro+ 共用参数，钱江赛 450 / 骁 650 与 SE+ 共用参数（CarWithin PortedInstrumentProfilesTest）
+        assertEquals(Vehicles.ZEEHO_AE4I_PRO_PLUS.video, Vehicles.ZEEHO_AE6.video)
+        assertEquals(vendor(Vehicles.ZEEHO_AE4I_PRO_PLUS), vendor(Vehicles.ZEEHO_AE6))
+        assertEquals(PxcVendorDialects.ZEEHO_SE_PLUS, vendor(Vehicles.QJ_SAI450))
+        assertEquals(Vehicles.ZEEHO_SE_PLUS.video, Vehicles.QJ_SAI450.video)
+        // 只有新一代用 2048 位密钥
+        assertEquals(1024, vendor(Vehicles.TAILING_43).identityKeyBits)
+        assertEquals(1024, vendor(Vehicles.ZEEHO_62).identityKeyBits)
+        for (v in listOf(Vehicles.ZEEHO_AE5I_PRO, Vehicles.ZEEHO_AE4I_PRO_PLUS, Vehicles.ZEEHO_AE3, Vehicles.ZEEHO_SE_PLUS, Vehicles.ZEEHO_AE2_PRO))
+            assertEquals(v.title, 2048, vendor(v).identityKeyBits)
+    }
+
+    @Test
+    fun vendorNameRules() {
+        val tailing = wifi(Vehicles.TAILING_43)
+        assertTrue(tailing.matchesName("TL-DASH-0A1B2C"))
+        assertFalse(tailing.matchesName("TL-DASH-"))
+        assertFalse(tailing.matchesName("TL-DASH-0A1B2C3"))
+        assertFalse(tailing.matchesName("tl-dash-0a1b2c"))
+        val zeeho = wifi(Vehicles.ZEEHO_62)
+        assertTrue(zeeho.matchesName("ZEEHO-abc123"))
+        assertFalse(zeeho.matchesName("ZEEHO-ABC12"))
+        assertFalse(zeeho.matchesName("DIRECT-9c4hABCD"))
+        for (v in vendorFamily.filter { it.brand != "台铃" }) assertEquals(v.title, zeeho, v.link)
+    }
+
+    /** CarWithin ZeehoIdentityTest：仪表身份名只认所选直连名本身或 CFDL 家族。 */
+    @Test
+    fun zeehoHuNameRule() {
+        val rule = vendor(Vehicles.ZEEHO_62).huName
+        assertTrue(rule.accepts("ZEEHO-ABC123", "ZEEHO-ABC123"))
+        assertTrue(rule.accepts("ZEEHO-ABC123", "CFDL29-F200"))
+        assertTrue(rule.accepts("ZEEHO-ABC123", "CFDL29-F171"))
+        assertFalse(rule.accepts("ZEEHO-ABC123", "ZEEHO-ABC124"))
+        assertFalse(rule.accepts("ZEEHO-ABC123", "CFDL-UNKNOWN"))
+        assertFalse(rule.accepts("ZEEHO-ABC123", "TL-DASH-V2"))
+        assertFalse(rule.accepts("ZEEHO-ABC123", ""))
+        assertFalse(rule.accepts("TL-DASH-ABC123", "CFDL29-F200"))
+        assertFalse(rule.accepts(null, "CFDL29-F200"))
+        val tailing = vendor(Vehicles.TAILING_43).huName
+        assertTrue(tailing.accepts("TL-DASH-0A1B2C", "TL-DASH-V2"))
+        assertFalse(tailing.accepts("TL-DASH-0A1B2C", "TL-DASH-0A1B2C"))
+    }
+
+    /** CarWithin ProfileTest / StreamProfile.acceptsMediaSize。 */
+    @Test
+    fun vendorMediaSizes() {
+        fun accepts(v: VehicleProfile, w: Int, h: Int) = vendor(v).mediaSize.accepts(w, h, v.video.width to v.video.height)
+        assertTrue(accepts(Vehicles.ZEEHO_AE4I_PRO_PLUS, 2048, 968))
+        assertFalse(accepts(Vehicles.ZEEHO_AE4I_PRO_PLUS, 1024, 600))
+        assertTrue(accepts(Vehicles.ZEEHO_AE5I_PRO, 1024, 600))
+        assertFalse(accepts(Vehicles.ZEEHO_AE5I_PRO, 1024, 488))
+        assertTrue(accepts(Vehicles.ZEEHO_62, 1024, 488))
+        assertTrue(accepts(Vehicles.ZEEHO_62, 1024, 480))
+        assertFalse(accepts(Vehicles.ZEEHO_62, 1024, 600))
+        assertEquals(1024 to 480, vendor(Vehicles.ZEEHO_62).mediaSize.encodeSize(1024, 488, 1024 to 480))
+        assertTrue(accepts(Vehicles.ZEEHO_AE3, 1600, 770))
+        assertFalse(accepts(Vehicles.ZEEHO_AE3, 1024, 480))
+        assertTrue(accepts(Vehicles.TAILING_43, 480, 272))
+        assertFalse(accepts(Vehicles.TAILING_43, 480, 270))
+        // SE+：64~1920 × 64~1080，横屏、宽高都为偶数
+        assertTrue(accepts(Vehicles.ZEEHO_SE_PLUS, 854, 480))
+        assertFalse(accepts(Vehicles.ZEEHO_SE_PLUS, 480, 800))
+        assertFalse(accepts(Vehicles.ZEEHO_SE_PLUS, 801, 480))
+        assertFalse(accepts(Vehicles.ZEEHO_SE_PLUS, 1920, 1082))
+        // AE2：240~1920 × 240~1080，奇数向下取偶
+        assertTrue(accepts(Vehicles.ZEEHO_AE2_PRO, 1023, 601))
+        assertFalse(accepts(Vehicles.ZEEHO_AE2_PRO, 200, 600))
+        assertEquals(1022 to 600, vendor(Vehicles.ZEEHO_AE2_PRO).mediaSize.encodeSize(1023, 601, 1024 to 480))
     }
 }

@@ -14,10 +14,13 @@ import dev.motodeck.cluster.protocol.pxc.PxcVariant.MediaReplyLength
  * 展开成一份完整的 [PxcVariant]，车型只引用方言、按需改个别字段。每个字段的来源见 `docs/vehicles/easyconn-family.md`。
  */
 object EasyConnDialects {
-    /** CarWithin 自己的包名：通用亿连车型的仪表不校验包名，CarWithin 发的是它自己的，首次实车前保持一致。 */
-    private const val CARWITHIN_PACKAGE = "com.xmz28.carwithin"
+    /**
+     * CarWithin 自己的包名：通用亿连车型的仪表不校验包名，CarWithin 发的是它自己的，首次实车前保持一致。
+     * 台铃 / 极核分支（[PxcVendorDialects]）同样发这个。
+     */
+    const val CARWITHIN_PACKAGE = "com.xmz28.carwithin"
     /** CarWithin 4e2ebf2 的 `BuildConfig.VERSION_CODE`。 */
-    private const val CARWITHIN_VERSION_CODE = 7
+    const val CARWITHIN_VERSION_CODE = 7
     const val EASYRIDE_PACKAGE = "net.easyconn.carman.easyride"
     const val SUNDIRO_HONDA_PACKAGE = "com.sundirohonda.app"
 

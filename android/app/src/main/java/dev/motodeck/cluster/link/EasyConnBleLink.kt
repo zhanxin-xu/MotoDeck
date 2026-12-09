@@ -545,7 +545,7 @@ class EasyConnBleLink(
         // Android 16 marks P2P Group Owner interfaces (p2p0) as LOCAL_NETWORK where
         // Network.bindSocket() fails with EPERM for unprivileged apps; kernel rule 20000
         // routes 192.168.49.0/24 directly via p2p0 when bound to localIp (192.168.49.1).
-        val route = ClusterRoute(iface, local, remote, device.name)
+        val route = ClusterRoute(iface, local, remote, device.name, peerName = device.name)
         routeDelivered = true
         deliveredRemoteIp = remoteIpStr
         main.removeCallbacks(connectTimeout)

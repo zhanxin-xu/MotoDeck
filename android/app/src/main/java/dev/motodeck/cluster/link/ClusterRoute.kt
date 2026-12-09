@@ -20,4 +20,6 @@ data class ClusterRoute(
     val label: String,
     /** 主动连出的 socket 在 bind / connect 前调用；null 表示不需要。 */
     val bind: ((Socket) -> Unit)? = null,
+    /** 用户选中、连接层已核对过的仪表设备名（Wi‑Fi 直连名或蓝牙名）；协议层有的要拿它核对仪表身份。 */
+    val peerName: String? = null,
 )

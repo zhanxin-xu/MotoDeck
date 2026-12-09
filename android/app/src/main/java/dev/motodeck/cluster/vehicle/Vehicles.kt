@@ -2,10 +2,11 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 //
 // 车辆参数来自 CarWithin（xmz28，AGPL-3.0）上游 4e2ebf2 + #271~#280 的 StreamProfile、
-// InstrumentModel 与 TailingConnection，取值理由见各车的适配说明。
+// InstrumentModel、TailingConnection 与 DeviceCatalog，取值理由见各车的适配说明。
 package dev.motodeck.cluster.vehicle
 
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
+import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 
 /** 车型清单。新增车型 = 在这里加一份配置 + 在 docs/vehicles/ 写一份适配说明。 */
 object Vehicles {
@@ -104,12 +105,47 @@ object Vehicles {
     val QJ_SRT550 = easyConnWifi("qj-srt550", "钱江", "SRT550", 1280, 720, 30, 3_500_000, ANY_NAME, EasyConnDialects.GENERIC)
     val KOVE_450RR_HP = easyConnWifi("kove-450rr-hp", "凯越", "450RR 高性能版", 800, 480, 30, 3_500_000, ANY_NAME, EasyConnDialects.GENERIC)
 
+    // ---------------- PXC 厂商自家 App 族（台铃 / 极核，见 docs/vehicles/pxc-vendor-family.md） ----------------
+    // 手机加入仪表的 Wi‑Fi 直连组；都是从 CarWithin 移植、未在 MotoDeck 上实车测试的「实验」车型。
+
+    private const val VENDOR_HINT = "让仪表进入投屏模式"
+    private val TAILING = LinkSpec.ClusterWifi(Regex("^${PxcVendorDialects.TAILING_PEER}$"), prepareHint = VENDOR_HINT)
+    private val ZEEHO = LinkSpec.ClusterWifi(Regex("^${PxcVendorDialects.ZEEHO_PEER}$"), prepareHint = VENDOR_HINT)
+
+    private fun pxcVendor(
+        id: String, brand: String, model: String, video: VideoSpec,
+        link: LinkSpec.ClusterWifi, variant: PxcVendorVariant, screenInch: Float? = null,
+    ) = VehicleProfile(
+        id = id, brand = brand, model = model, video = video,
+        link = link, protocol = ProtocolSpec.PxcVendor(variant),
+        status = VehicleProfile.Status.PORTED_UNTESTED,
+        doc = "docs/vehicles/$id.md",
+        screenInch = screenInch,
+    )
+
+    val TAILING_43 = pxcVendor(
+        "tailing-4-3in", "台铃", "4.3 寸仪表车型",
+        VideoSpec(480, 272, 20, 1_500_000, codec = VideoSpec.Codec.JPEG, jpegQuality = 80),
+        TAILING, PxcVendorDialects.TAILING_DASH, screenInch = 4.3f,
+    )
+    val ZEEHO_62 = pxcVendor("zeeho-6-2in", "极核", "6.2 寸仪表车型", VideoSpec(1024, 480, 25, 2_500_000), ZEEHO, PxcVendorDialects.ZEEHO_LEGACY, screenInch = 6.2f)
+    val ZEEHO_AE5I_PRO = pxcVendor("zeeho-ae5i-pro", "极核", "AE5i Pro", VideoSpec(1024, 600, 25, 3_750_000), ZEEHO, PxcVendorDialects.ZEEHO_FIXED, screenInch = 6.2f)
+    val ZEEHO_SE_PLUS = pxcVendor("zeeho-se-plus", "极核", "SE+", VideoSpec(800, 480, 25, 2_500_000), ZEEHO, PxcVendorDialects.ZEEHO_SE_PLUS)
+    val ZEEHO_AE2_PRO = pxcVendor("zeeho-ae2-pro", "极核", "AE2 Pro", VideoSpec(1024, 480, 25, 2_500_000), ZEEHO, PxcVendorDialects.ZEEHO_AE2, screenInch = 5f)
+    val ZEEHO_AE4I_PRO_PLUS = pxcVendor("zeeho-ae4i-pro-plus", "极核", "AE4i Pro+", VideoSpec(2048, 968, 25, 8_000_000), ZEEHO, PxcVendorDialects.ZEEHO_FIXED, screenInch = 6.2f)
+    val ZEEHO_AE3 = pxcVendor("zeeho-ae3", "极核", "AE3 / AE3i", VideoSpec(1600, 770, 25, 6_000_000), ZEEHO, PxcVendorDialects.ZEEHO_FIXED, screenInch = 5f)
+    val ZEEHO_AE6 = pxcVendor("zeeho-ae6", "极核", "AE6 系列", VideoSpec(2048, 968, 25, 8_000_000), ZEEHO, PxcVendorDialects.ZEEHO_FIXED, screenInch = 6.2f)
+    val QJ_SAI450 = pxcVendor("qj-sai450-xiao650", "钱江", "赛 450 / 骁 650", VideoSpec(800, 480, 25, 2_500_000), ZEEHO, PxcVendorDialects.ZEEHO_SE_PLUS)
+
     val all: List<VehicleProfile> = listOf(
         KOVE_450RR_MAN_ISLAND_1,
         HONDA_NS150LA, HONDA_NWG150, HONDA_NS150GX, HONDA_NS125LA, ZONGSHEN_RT150E,
         CFMOTO_5, CFMOTO_62, CFMOTO_700MT, CFMOTO_800MT, CFMOTO_675SRR, CFMOTO_500SR, CFMOTO_800MTX,
         BENELLI_TRK, BENELLI_552X_2024, VOGE_DS800X, VOGE_SR150C,
         ZONTES_368E, ZONTES_368G, ZONTES_703RR, ZONTES_150D, QJ_SRT550, KOVE_450RR_HP,
+        TAILING_43,
+        ZEEHO_62, ZEEHO_AE5I_PRO, ZEEHO_SE_PLUS, ZEEHO_AE2_PRO, ZEEHO_AE4I_PRO_PLUS, ZEEHO_AE3, ZEEHO_AE6,
+        QJ_SAI450,
     )
 
     fun byId(id: String?): VehicleProfile? = all.firstOrNull { it.id == id }

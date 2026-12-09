@@ -5,7 +5,8 @@ package dev.motodeck.cluster.protocol.pxc
 /**
  * PXC 协议族的参数。每个字段对应 CarWithin `TailingConnection` 里一个按车型的判断，按"行为"命名；
  * 各车取值与理由写在 `docs/vehicles/` 的适配说明里（亿连 Wi‑Fi 族的共同部分见 `docs/vehicles/easyconn-family.md`）。
- * 目前覆盖亿连（CarbitLink）RV 投屏这一支，台铃 / 极核那一支（`auxiliary()`、`zeehoKeepalive()` 等）尚未移植。
+ * 只管亿连（CarbitLink）RV 投屏这一支；台铃 / 极核那一支（`auxiliary()`、`zeehoKeepalive()` 等）控制流程相反，
+ * 参数见 [PxcVendorVariant]、实现见 [PxcVendorSession]。
  *
  * 带默认值的字段是移植亿连 Wi‑Fi 族时新增的，默认值等于 450RR 曼岛一代原有行为，保证它的配置和收发字节不变。
  */

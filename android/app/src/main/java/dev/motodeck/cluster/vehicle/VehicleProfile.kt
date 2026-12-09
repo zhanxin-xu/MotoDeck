@@ -3,6 +3,7 @@
 package dev.motodeck.cluster.vehicle
 
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
+import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 
 /**
  * 一款车的全部适配信息，纯数据（白皮书 13.5 原则 1）。协议、连接、编码各层只读这里的参数。
@@ -56,10 +57,21 @@ data class VideoSpec(
     val fps: Int,
     val bitrate: Int,
     val h264Profile: H264Profile = H264Profile.BASELINE,
-    /** 每隔多久主动要一个关键帧，便于仪表中途接入或丢帧后恢复。 */
+    /** 每隔多久主动要一个关键帧，便于仪表中途接入或丢帧后恢复（只对 H.264 有意义）。 */
     val keyFrameRequestMs: Long = 500,
+    /** 仪表收什么格式的画面；协议实现按这个格式收发，不自己判断。 */
+    val codec: Codec = Codec.H264,
+    /** JPEG 质量（30~95），只在 [codec] 为 JPEG 时用。 */
+    val jpegQuality: Int = 80,
 ) {
     enum class H264Profile { BASELINE, MAIN }
+
+    enum class Codec {
+        /** Annex-B H.264，每帧 4 字节起始码；关键帧前带 SPS/PPS。 */
+        H264,
+        /** 每帧一张完整的 JPEG（FFD8 … FFD9），没有帧间依赖。 */
+        JPEG,
+    }
 }
 
 data class DisplaySpec(val width: Int, val height: Int, val dpi: Int) {
@@ -140,5 +152,9 @@ sealed interface LinkSpec {
 
 /** 用哪个协议族、带什么参数。 */
 sealed interface ProtocolSpec {
+    /** PXC 亿连（RV 投屏）分支。 */
     data class Pxc(val variant: PxcVariant) : ProtocolSpec
+
+    /** PXC 厂商自家 App 分支（台铃 / 极核）。 */
+    data class PxcVendor(val variant: PxcVendorVariant) : ProtocolSpec
 }

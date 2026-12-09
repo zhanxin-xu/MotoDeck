@@ -55,6 +55,11 @@ data class PhoneInfo(
     val brand: String,
     val model: String,
     val osRelease: String,
+    /** 当前方向下的真实屏幕尺寸（`Display.getRealSize`）。 */
     val screenWidth: Int,
     val screenHeight: Int,
+    /** `Build.VERSION.SDK_INT`：厂商 App 分支的身份回包报的是它，不是版本名。 */
+    val sdkInt: Int = 0,
+    /** `Display.getRotation()`（0~3）：显示参数 mode 1 里报。 */
+    val rotation: Int = 0,
 )
