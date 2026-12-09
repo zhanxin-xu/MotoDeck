@@ -23,10 +23,11 @@ import dev.motodeck.ui.MainActivity
 
 /**
  * 开机后首次连上 Wi-Fi 自动拉起守护进程（白皮书 8.5）。
- * 规则：默认关闭；每次开机最多自动成功一次；用户手动停止后本次开机不再自动拉起；
+ * 规则：默认开启（可在设置里关闭）；每次开机最多自动成功一次；用户手动停止后本次开机不再自动拉起；
  * 只在拉起成功过的网络上、且 USB 调试本来就开着时才自动拉起，否则只发通知。
  */
 object AutoLaunch {
+    const val DEFAULT_ENABLED = true
     private const val PREFS = "auto_launch"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_NETWORKS = "networks"
@@ -40,7 +41,7 @@ object AutoLaunch {
 
     private fun bootCount(ctx: Context): Int = Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, -1)
 
-    fun isEnabled(ctx: Context) = prefs(ctx).getBoolean(KEY_ENABLED, false)
+    fun isEnabled(ctx: Context) = prefs(ctx).getBoolean(KEY_ENABLED, DEFAULT_ENABLED)
 
     fun setEnabled(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).apply()

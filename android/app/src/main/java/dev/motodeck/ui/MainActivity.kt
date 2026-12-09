@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -14,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import dev.motodeck.check.RunChecks
 import dev.motodeck.dock.QuickApps
 import dev.motodeck.launch.AppLog
 import java.util.function.Consumer
@@ -49,20 +51,27 @@ sealed interface ConnectMode {
 class MainActivity : ComponentActivity() {
     private val logText = mutableStateOf("")
     private val listener = Consumer<String> { runOnUiThread { logText.value = AppLog.snapshot().takeLast(6000) } }
+    private val requestNotif = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        RunChecks.notifyChanged(refreshAsync = false)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         logText.value = AppLog.snapshot().takeLast(6000)
         AppLog.addListener(listener)
         QuickApps.load(this)
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        val initialStep = Onboarding.load(this)
+        // 首次引导里第 1 步有「通知权限 → 去允许」，不抢在用户读说明前弹窗；已用过的老用户直接申请
+        if (initialStep == Onboarding.Step.DONE &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
             MotoTheme {
                 Surface(Modifier.fillMaxSize()) {
                     // 引导没做完就从没完成的那一步继续（交互设计 4.8）
-                    var page by remember { mutableStateOf<Page>(if (Onboarding.load(this) == Onboarding.Step.DONE) Page.Main else Page.Guide) }
+                    var page by remember { mutableStateOf<Page>(if (initialStep == Onboarding.Step.DONE) Page.Main else Page.Guide) }
                     val back = { page = Page.Main }
                     when (val p = page) {
                         Page.Main -> MainScreen(open = { page = it })
@@ -84,8 +93,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 从系统设置或别的应用回来：卸载的应用要从快捷栏移除
+        // 从系统设置或别的应用回来：卸载的应用要从快捷栏移除，同时立刻重检运行状态
         QuickApps.load(this)
+        RunChecks.notifyChanged(refreshAsync = true)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 透明系统弹窗（电池优化白名单、运行时权限）关闭后立刻重检，不漏刷
+        if (hasFocus) RunChecks.notifyChanged(refreshAsync = true)
     }
 
     override fun onDestroy() {

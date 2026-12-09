@@ -69,7 +69,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
+import dev.motodeck.auto.AutoLaunch
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.ClusterSession
 import dev.motodeck.garage.ClusterConnect
@@ -150,18 +152,25 @@ fun MainScreen(open: (Page) -> Unit) {
     var confirmClose by remember { mutableStateOf(false) }
     // 仪表已断开：投屏中断开（如熄火），虚拟屏还在，等用户「重新连接」（交互设计 5.2）
     val disconnected = cluster == null && lastEnd?.projecting == true
-    // 开关和 Wi-Fi 不是可观察的，主界面在前台时每 2 秒重读一次
+    // 开关和 Wi-Fi 不是可观察的：切回前台立刻重检，在前台时每 2 秒重读一次
     var tick by remember { mutableIntStateOf(0) }
+    val rev by RunChecks.revision.collectAsState()
+    LifecycleResumeEffect(Unit) {
+        RunChecks.notifyChanged(refreshAsync = true)
+        tick++
+        onPauseOrDispose {}
+    }
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
-    val usbOn = remember(tick) { DebugToggles(ctx).get(DebugToggles.USB) == 1 }
-    val wifi = remember(tick) { WifiState.isConnected(ctx) }
+    val usbOn = remember(tick, rev) { DebugToggles(ctx).get(DebugToggles.USB) == 1 }
+    val wifi = remember(tick, rev) { WifiState.isConnected(ctx) }
 
     val running = daemon?.let { DaemonClient.isCurrent(it) } == true
-    // 运行检查：回到 App 时重检（tick 每 2 秒变一次，也覆盖从系统设置返回）
-    val checks = remember(tick) { RunChecks.all(ctx) }
+    // 运行检查：回到 App 或异步检查完成时立刻重检
+    val checks = remember(tick, rev) { RunChecks.all(ctx) }
     val missing = checks.count { it.group == RunChecks.Group.REQUIRED && !it.ok }
-    val outdoorTip = checks.firstOrNull { it.group == RunChecks.Group.OUTDOOR && !it.ok && it.id != RunChecks.Id.USB_DEBUG }
-        ?.let { "出门前还有一项没设置：${it.title}" }
+    val autoOn = remember(tick, rev) { AutoLaunch.isEnabled(ctx) }
+    val outdoorTip = RunChecks.outdoorBanner(checks, autoOn)
+        ?.let { "开机自动启动前提未满足：${it.title}" }
     val ready = when {
         launching -> Ready.Starting
         !running -> Ready.NotRunning
@@ -174,12 +183,12 @@ fun MainScreen(open: (Page) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         StatusBar(ready, onSettings = { open(Page.Settings) })
-        // 提示条（交互设计 3.3）：必需项红色；只有出门前就绪项时黄色，可以关掉，本次打开 App 内不再提示
+        // 提示条（交互设计 3.3）：必需项红色；开机自动启动前提未满足时黄色（在设置里关闭自动启动后不再提示）
         if (missing > 0) Banner("有 $missing 项设置需要处理", Moto.Red, "去处理") { open(Page.RunCheck) }
         else if (ready == Ready.WifiOnly) Banner("USB 调试是关的，离开 Wi‑Fi 后后台服务会停止", Moto.Yellow, "保持运行") {
             work { if (!Launcher.keepAlive(ctx)) AppLog.i("保持运行：没有打开 USB 调试") }
         }
-        else if (outdoorTip != null && !OutdoorTip.dismissed) Banner(outdoorTip, Moto.Yellow, "知道了") { OutdoorTip.dismissed = true; tick++ }
+        else if (outdoorTip != null) Banner(outdoorTip, Moto.Yellow, "去处理") { open(Page.RunCheck) }
         launchError?.let { if (!running && !launching) Banner(it, Moto.Red) }
         ScreenArea(display, running, onFullscreen = { open(Page.Fullscreen) }, onClose = {
             // 正在连仪表 / 投屏时先确认；没连仪表直接关
@@ -237,9 +246,6 @@ private fun StatusBar(ready: Ready, onSettings: () -> Unit) {
         }
     }
 }
-
-/** 出门前就绪的黄色提示条：关掉后本次打开 App 内不再提示（进程内记住）。 */
-private object OutdoorTip { var dismissed = false }
 
 @Composable
 private fun Banner(text: String, color: Color, action: String? = null, onAction: () -> Unit = {}) {

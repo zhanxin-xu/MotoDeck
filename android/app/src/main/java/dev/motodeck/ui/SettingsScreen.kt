@@ -57,7 +57,12 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     BackHandler(onBack = onBack)
     var tick by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose {} }
+    val rev by RunChecks.revision.collectAsState()
+    LifecycleResumeEffect(Unit) {
+        RunChecks.notifyChanged(refreshAsync = true)
+        tick++
+        onPauseOrDispose {}
+    }
     val daemon by DaemonClient.state.collectAsState()
     val running = daemon?.let { DaemonClient.isCurrent(it) } == true
     val launching by Starter.launching.collectAsState()
@@ -65,9 +70,10 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
     val vehicles by Garage.vehicles.collectAsState()
     var garage by remember { mutableStateOf(false) }
     var confirmStop by remember { mutableStateOf(false) }
-    val missing = remember(tick) { RunChecks.requiredMissing(ctx) }
-    val networks = remember(tick) { AutoLaunch.knownNetworks(ctx).sorted() }
-    val currentKey = remember(tick) { WifiState.networkKey(ctx) }
+    val missing = remember(tick, rev) { RunChecks.requiredMissing(ctx) }
+    val outdoorMissing = remember(tick, rev) { RunChecks.outdoorMissing(ctx).size }
+    val networks = remember(tick, rev) { AutoLaunch.knownNetworks(ctx).sorted() }
+    val currentKey = remember(tick, rev) { WifiState.networkKey(ctx) }
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,10 +85,18 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
         }
 
         Section("检查")
-        Entry("运行检查", if (missing > 0) "$missing 项需要处理" else "全部满足", dot = missing > 0) { open(Page.RunCheck) }
+        Entry(
+            "运行检查",
+            when {
+                missing > 0 -> "$missing 项必需设置未完成"
+                outdoorMissing > 0 -> "$outdoorMissing 项自动启动前提未满足"
+                else -> "全部满足"
+            },
+            dot = missing > 0,
+        ) { open(Page.RunCheck) }
 
         Section("后台服务")
-        AutoLaunchBlock(tick) { tick++ }
+        AutoLaunchBlock(tick + rev) { tick++ }
         Text("已记住的 Wi‑Fi（只在这些网络上自动启动）", fontSize = 13.sp, color = Moto.TextDim, modifier = Modifier.padding(top = 4.dp))
         if (networks.isEmpty()) Text("还没有。在家里的 Wi‑Fi 上手动启动一次就会记住。", fontSize = 13.sp, color = Moto.TextDim)
         networks.forEach { key ->
