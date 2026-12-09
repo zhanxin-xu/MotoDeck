@@ -7,7 +7,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +54,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.motodeck.auto.AutoLaunch
+import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.launch.AppLog
 import dev.motodeck.launch.DebugToggles
@@ -61,7 +66,7 @@ import dev.motodeck.session.DisplaySession
 import dev.motodeck.session.ProjectionService
 import java.util.function.Consumer
 
-/** M1 调试界面：守护进程管理、虚拟屏预览与触控、自动拉起开关、日志。 */
+/** 调试界面：守护进程管理、虚拟屏预览与触控、投到仪表、自动拉起开关、日志。正式交互另行设计。 */
 class MainActivity : ComponentActivity() {
     private val logText = mutableStateOf("")
     private val listener = Consumer<String> { runOnUiThread { logText.value = AppLog.snapshot().takeLast(6000) } }
@@ -133,10 +138,48 @@ private fun Screen(log: String) {
             }) { Text("开始投屏") }
             OutlinedButton(enabled = session != null, onClick = { work { ProjectionService.stop(ctx) } }) { Text("结束投屏") }
         }
+        ClusterCard(component, landscape, daemon != null)
         session?.let { Preview(it) }
 
         Text("日志", style = MaterialTheme.typography.titleSmall)
         Text(log.lines().takeLast(60).joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
+    }
+}
+
+/** 投到仪表（M2）：目前只有一款车，扫描仪表蓝牙后点设备即连接并投屏。 */
+@Composable
+private fun ClusterCard(component: String, landscape: Boolean, daemonReady: Boolean) {
+    val ctx = LocalContext.current
+    val vehicle = Vehicles.KOVE_450RR_MAN_ISLAND_1
+    val spec = vehicle.link as LinkSpec.EasyConnBle
+    val scanner = remember { EasyConnBleLink.Scanner(ctx.applicationContext, spec) }
+    val scan by scanner.state.collectAsState()
+    val cluster by ProjectionService.cluster.collectAsState()
+    val clusterState = cluster?.state?.collectAsState()
+    var granted by remember { mutableStateOf(EasyConnBleLink.hasPermissions(ctx, scan = true)) }
+    val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        granted = EasyConnBleLink.hasPermissions(ctx, scan = true)
+    }
+    DisposableEffect(Unit) { onDispose { scanner.stop() } }
+
+    Text("仪表：${vehicle.title}（${vehicle.status.label}）", style = MaterialTheme.typography.titleSmall)
+    Text("请让仪表停在「连接设置 → WIFI连接」页面，并先退出亿连骑行、CarWithin 等其他投屏 App", fontSize = 12.sp)
+    clusterState?.let { Text(it.value, fontSize = 13.sp) }
+    if (!granted) {
+        Button(onClick = { askPermissions.launch(EasyConnBleLink.permissions(scan = true)) }) { Text("授权蓝牙与附近设备") }
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(enabled = cluster == null && !scan.scanning, onClick = { scanner.start() }) { Text("扫描仪表蓝牙") }
+        Text(scan.status, fontSize = 12.sp)
+    }
+    if (cluster == null) {
+        for (device in scan.devices) {
+            Button(enabled = daemonReady, onClick = {
+                scanner.stop()
+                work { ProjectionService.startCluster(ctx, vehicle, device, resolveComponent(ctx, component) ?: return@work, landscape) }
+            }) { Text("连接 ${device.name} 并投屏") }
+        }
     }
 }
 

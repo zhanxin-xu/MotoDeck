@@ -11,6 +11,25 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 - 许可：Apache License 2.0，见 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)
 - 用途：`poc/daemon/VdPoc.java` 中在 `app_process` 进程里构造 `ActivityThread`、系统 Context 与 `FakeContext`（以 `com.android.shell` 身份调用系统服务），以及通过 `DisplayManager(Context)` 私有构造创建虚拟屏的做法，参照 scrcpy server 的 `Workarounds`、`FakeContext`、`DisplayManager` 改写。M1 起同样的做法用在 `android/daemon` 的 `Workarounds.kt`、`DaemonService.kt`（建屏与输入注入）中。
 
+### CarWithin
+
+- 来源：<https://github.com/xmz28/CarWithin>，main `4e2ebf2` 合并 #271（`d97caf2`）、#276（`9d56b2a`）、#277（`9a969cb`）、#278（`319903f`）、#279（`1e99445`）、#280（`ef0da94`）后的状态
+- 版权：Copyright © 2026 xmz28 and CarWithin contributors
+- 许可：AGPL-3.0-only，与 MotoDeck 相同，见 [LICENSE](LICENSE)
+- 用途：M2 凯越 450RR 曼岛一代（亿连蓝牙配网 + PXC RV 投屏）这一条路径。每个文件头部注明"部分代码来自 CarWithin"及对应上游文件：
+
+| MotoDeck 文件（`android/app/src/main/java/dev/motodeck/cluster/`） | 上游文件 | 改动 |
+|---|---|---|
+| `link/EasyConnBleFrames.kt` | `EasyConnBleProtocol.kt` | 只改了名字 |
+| `link/EasyConnBleLink.kt` | `EasyConnBleLink.kt`（含 #276） | 交出 MotoDeck 的 `ClusterRoute`；蓝牙名前缀改由车辆配置提供；权限只保留 Android 13+ |
+| `protocol/pxc/PxcFraming.kt` | `TailingProtocol.java` | 只保留 PXC 主帧与配套帧 |
+| `protocol/pxc/PxcSession.kt`、`PxcIdentity.kt` | `TailingConnection.java` 的亿连路径 | 按车型的判断改成 `PxcVariant` 参数；身份存储、手机信息改为注入，便于单元测试 |
+| `video/GpuEncoderSurface.java` | `GpuEncoderSurface.java` | 只改了包名 |
+| `video/H264Encoder.kt`、`video/Avc.kt` | `MirrorSession.java`、`StreamProfile.avcLevel()` | 只取编码器配置与输出处理 |
+| `vehicle/Vehicles.kt` | `StreamProfile`、`InstrumentModel`、`TailingConnection` 中的 450RR 参数 | 改写成车辆配置 |
+
+CarWithin 自身收录的其他上游（下表）这次都没有引入。
+
 ## 构建依赖（M0 验证 App：`poc/m0-selflaunch`）
 
 以 Gradle 依赖形式引入，未复制源码；随 APK 分发时需附带下列许可：
@@ -33,13 +52,15 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | AndroidX Core、Lifecycle、Activity（及传递依赖） | Copyright The Android Open Source Project | Apache-2.0 | App 基础组件 |
 | Jetpack Compose UI、Material 3（BOM 2026.02.01） | Copyright The Android Open Source Project | Apache-2.0 | 界面 |
 
+仅单元测试使用、不进 APK：JUnit 4.13.2（EPL-1.0）、org.json 20240303（Public Domain，代替 Android 自带的 `org.json` 在 JVM 上跑测试）。
+
 ## 计划引入（尚未收录）
 
-工程实现阶段将从 [CarWithin](https://github.com/xmz28/CarWithin)（Copyright © 2026 xmz28，AGPL-3.0-only）引入仪表协议与传输代码。CarWithin 自身包含多个上游来源，引入哪个文件就在此登记哪个文件的来源，并随附对应许可原文。预计涉及：
+后续移植其他车型时，可能从 CarWithin 引入更多文件。CarWithin 自身包含多个上游来源，引入哪个文件就在此登记哪个文件的来源，并随附对应许可原文。预计涉及：
 
 | 上游 | 许可 | 说明 |
 |---|---|---|
-| CarWithin | AGPL-3.0-only | 仪表协议、传输、`MirrorSession` 等 |
+| CarWithin | AGPL-3.0-only | 其他协议族与连接方式（九号、Yunmo、凯越 TCP 等） |
 | Ninebot Pro（xmz28） | 以 CarWithin 收录为准 | P2P 设备核验、九号封包、台铃 / 极核传输、视频编码 |
 | KCP（skywind3000） | MIT | `Kcp.java` 可靠 UDP |
 | MOTO-HUB（Vincenzo Buonomano and contributors） | AGPL-3.0-only | Yunmo TCP/JPEG 协议 |

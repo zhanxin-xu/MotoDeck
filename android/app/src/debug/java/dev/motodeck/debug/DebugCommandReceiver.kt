@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import dev.motodeck.auto.AutoLaunch
 import dev.motodeck.client.DaemonClient
+import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.launch.AppLog
 import dev.motodeck.launch.Launcher
 import dev.motodeck.launch.PairingService
@@ -19,6 +22,10 @@ import dev.motodeck.ui.resolveComponent
  *   adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motodeck.debug.LAUNCH
  */
 class DebugCommandReceiver : BroadcastReceiver() {
+    companion object {
+        @Volatile private var lastScan: List<EasyConnBleLink.Device> = emptyList()
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         AppLog.i("[debug] ${intent.action} ${intent.extras?.keySet()?.associateWith { intent.extras?.get(it) } ?: ""}")
         // 不用 goAsync()：占着这条广播不放，会让守护进程送来的 Binder 广播在同一进程的队列里排队等它结束
@@ -27,6 +34,18 @@ class DebugCommandReceiver : BroadcastReceiver() {
         Thread({
             runCatching { handle(app, intent) }.onFailure { AppLog.e("[debug] 失败", it) }
         }, "debug-cmd").start()
+    }
+
+    private fun clusterScan(ctx: Context, seconds: Int, all: Boolean = false): List<EasyConnBleLink.Device> {
+        val spec = Vehicles.KOVE_450RR_MAN_ISLAND_1.link as LinkSpec.EasyConnBle
+        val scanner = EasyConnBleLink.Scanner(ctx, spec)
+        scanner.start(includeAllNamed = all)
+        Thread.sleep(seconds * 1000L)
+        val found = scanner.state.value.devices
+        scanner.stop()
+        lastScan = found
+        AppLog.i("[debug] 扫描结果（${scanner.state.value.status}）：" + found.joinToString { "${it.name} ${it.address}" }.ifEmpty { "无" })
+        return found
     }
 
     private fun handle(ctx: Context, i: Intent) {
@@ -52,6 +71,20 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "STATS" -> ProjectionService.current.value?.let {
                 AppLog.i("[debug] 屏 ${it.displayId}：${it.stats.value.frames} 帧 ${it.stats.value.fps} fps")
             } ?: AppLog.i("[debug] 没有虚拟屏")
+            // 仪表：CLUSTER_SCAN [--ei seconds 8] [--ez all true 列出所有有名字的蓝牙]；CLUSTER_CONNECT [--es address AA:BB..] [--es app 包名]
+            "CLUSTER_SCAN" -> clusterScan(ctx, i.getIntExtra("seconds", 8), i.getBooleanExtra("all", false))
+            "CLUSTER_CONNECT" -> {
+                val vehicle = Vehicles.byId(i.getStringExtra("vehicle")) ?: Vehicles.KOVE_450RR_MAN_ISLAND_1
+                val address = i.getStringExtra("address")
+                val device = (if (address == null) clusterScan(ctx, 8).firstOrNull() else lastScan.firstOrNull { it.address == address }
+                    ?: EasyConnBleLink.Device(address, i.getStringExtra("name") ?: address))
+                    ?: return AppLog.i("[debug] 没找到仪表")
+                ProjectionService.startCluster(ctx, vehicle, device,
+                    resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap") ?: return, i.getBooleanExtra("landscape", true))
+            }
+            "CLUSTER_STOP" -> ProjectionService.stop(ctx)
+            "CLUSTER_STATUS" -> AppLog.i("[debug] 仪表：" + (ProjectionService.cluster.value?.state?.value ?: "无会话"))
+            "P2P_SELFTEST" -> P2pSelfTest.run(ctx, i.getLongExtra("holdMs", 8000))
             "AUTO_ENABLE" -> AutoLaunch.setEnabled(ctx, i.getBooleanExtra("on", true))
             "AUTO_RUN" -> AppLog.i("[debug] 自动拉起检查结束：" + AutoLaunch.runOnce(ctx, null))
             "AUTO_SCHEDULE" -> AutoLaunch.schedule(ctx)

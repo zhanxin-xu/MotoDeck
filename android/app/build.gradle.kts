@@ -46,4 +46,8 @@ dependencies {
     implementation(libs.libadb)
     implementation(libs.conscrypt)
     implementation(libs.bcpkix)
+
+    testImplementation(libs.junit)
+    // JVM 单元测试里 android.jar 的 org.json 是空桩，换成真实实现
+    testImplementation(libs.org.json)
 }

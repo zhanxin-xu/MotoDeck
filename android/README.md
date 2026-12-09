@@ -4,7 +4,7 @@
 |---|---|
 | `protocol` | App 与守护进程共用的 `IMotoDeckDaemon` AIDL 接口、协议常量、拉起命令 |
 | `daemon` | 守护进程（`app_process`，shell uid 2000）：建屏、启动 App、注入输入、兼容开关；只能用框架类 |
-| `app` | 界面、虚拟屏会话与预览、投屏前台服务、本机配对与自连拉起、开机后自动拉起 |
+| `app` | 界面、虚拟屏会话与预览、投屏前台服务、本机配对与自连拉起、开机后自动拉起；`cluster/` 下是仪表投屏（车辆配置、连接、协议族、编码，分层见白皮书 13.5） |
 
 设计见 [白皮书](../docs/whitepaper.md)，验证结果见 [docs/validation/m1-skeleton.md](../docs/validation/m1-skeleton.md)。
 
@@ -12,6 +12,7 @@
 
 ```bash
 JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew :app:assembleDebug
+JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew :app:testDebugUnitTest   # 帧格式与假仪表回环测试，不需要手机
 ```
 
 需要 `local.properties` 里的 `sdk.dir`。最低 Android 14（`getSentFromUid()` 需要 API 34）。
@@ -31,5 +32,8 @@ adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motode
 | `PROJECT --es app <包名> --ez landscape true`、`UNPROJECT` | 建虚拟屏投 App、结束 |
 | `TAP --ef x 640 --ef y 360`、`STATS` | 注入点击、帧统计 |
 | `AUTO_ENABLE --ez on true`、`AUTO_SCHEDULE`、`AUTO_RUN` | 开关自动拉起、排任务（模拟开机）、立即执行检查 |
+| `CLUSTER_SCAN --ei seconds 8 [--ez all true]` | 扫描仪表蓝牙（`all` 列出所有有名字的设备）；HyperOS 锁屏时扫描会被拒 |
+| `CLUSTER_CONNECT [--es address AA:BB:..] [--es app <包名>]`、`CLUSTER_STATUS`、`CLUSTER_STOP` | 按车辆配置建虚拟屏、连接仪表并投屏；不给地址时先扫描取第一个 |
+| `P2P_SELFTEST --el holdMs 8000` | 不接仪表，单独验证建 5GHz Wi-Fi 直连组、在组地址监听 10920~10922、释放组 |
 
 日志：App 在 `files/motodeck.log`（`adb shell run-as dev.motodeck cat files/motodeck.log`），守护进程在 `/data/local/tmp/motodeck/motodeckd.log`。

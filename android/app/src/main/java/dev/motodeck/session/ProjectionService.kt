@@ -11,6 +11,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import dev.motodeck.cluster.ClusterSession
+import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.launch.AppLog
 import dev.motodeck.ui.MainActivity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 投屏期间的前台服务：持有 DisplaySession，App 退到后台、锁屏时帧继续进来（M2 起继续送往仪表）。
+ * 投屏期间的前台服务：持有 DisplaySession（以及投到仪表时的 ClusterSession），
+ * App 退到后台、锁屏时帧继续进来并送往仪表。
  */
 class ProjectionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -31,7 +35,8 @@ class ProjectionService : Service() {
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_mapmode)
             .setContentTitle("MotoDeck 投屏中")
-            .setContentText(s?.let { "虚拟屏 ${it.displayId}：${it.width}x${it.height}" } ?: "准备中")
+            .setContentText(cluster.value?.let { "仪表：${it.vehicle.title}" }
+                ?: s?.let { "虚拟屏 ${it.displayId}：${it.width}x${it.height}" } ?: "准备中")
             .setContentIntent(open)
             .setOngoing(true)
             .build()
@@ -46,6 +51,31 @@ class ProjectionService : Service() {
 
         private val _current = MutableStateFlow<DisplaySession?>(null)
         val current: StateFlow<DisplaySession?> = _current.asStateFlow()
+        private val _cluster = MutableStateFlow<ClusterSession?>(null)
+        val cluster: StateFlow<ClusterSession?> = _cluster.asStateFlow()
+
+        /**
+         * 投到仪表：按车辆配置建虚拟屏并启动 App，再连接仪表。在后台线程调用。
+         * 仪表会话结束（断线、失败）时虚拟屏一起结束。
+         */
+        @Synchronized
+        fun startCluster(ctx: Context, vehicle: VehicleProfile, device: EasyConnBleLink.Device, component: String, landscape: Boolean) {
+            val vd = vehicle.virtualDisplay
+            start(ctx, component, landscape, vd.width, vd.height, vd.dpi)
+            val display = _current.value ?: return
+            lateinit var session: ClusterSession
+            session = ClusterSession(ctx, vehicle, device, display) { reason ->
+                AppLog.i("仪表投屏结束：$reason")
+                Thread({ stopIfCurrent(ctx, session) }, "cluster-stop").start()
+            }
+            _cluster.value = session
+            session.start()
+        }
+
+        @Synchronized
+        private fun stopIfCurrent(ctx: Context, session: ClusterSession) {
+            if (_cluster.value === session) stop(ctx)
+        }
 
         /** 在后台线程调用。 */
         @Synchronized
@@ -65,6 +95,7 @@ class ProjectionService : Service() {
 
         @Synchronized
         fun stop(ctx: Context) {
+            _cluster.value?.let { c -> _cluster.value = null; c.stop() }
             val s = _current.value ?: return
             _current.value = null
             s.stop()

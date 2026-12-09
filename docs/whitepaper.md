@@ -354,9 +354,73 @@ M1 实测（[验证记录](validation/m1-skeleton.md)）：
 |---|---|---|
 | M0 | 本机配对与自连拉起 | 不接电脑，从 App 内拉起守护进程，并按 8.3 恢复开关。✅ 2026-12-09 完成（[记录](validation/m0-selflaunch.md)） |
 | M1 | 项目骨架 | 守护进程入口、Binder 接口、版本握手、调用方校验、前台服务；开机后首次连上 Wi-Fi 自动拉起（8.5）；拉起前检查 Wi-Fi、识别新网络确认弹窗。✅ 2026-12-09 完成（[记录](validation/m1-skeleton.md)；新网络弹窗未实测） |
-| M2 | 出图 | 从 CarWithin 引入仪表协议与传输；实现虚拟屏 `FrameSource`；先接通一款仪表 |
+| M2 | 出图 | 从 CarWithin 引入仪表协议与传输；实现虚拟屏 `FrameSource`；先接通一款仪表（凯越 450RR 曼岛一代，设计见 13.5） |
 | M3 | 交互 | 触控和按键映射、输入法、预览窗口点击透传 |
 | M4 | 适配 | 各仪表分辨率与 dpi 策略、横屏兼容开关管理、Wi-Fi 直连自连与新网络信任、多机型验证 |
+
+## 13.5 仪表协议层与车辆配置（M2）
+
+### 原则（用户已确认）
+
+1. **车辆是配置**：分辨率、帧率、码率、编码、用哪种连接方式、哪个协议族及其参数，都是一份车辆配置里的数据，不写成代码分支。
+2. **协议按协议族抽象复用**：协议层只认参数，不出现车型名。CarWithin 把车型名混进 `Transport` 枚举、在 `TailingConnection` 里用 `profile.hondaTft()`、`easyConnBle()` 等十几个判断分支，这是 MotoDeck 要避免的写法。
+3. **单车适配写清楚**：每款车一份适配说明（`docs/vehicles/`），写明用了哪些参数、为什么、来源、是否实测。确实无法用参数表达的特例才单独写代码，并在代码与说明里同时注明。
+
+### 分层
+
+```mermaid
+flowchart LR
+    VD[虚拟屏<br/>ImageReader] --> F[帧源<br/>最新一帧 Bitmap]
+    F --> E[编码<br/>GL → MediaCodec H.264]
+    E --> P[协议族会话<br/>如 PXC]
+    L[连接<br/>如 亿连蓝牙配网 + Wi-Fi 直连] --> P
+    C[车辆配置] -.参数.-> E & P & L & VD
+```
+
+| 层 | 包 | 职责 |
+|---|---|---|
+| 车辆配置 | `dev.motodeck.cluster.vehicle` | `VehicleProfile`：车名、仪表画面规格、连接方式及参数、协议族及参数、验证状态、适配说明链接 |
+| 连接 | `dev.motodeck.cluster.link` | 找到仪表并建立网络，交出 `ClusterRoute`（本机接口、本机地址、仪表地址） |
+| 协议族 | `dev.motodeck.cluster.protocol` | 握手、媒体协商、保活、按仪表节奏发帧；接口 `ClusterProtocol` |
+| 编码 | `dev.motodeck.cluster.video` | 按仪表协商的尺寸建 H.264 编码器，按帧率重复送最新一帧（仪表逐帧拉取，画面不变时也要有帧） |
+| 编排 | `dev.motodeck.cluster.ClusterSession` | 建虚拟屏（按仪表宽高比）→ 连接 → 协议 → 编码循环；任一环节失败整体结束并释放热点 |
+
+第一版画面走 `ImageReader` → Bitmap → GL → 编码器（第 5 节），不做零拷贝。
+
+### 移植基准
+
+- CarWithin 上游 `xmz28/CarWithin` main `4e2ebf2`，合并 #271（`d97caf2`）、#276（`9d56b2a`）、#277（`9a969cb`）、#278（`319903f`）、#279（`1e99445`）、#280（`ef0da94`）后的状态（用户已确认）。六个 PR 无冲突合并。
+- 六个 PR 在 MotoDeck 中的处理：
+
+| PR | 内容 | MotoDeck |
+|---|---|---|
+| #271 | 非全屏预览时不抢虚拟屏输入法焦点 | 原则已在第 7 节；M3 做预览点击透传时落实 |
+| #276 | 亿连蓝牙建网轮询、Wi-Fi 直连组复用 / 清理、BUSY 重试、停播释放热点 | **已移植**（连接层与 `ClusterSession.stop()`） |
+| #277 | CarLife 高清画布按目标尺寸转码 | 不适用：MotoDeck 不解码 CarLife，虚拟屏按仪表宽高比直接建 |
+| #278 | CarLife 音频缓冲 | 不适用：没有 CarLife |
+| #279 | 小米 CarWith 高德完整地图 | 不适用：高德直接跑在自己的虚拟屏上 |
+| #280 | 全屏预览横屏适配 | M3 预览界面时参考 |
+
+### 已支持的协议族与车型
+
+| 协议族 | 连接方式 | 车型（配置） | 状态 |
+|---|---|---|---|
+| PXC（亿连 / CarbitLink 的 RV 投屏，TCP） | 亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组 | [凯越 450RR 曼岛一代](vehicles/kove-450rr-man-island-1.md) | 已移植，待实车测试 |
+
+CarWithin 里其他用 PXC 的车（台铃、极核、本田、春风、升仕等）以及九号、Yunmo、凯越 TCP、手趣、ThinkerRide 协议族**尚未移植**；按原则移植时，先把它们的差异整理成 PXC 参数，参数表达不了的再单独写适配。
+
+### 实现状态
+
+| 部分 | 文件 | 验证 |
+|---|---|---|
+| 亿连蓝牙帧 | `link/EasyConnBleFrames.kt` | 单元测试：CarWithin 实车抓到的帧逐字节比对、分包重组 |
+| 亿连蓝牙配网 + 建 5GHz Wi-Fi 直连组 | `link/EasyConnBleLink.kt` | 手机自测：建组（`p2p0` 192.168.49.1，5200MHz）、在组地址上监听三个端口、释放组 ✅；蓝牙扫描见下 |
+| PXC 帧格式 | `protocol/pxc/PxcFraming.kt` | 单元测试：分片、心跳字节、仪表标记位、坏长度、半个帧头 |
+| PXC 会话 | `protocol/pxc/PxcSession.kt` | 单元测试：本机回环上的假仪表按实车时序跑完唤醒、身份（验签）、授权、显示参数、媒体协商、开流、时间同步、拉帧、两次 SWITCH_FRONT、P2C 心跳 |
+| 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 编译通过，未单独测 |
+| 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、调试界面「仪表」一栏 | 编译通过，待实车 |
+
+HyperOS 的蓝牙扫描另有一层系统自己的拦截：手机锁屏时扫描被拒（日志 `MIUI PERMISSION DENIED`），用 `pm grant` 给的权限也可能不被它认。界面上走系统授权弹窗，并在亮屏解锁时扫描。详见 [验证记录](validation/m2-cluster-port.md)。
 
 ## 14. 风险与限制
 
@@ -369,6 +433,6 @@ M1 实测（[验证记录](validation/m1-skeleton.md)）：
 ## 15. 许可与来源
 
 - MotoDeck 按 **AGPL-3.0-only** 分发，见 [LICENSE](../LICENSE)。
-- 计划引入 CarWithin（Copyright © 2026 xmz28，AGPL-3.0-only）的仪表协议与传输代码，引入时在 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 逐项登记来源与许可。
+- M2 起引入了 CarWithin（Copyright © 2026 xmz28，AGPL-3.0-only）中凯越 450RR 曼岛一代这条路径的连接、协议与编码代码，在 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 逐个文件登记来源；之后引入更多文件时同样登记。
 - 守护进程的上下文初始化方式参考了 scrcpy（Apache-2.0）。
 - MotoDeck 与 CarWithin、scrcpy、Shizuku 及各手机、车辆厂商均无官方关联。

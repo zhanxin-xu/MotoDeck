@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 一块虚拟屏：App 建 ImageReader，把它的 Surface 交给守护进程建屏（白皮书第 5 节），
- * 帧直接进本进程。M2 起由各仪表的 FrameSource 消费这些帧；M1 只做预览和计数。
+ * 帧直接进本进程。用于手机端预览，以及（[captureFrames] 打开时）供仪表编码器取最新一帧。
  */
 class DisplaySession(val width: Int, val height: Int, val dpi: Int) {
     data class Stats(val frames: Long, val fps: Float)
@@ -47,6 +47,17 @@ class DisplaySession(val width: Int, val height: Int, val dpi: Int) {
     /** 预览限速，避免每帧都拷贝位图。 */
     @Volatile var previewEnabled = true
 
+    /** 打开后每帧都拷进 [withLatestFrame] 可读的位图，供仪表编码器使用。 */
+    @Volatile var captureFrames = false
+    private val frameLock = Any()
+    private var frameBitmap: Bitmap? = null
+    private var frameVersion = 0L
+
+    /** 在锁内读最新一帧（位图尺寸 = 虚拟屏尺寸）及其版本号；还没有帧时返回 null。 */
+    fun <T> withLatestFrame(block: (Bitmap, Long) -> T): T? = synchronized(frameLock) {
+        frameBitmap?.let { block(it, frameVersion) }
+    }
+
     fun start(component: String, landscape: Boolean) {
         reader.setOnImageAvailableListener({ r -> onFrame(r) }, Handler(thread.looper))
         val d = DaemonClient.require()
@@ -70,13 +81,32 @@ class DisplaySession(val width: Int, val height: Int, val dpi: Int) {
                 _stats.value = Stats(n, fpsWindowFrames * 1000f / (now - fpsWindowStart))
                 fpsWindowStart = now; fpsWindowFrames = 0
             }
-            if (!previewEnabled || now - lastPreviewAt < 66) return
-            lastPreviewAt = now
             val plane = it.planes[0]
             val rowPixels = plane.rowStride / plane.pixelStride
+            if (captureFrames) captureFrame(plane.buffer, rowPixels)
+            if (!previewEnabled || now - lastPreviewAt < 66) return
+            lastPreviewAt = now
             val bmp = Bitmap.createBitmap(rowPixels, height, Bitmap.Config.ARGB_8888)
+            plane.buffer.rewind()
             bmp.copyPixelsFromBuffer(plane.buffer)
             _preview.value = if (rowPixels == width) bmp else Bitmap.createBitmap(bmp, 0, 0, width, height)
+        }
+    }
+
+    private fun captureFrame(buffer: java.nio.ByteBuffer, rowPixels: Int) {
+        buffer.rewind()
+        synchronized(frameLock) {
+            val target = frameBitmap ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frameBitmap = it }
+            if (rowPixels == width) {
+                target.copyPixelsFromBuffer(buffer)
+            } else {
+                // 行尾有对齐填充：先整块拷进宽位图再裁到虚拟屏宽度
+                val wide = Bitmap.createBitmap(rowPixels, height, Bitmap.Config.ARGB_8888)
+                wide.copyPixelsFromBuffer(buffer)
+                android.graphics.Canvas(target).drawBitmap(wide, 0f, 0f, null)
+                wide.recycle()
+            }
+            frameVersion++
         }
     }
 

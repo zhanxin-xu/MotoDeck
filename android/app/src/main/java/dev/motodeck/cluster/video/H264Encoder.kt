@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+//
+// 部分代码来自 CarWithin（xmz28，AGPL-3.0）：MirrorSession.run() 的编码器配置与输出处理、
+// StreamProfile.avcLevel()（上游 4e2ebf2 + #271~#280）。
+package dev.motodeck.cluster.video
+
+import android.graphics.Bitmap
+import android.media.MediaCodec
+import android.media.MediaCodecInfo.CodecProfileLevel
+import android.media.MediaCodecInfo.CodecCapabilities
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import android.os.Bundle
+import dev.motodeck.cluster.vehicle.VideoSpec
+
+/**
+ * Bitmap → GL → MediaCodec 的 H.264 编码器（白皮书第 5 节的第一版路径）。
+ * 必须在同一个线程上创建、提交和关闭（GL 上下文绑定线程）。
+ */
+class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, log: (String) -> Unit) : AutoCloseable {
+    private val codec: MediaCodec
+    private val gpu: GpuEncoderSurface
+    private val info = MediaCodec.BufferInfo()
+    private var csd = ByteArray(0)
+
+    init {
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            setInteger(MediaFormat.KEY_LATENCY, 1)
+            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            setInteger(
+                MediaFormat.KEY_PROFILE,
+                if (spec.h264Profile == VideoSpec.H264Profile.MAIN) CodecProfileLevel.AVCProfileMain else CodecProfileLevel.AVCProfileBaseline,
+            )
+            setInteger(
+                MediaFormat.KEY_LEVEL,
+                when (avcLevel(width, height, spec.fps)) {
+                    30 -> CodecProfileLevel.AVCLevel3
+                    31 -> CodecProfileLevel.AVCLevel31
+                    else -> CodecProfileLevel.AVCLevel4
+                },
+            )
+        }
+        val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format)
+            ?: throw IllegalStateException("手机没有支持 ${width}×$height 的 H.264 Surface 编码器")
+        codec = MediaCodec.createByCodecName(name)
+        try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            gpu = GpuEncoderSurface(codec.createInputSurface(), width, height)
+            codec.start()
+        } catch (e: Exception) {
+            codec.release()
+            throw e
+        }
+        log("编码器 $name：${width}×$height ${spec.h264Profile} / ${spec.fps}fps / ${spec.bitrate / 1000}kbps，硬件=${codec.codecInfo.isHardwareAccelerated}")
+    }
+
+    /** 把一帧画面送进编码器；[changed] 为否时复用上次上传的纹理（画面不变也要按帧率出帧）。 */
+    fun submit(bitmap: Bitmap, ptsUs: Long, changed: Boolean) = gpu.submit(bitmap, ptsUs, changed)
+
+    fun requestKeyFrame() {
+        codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+    }
+
+    /** 取出所有已编码好的帧；关键帧前面补上 SPS/PPS。 */
+    fun drain(onFrame: (ByteArray) -> Unit) {
+        while (true) {
+            val index = codec.dequeueOutputBuffer(info, 0)
+            if (index == MediaCodec.INFO_TRY_AGAIN_LATER) return
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                val actual = codec.outputFormat
+                csd = ByteArray(0)
+                for (k in arrayOf("csd-0", "csd-1")) if (actual.containsKey(k)) csd = Avc.join(csd, Avc.annexB(Avc.bytes(actual.getByteBuffer(k)!!)))
+                continue
+            }
+            if (index < 0) continue
+            val buffer = codec.getOutputBuffer(index)
+            var data = ByteArray(info.size)
+            if (buffer != null && info.size > 0) {
+                buffer.position(info.offset)
+                buffer.get(data, 0, info.size)
+            }
+            codec.releaseOutputBuffer(index, false)
+            if (info.size == 0) continue
+            data = Avc.annexB(data)
+            if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) { csd = data; continue }
+            val key = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+            if (key && (!Avc.hasNal(data, 7) || !Avc.hasNal(data, 8))) data = Avc.join(csd, data)
+            onFrame(data)
+        }
+    }
+
+    override fun close() {
+        runCatching { codec.stop() }
+        codec.release()
+        gpu.close()
+    }
+
+    companion object {
+        /** 按宏块数估算 H.264 level（3.0 / 3.1 / 4.0）。 */
+        fun avcLevel(width: Int, height: Int, fps: Int): Int {
+            val w = (width + 15) / 16
+            val h = (height + 15) / 16
+            val mb = w * h
+            if (mb <= 1620 && mb * fps <= 40500 && w * w <= 1620 * 8 && h * h <= 1620 * 8) return 30
+            if (mb <= 3600 && mb * fps <= 108000 && w * w <= 3600 * 8 && h * h <= 3600 * 8) return 31
+            return 40
+        }
+    }
+}
