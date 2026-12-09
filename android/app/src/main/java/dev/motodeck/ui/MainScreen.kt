@@ -218,6 +218,13 @@ private fun StatusBar(ready: Ready, onSettings: () -> Unit) {
     }
     // 与二级页 TopBar 同高；⚙ 贴右边缘（点击区域往左延伸）
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        // App 图标 + 名称，图标用启动图标本身（系统按桌面的形状裁好）
+        val ctx = LocalContext.current
+        val logo = remember { AppIcons.get(ctx, ctx.packageName) }
+        logo?.let {
+            Image(it, null, Modifier.size(28.dp))
+            Spacer(Modifier.width(10.dp))
+        }
         Text("MotoDeck", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Moto.Text)
         Spacer(Modifier.weight(1f))
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
