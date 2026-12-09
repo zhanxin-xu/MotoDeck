@@ -4,6 +4,7 @@ package dev.motodeck.cluster.vehicle
 
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideParams
 
 /**
  * 一款车的全部适配信息，纯数据（白皮书 13.5 原则 1）。协议、连接、编码各层只读这里的参数。
@@ -148,6 +149,17 @@ sealed interface LinkSpec {
             val ssidHint: String? = null,
         )
     }
+
+    /**
+     * ThinkerRide（CarWithin 移植自 MOTO-HUB）：用户先在系统 Wi‑Fi 里连上仪表所在的 Wi‑Fi（仪表热点，名称不固定），
+     * 连接页扫描并记住的是**仪表蓝牙**（按 ThinkerRide 服务 UUID 找）。网络就是手机当前的 Wi‑Fi，
+     * 不要求默认路由、事先不知道仪表地址；蓝牙配对在协议握手里做（必须先在手机上监听好端口）。
+     */
+    data class ThinkerRide(
+        override val prepareHint: String = "先在系统 Wi‑Fi 里连上仪表的热点，再在仪表上打开手机互联页面",
+    ) : LinkSpec {
+        override val label get() = "蓝牙 + 仪表热点"
+    }
 }
 
 /** 用哪个协议族、带什么参数。 */
@@ -157,4 +169,7 @@ sealed interface ProtocolSpec {
 
     /** PXC 厂商自家 App 分支（台铃 / 极核）。 */
     data class PxcVendor(val variant: PxcVendorVariant) : ProtocolSpec
+
+    /** ThinkerRide（凯越 450R / 450 Rally / 800X 的仪表方案）：手机监听、仪表回连，手机推送 H.264。 */
+    data class ThinkerRide(val params: ThinkerRideParams = ThinkerRideParams()) : ProtocolSpec
 }

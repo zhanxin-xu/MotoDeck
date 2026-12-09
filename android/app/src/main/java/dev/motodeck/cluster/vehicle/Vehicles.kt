@@ -137,6 +137,24 @@ object Vehicles {
     val ZEEHO_AE6 = pxcVendor("zeeho-ae6", "极核", "AE6 系列", VideoSpec(2048, 968, 25, 8_000_000), ZEEHO, PxcVendorDialects.ZEEHO_FIXED, screenInch = 6.2f)
     val QJ_SAI450 = pxcVendor("qj-sai450-xiao650", "钱江", "赛 450 / 骁 650", VideoSpec(800, 480, 25, 2_500_000), ZEEHO, PxcVendorDialects.ZEEHO_SE_PLUS)
 
+    /**
+     * ThinkerRide（凯越 450R / 450 Rally / 800X，CarWithin 4e2ebf2 移植自 MOTO-HUB）：H.264 Baseline、30fps、码率 = 宽×高×3。
+     * 每次重新握手都要骑手在仪表上重新确认配对、长按向上键，所以画面中断后只自动重试 1 次（见 docs/vehicles/thinkerride-family.md）。
+     */
+    private fun thinkerRide(id: String, model: String, width: Int, height: Int) = VehicleProfile(
+        id = id, brand = "凯越", model = model,
+        video = VideoSpec(width, height, 30, width * height * 3),
+        link = LinkSpec.ThinkerRide(), protocol = ProtocolSpec.ThinkerRide(),
+        status = VehicleProfile.Status.PORTED_UNTESTED,
+        doc = "docs/vehicles/$id.md",
+        reconnect = RetrySpec(backoffMs = listOf(2000), maxAttempts = 1),
+    )
+
+    // 注意：这是 450R（ThinkerRide 仪表），不是 450RR 曼岛一代（亿连蓝牙，[KOVE_450RR_MAN_ISLAND_1]）
+    val KOVE_450R = thinkerRide("kove-450r-thinkerride", "450R（曼岛一代，ThinkerRide 仪表）", 1280, 640)
+    val KOVE_450_RALLY = thinkerRide("kove-450-rally", "450 Rally", 1280, 640)
+    val KOVE_800X = thinkerRide("kove-800x-thinkerride", "800X（ThinkerRide 仪表）", 600, 1024)
+
     val all: List<VehicleProfile> = listOf(
         KOVE_450RR_MAN_ISLAND_1,
         HONDA_NS150LA, HONDA_NWG150, HONDA_NS150GX, HONDA_NS125LA, ZONGSHEN_RT150E,
@@ -146,6 +164,7 @@ object Vehicles {
         TAILING_43,
         ZEEHO_62, ZEEHO_AE5I_PRO, ZEEHO_SE_PLUS, ZEEHO_AE2_PRO, ZEEHO_AE4I_PRO_PLUS, ZEEHO_AE3, ZEEHO_AE6,
         QJ_SAI450,
+        KOVE_450R, KOVE_450_RALLY, KOVE_800X,
     )
 
     fun byId(id: String?): VehicleProfile? = all.firstOrNull { it.id == id }

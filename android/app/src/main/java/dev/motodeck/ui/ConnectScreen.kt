@@ -58,7 +58,8 @@ private sealed interface Step {
 
 /**
  * 连接仪表（交互设计 7.3）：外框（顶部栏、成功 / 失败 / 取消、保存绑定）由 App 统一，
- * 中间内容按连接方式决定（亿连蓝牙配网扫蓝牙；仪表 Wi‑Fi 扫直连设备，支持热点的车型另有「用热点连接」）。
+ * 中间内容按连接方式决定（亿连蓝牙配网扫蓝牙；仪表 Wi‑Fi 扫直连设备，支持热点的车型另有「用热点连接」；
+ * ThinkerRide 扫仪表蓝牙，网络用手机当前连着的仪表热点）。
  * 已绑定时按记住的仪表直连不扫描；添加和重新绑定时扫描，附近只有一块按名称规则认出的仪表就直接连，不让用户选。
  */
 @Composable
@@ -77,6 +78,8 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
         }
     val spec = profile.link
     val wifi = spec as? LinkSpec.ClusterWifi
+    // ThinkerRide：扫的是仪表蓝牙，网络用手机当前连着的仪表 Wi‑Fi
+    val thinkerRide = spec is LinkSpec.ThinkerRide
     // 没有可靠名称规则的车型只能列出附近全部设备，由用户自己选
     val mustShowAll = wifi != null && wifi.namePattern == null
     var showAll by remember { mutableStateOf(mustShowAll) }
@@ -157,7 +160,14 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
             fontSize = if (mode is ConnectMode.Bound) 14.sp else 16.sp, color = Moto.Text,
         )
         if (!granted) {
-            Text(if (wifi != null) "需要「附近设备」权限来找仪表、建立 Wi‑Fi 直连。" else "需要「附近设备」权限来找仪表的蓝牙、建立直连网络。", fontSize = 13.sp, color = Moto.TextDim)
+            Text(
+                when {
+                    wifi != null -> "需要「附近设备」权限来找仪表、建立 Wi‑Fi 直连。"
+                    thinkerRide -> "需要「附近设备」权限来找仪表的蓝牙、和仪表配对。"
+                    else -> "需要「附近设备」权限来找仪表的蓝牙、建立直连网络。"
+                },
+                fontSize = 13.sp, color = Moto.TextDim,
+            )
             Button(onClick = { ask.launch(ClusterLinks.permissions(spec)) }) { Text("授权") }
             return@Column
         }
@@ -184,10 +194,14 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
                     }
                 }
                 if (!scan.scanning && scan.devices.isEmpty()) Text(
-                    if (wifi != null) "没找到仪表。请确认已${spec.prepareHint}、手机 Wi‑Fi 已打开，然后重新扫描。"
-                    else "没找到仪表。请确认仪表停在 WIFI连接 页面、手机蓝牙已打开，然后重新扫描。",
+                    when {
+                        wifi != null -> "没找到仪表。请确认已${spec.prepareHint}、手机 Wi‑Fi 已打开，然后重新扫描。"
+                        thinkerRide -> "没找到仪表蓝牙。请确认仪表停在手机互联页面、手机蓝牙已打开，然后重新扫描。"
+                        else -> "没找到仪表。请确认仪表停在 WIFI连接 页面、手机蓝牙已打开，然后重新扫描。"
+                    },
                     fontSize = 14.sp, color = Moto.Yellow,
                 )
+                if (thinkerRide) WifiSettingsLink()
                 wifi?.hotspot?.let { hotspot -> HotspotOption(hotspot) { connect(ClusterDevice.hotspot(profile.id)) } }
             }
             is Step.Connecting -> {
@@ -197,7 +211,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
             }
             is Step.Failed -> {
                 Text(s.reason, fontSize = 15.sp, color = Moto.Red)
-                if (s.device.isHotspot) WifiSettingsLink()
+                if (s.device.isHotspot || thinkerRide) WifiSettingsLink()
                 Button(onClick = { begin() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
             }
         }
@@ -235,6 +249,8 @@ private fun WifiSettingsLink() {
 private fun failureText(end: ClusterSession.End, vehicleName: String?): String {
     val r = end.reason
     return when {
+        // ThinkerRide 的报错已经写明在仪表上做什么
+        "ThinkerRide" in r || "仪表蓝牙" in r || "仪表互联" in r || "回连" in r -> "$r。"
         // 亿连 Wi‑Fi 族的连接层报错已经写明该做什么
         "仪表热点" in r || "Wi‑Fi 直连" in r || "直连组" in r -> "$r。"
         "蓝牙已断开" in r || "连接异常" in r || "超时" in r ->

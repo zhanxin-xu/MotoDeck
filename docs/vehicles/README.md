@@ -20,7 +20,8 @@
 用户保存的车辆（`garage/Garage.kt`）只存名称、车型 id、绑定的仪表（蓝牙地址或 Wi‑Fi 直连设备地址 + 名称；热点方式是按车型的固定值）和用户在「显示大小」里调的 dpi；其余都从车型配置读，车型配置更新后已保存的车跟着变。
 
 亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）共用的连接方式、协议方言和逐项来源见 [easyconn-family.md](easyconn-family.md)；
-台铃 / 极核（PXC 厂商自家 App 分支）见 [pxc-vendor-family.md](pxc-vendor-family.md)。
+台铃 / 极核（PXC 厂商自家 App 分支）见 [pxc-vendor-family.md](pxc-vendor-family.md)；
+凯越 450R / 450 Rally / 800X（ThinkerRide）见 [thinkerride-family.md](thinkerride-family.md)。
 
 | 车型 | 协议族 | 连接方式 | 状态 |
 |---|---|---|---|
@@ -56,3 +57,6 @@
 | [极核 AE3 / AE3i](zeeho-ae3.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [极核 AE6 系列](zeeho-ae6.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [钱江 赛 450 / 骁 650](qj-sai450-xiao650.md) | PXC 厂商分支（ZEEHO_SE_PLUS） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [凯越 450R（曼岛一代，ThinkerRide 仪表）](kove-450r-thinkerride.md) | ThinkerRide | 仪表蓝牙 + 仪表热点 | 已移植，待实车测试 |
+| [凯越 450 Rally](kove-450-rally.md) | ThinkerRide | 仪表蓝牙 + 仪表热点 | 已移植，待实车测试 |
+| [凯越 800X（ThinkerRide 仪表）](kove-800x-thinkerride.md) | ThinkerRide | 仪表蓝牙 + 仪表热点 | 已移植，待实车测试 |

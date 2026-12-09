@@ -122,11 +122,15 @@ abstract class PxcSessionBase(
         return c
     }
 
+    /** PXC 要主动连仪表，连接层必须给出仪表地址。 */
+    private val remote: java.net.InetAddress
+        get() = route.remote ?: throw IOException("连接层没有给出仪表地址，PXC 无法连接")
+
     private fun outbound(port: Int): Socket {
         val s = track(Socket())
         route.bind?.invoke(s)
         s.bind(InetSocketAddress(route.local, 0))
-        s.connect(InetSocketAddress(route.remote, port), 3000)
+        s.connect(InetSocketAddress(remote, port), 3000)
         s.soTimeout = 3000
         return s
     }
@@ -135,7 +139,7 @@ abstract class PxcSessionBase(
         try {
             while (!closed) {
                 val s = track(server.accept())
-                if (route.remote != s.inetAddress) { s.close(); continue }
+                if (remote != s.inetAddress) { s.close(); continue }
                 s.tcpNoDelay = true
                 s.soTimeout = 10_000
                 if (port == ports.video) {

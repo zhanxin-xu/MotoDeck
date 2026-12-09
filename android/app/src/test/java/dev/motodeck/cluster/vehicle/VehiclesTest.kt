@@ -184,4 +184,25 @@ class VehiclesTest {
         assertFalse(accepts(Vehicles.ZEEHO_AE2_PRO, 200, 600))
         assertEquals(1022 to 600, vendor(Vehicles.ZEEHO_AE2_PRO).mediaSize.encodeSize(1023, 601, 1024 to 480))
     }
+    /** ThinkerRide 三款（CarWithin ThinkerRideProtocolTest.presetIsIndependentOfOtherKoveTransports）。 */
+    @Test
+    fun thinkerRideFamilyMatchesCarWithinPresets() {
+        val family = Vehicles.all.filter { it.protocol is ProtocolSpec.ThinkerRide }
+        assertEquals(listOf(Vehicles.KOVE_450R, Vehicles.KOVE_450_RALLY, Vehicles.KOVE_800X), family)
+        for (v in family) {
+            assertEquals(v.title, VideoSpec(v.video.width, v.video.height, 30, v.video.width * v.video.height * 3), v.video)
+            assertEquals(v.title, LinkSpec.ThinkerRide(), v.link)
+            assertEquals(v.title, ProtocolSpec.ThinkerRide(), v.protocol)
+            // 每次重新握手都要骑手在仪表上操作，只重试 1 次
+            assertEquals(v.title, 1, v.reconnect.maxAttempts)
+            assertEquals("凯越", v.brand)
+        }
+        assertEquals(1280 to 640, Vehicles.KOVE_450R.video.width to Vehicles.KOVE_450R.video.height)
+        assertEquals(1280 to 640, Vehicles.KOVE_450_RALLY.video.width to Vehicles.KOVE_450_RALLY.video.height)
+        assertEquals(600 to 1024, Vehicles.KOVE_800X.video.width to Vehicles.KOVE_800X.video.height)
+        // 450R（ThinkerRide）和用户自己的 450RR 曼岛一代（亿连蓝牙）不能混
+        assertTrue(Vehicles.KOVE_450RR_MAN_ISLAND_1.link is LinkSpec.EasyConnBle)
+        assertFalse(Vehicles.KOVE_450R.title == Vehicles.KOVE_450RR_MAN_ISLAND_1.title)
+        assertTrue(Vehicles.KOVE_450R.title.contains("ThinkerRide"))
+    }
 }

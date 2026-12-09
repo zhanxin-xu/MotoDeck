@@ -17,4 +17,10 @@ interface ClusterProtocol : AutoCloseable {
 
     /** 唤醒正阻塞在 [sendFrame] 里的读，用于停止。 */
     fun cancel()
+
+    /**
+     * [close] 之后等连接外的资源（如 ThinkerRide 的蓝牙）真正释放完，最多几秒。
+     * 只在会话的后台线程、重新握手之前调用；主线程上的停止流程不等。
+     */
+    fun awaitReleased() {}
 }

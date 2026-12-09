@@ -447,8 +447,9 @@ flowchart LR
 | PXC（亿连 / CarbitLink 的 RV 投屏，TCP） | 亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组 | [凯越 450RR 曼岛一代](vehicles/kove-450rr-man-island-1.md) | 已移植，待实车测试 |
 | PXC，亿连 Wi‑Fi 族的 6 种方言（[说明](vehicles/easyconn-family.md)） | 手机加入仪表的 Wi‑Fi 直连组；部分车型也可连仪表热点 | 本田 / 新大洲本田 4 款、赛科龙 RT150E、春风 7 款、贝纳利 2 款、无极 2 款、升仕 4 款、钱江 SRT550、凯越 450RR 高性能版，共 22 款（[车型表](vehicles/README.md)） | 已移植，待实车测试（实验） |
 | PXC 厂商自家 App 分支，5 种方言（[说明](vehicles/pxc-vendor-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 台铃 4.3 寸（JPEG）、极核 6.2 寸 / AE5i Pro / SE+ / AE2 Pro / AE4i Pro+ / AE3 / AE6、钱江赛 450 / 骁 650，共 9 款 | 已移植，待实车测试（实验） |
+| ThinkerRide（TCP 推送 + 蓝牙配对，[说明](vehicles/thinkerride-family.md)） | 手机先连上仪表热点，仪表蓝牙配对后仪表回连 | 凯越 450R（曼岛一代，ThinkerRide 仪表）/ 450 Rally / 800X，共 3 款 | 已移植，待实车测试（实验） |
 
-亿连 Wi‑Fi 族与 CarWithin 的差异都在方言参数和连接方式里，没有按车型名写的分支（见 [easyconn-family.md](vehicles/easyconn-family.md)）。台铃 / 极核这一支 PXC 的控制流程与亿连相反（默认每个请求都回、没见过的命令判失败），所以做成 PXC 的第二个分支：连接骨架共用（`PxcSessionBase`），收发各自实现、参数各自一份（`PxcVendorVariant`），同样没有车型名分支（见 [pxc-vendor-family.md](vehicles/pxc-vendor-family.md)）。画面格式（H.264 / JPEG）也是车辆配置（`VideoSpec.codec`），编排层按它选编码器。CarWithin 里九号、Yunmo、凯越 TCP、首驱、ThinkerRide 协议族**尚未移植**。
+亿连 Wi‑Fi 族与 CarWithin 的差异都在方言参数和连接方式里，没有按车型名写的分支（见 [easyconn-family.md](vehicles/easyconn-family.md)）。台铃 / 极核这一支 PXC 的控制流程与亿连相反（默认每个请求都回、没见过的命令判失败），所以做成 PXC 的第二个分支：连接骨架共用（`PxcSessionBase`），收发各自实现、参数各自一份（`PxcVendorVariant`），同样没有车型名分支（见 [pxc-vendor-family.md](vehicles/pxc-vendor-family.md)）。画面格式（H.264 / JPEG）也是车辆配置（`VideoSpec.codec`），编排层按它选编码器。ThinkerRide 是另一套协议（手机监听、仪表回连、手机推送，配对走仪表蓝牙，CarWithin 移植自 MOTO-HUB），三款车只差分辨率（见 [thinkerride-family.md](vehicles/thinkerride-family.md)）。CarWithin 里九号、Yunmo、凯越 TCP、首驱协议族**尚未移植**。
 
 ### 实现状态
 
@@ -460,6 +461,7 @@ flowchart LR
 | PXC 会话 | `protocol/pxc/PxcSession.kt` | 单元测试：本机回环上的假仪表按实车时序跑完唤醒、身份（验签）、授权、显示参数、媒体协商、开流、时间同步、拉帧、两次 SWITCH_FRONT、P2C 心跳 |
 | 亿连 Wi‑Fi 族方言 | `vehicle/EasyConnDialects.kt`、`protocol/pxc/PxcReplies.kt` | 单元测试：每种方言一个假仪表回环用例（`PxcDialectLoopbackTest`）；CarWithin 的媒体协商、二进制时间同步、升仕 150D 回显用例按原期望字节移植（`PxcRepliesTest`）；450RR 的全部参数取值钉住不变（`VehiclesTest`） |
 | 台铃 / 极核分支 | `protocol/pxc/PxcVendorSession.kt`、`PxcVendorVariant.kt`、`PxcSessionBase.kt`、`vehicle/PxcVendorDialects.kt`、`video/JpegEncoder.kt` | 单元测试：每种方言的假仪表回环用例与失败路径（`PxcVendorLoopbackTest`）；CarWithin `ZeehoIdentityTest`、尺寸用例移植到 `VehiclesTest`；抽出共用骨架后亿连分支与 450RR 的回环用例不变 |
+| ThinkerRide | `protocol/thinkerride/ThinkerRideFrames.kt`、`ThinkerRideSession.kt`、`ThinkerRideBle.kt` | 单元测试：CarWithin `ThinkerRideProtocolTest` 的字节夹具与回环顺序逐项移植，另加关键帧前丢帧、只认预期地址、蓝牙失败（`ThinkerRideProtocolTest`）；蓝牙半边只编译通过，未连过真仪表 |
 | 加入仪表直连组、连仪表热点 | `link/WifiDirectClientLink.kt`、`link/ClusterHotspotLink.kt` | 只编译通过，未连过真仪表 |
 | 编码（新画布） | 同上 | 手机自测：448×736、480×720、1600×700、896×768 硬件编码，首帧含 SPS/PPS/IDR ✅ |
 | 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测（当时虚拟屏为 1280×704，现已改为原生 640×352）：→ 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |

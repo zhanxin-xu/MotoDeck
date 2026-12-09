@@ -16,6 +16,8 @@ import dev.motodeck.cluster.protocol.pxc.PhoneInfo
 import dev.motodeck.cluster.protocol.pxc.PrefsPxcIdentityStore
 import dev.motodeck.cluster.protocol.pxc.PxcSession
 import dev.motodeck.cluster.protocol.pxc.PxcVendorSession
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideBle
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideSession
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
@@ -81,7 +83,7 @@ class ClusterSession(
     private fun onRoute(route: ClusterRoute) {
         if (stopped || worker != null) return
         linkUp = true
-        status("已连上 ${route.label}（${route.remote.hostAddress}），协商投屏…")
+        status("已连上 ${route.label}（${route.remote?.hostAddress ?: "等待仪表回连"}），协商投屏…")
         worker = Thread({ runProtocol(route) }, "cluster-session").also { it.start() }
     }
 
@@ -94,6 +96,11 @@ class ClusterSession(
                 is ProtocolSpec.PxcVendor -> PxcVendorSession(
                     route, ps.variant, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) },
+                )
+                // 蓝牙对象只能用一次，每次握手新建；设备就是连接页选的仪表蓝牙
+                is ProtocolSpec.ThinkerRide -> ThinkerRideSession(
+                    route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
+                    ThinkerRideBle(app, device.address) { AppLog.i(it) }, { AppLog.i(it) }, { status(it) },
                 )
             }
             protocol = p
@@ -121,6 +128,8 @@ class ClusterSession(
             } finally {
                 runCatching { encoder?.close() }
                 runCatching { p.close() }
+                // 重新握手前等蓝牙等资源放干净（首次退避只有 1 秒）
+                runCatching { p.awaitReleased() }
             }
             if (stopped || !linkUp) break
             if (attempt >= vehicle.reconnect.maxAttempts) {

@@ -16,7 +16,11 @@ import java.net.Socket
 data class ClusterRoute(
     val iface: String,
     val local: Inet4Address,
-    val remote: Inet4Address,
+    /**
+     * 仪表地址；null 表示连接层事先不知道（如连上仪表所在的 Wi‑Fi 后由仪表回连，ThinkerRide），
+     * 由协议层取第一条回连的地址。需要主动连仪表的协议拿到 null 要立刻失败。
+     */
+    val remote: Inet4Address?,
     val label: String,
     /** 主动连出的 socket 在 bind / connect 前调用；null 表示不需要。 */
     val bind: ((Socket) -> Unit)? = null,
