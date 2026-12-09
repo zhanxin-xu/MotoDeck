@@ -85,6 +85,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "CLUSTER_STOP" -> ProjectionService.stop(ctx)
             "CLUSTER_STATUS" -> AppLog.i("[debug] 仪表：" + (ProjectionService.cluster.value?.state?.value ?: "无会话"))
             "P2P_SELFTEST" -> P2pSelfTest.run(ctx, i.getLongExtra("holdMs", 8000))
+            "ENCODER_SELFTEST" -> EncoderSelfTest.run(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap", i.getIntExtra("seconds", 4))
             "AUTO_ENABLE" -> AutoLaunch.setEnabled(ctx, i.getBooleanExtra("on", true))
             "AUTO_RUN" -> AppLog.i("[debug] 自动拉起检查结束：" + AutoLaunch.runOnce(ctx, null))
             "AUTO_SCHEDULE" -> AutoLaunch.schedule(ctx)

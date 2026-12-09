@@ -61,7 +61,7 @@ class ProjectionService : Service() {
         @Synchronized
         fun startCluster(ctx: Context, vehicle: VehicleProfile, device: EasyConnBleLink.Device, component: String, landscape: Boolean) {
             val vd = vehicle.virtualDisplay
-            start(ctx, component, landscape, vd.width, vd.height, vd.dpi)
+            start(ctx, component, landscape, vd.width, vd.height, vd.dpi, captureFrames = true)
             val display = _current.value ?: return
             lateinit var session: ClusterSession
             session = ClusterSession(ctx, vehicle, device, display) { reason ->
@@ -79,9 +79,14 @@ class ProjectionService : Service() {
 
         /** 在后台线程调用。 */
         @Synchronized
-        fun start(ctx: Context, component: String, landscape: Boolean, width: Int = 1280, height: Int = 720, dpi: Int = 160) {
+        fun start(
+            ctx: Context, component: String, landscape: Boolean, width: Int = 1280, height: Int = 720, dpi: Int = 160,
+            captureFrames: Boolean = false,
+        ) {
             stop(ctx)
             val s = DisplaySession(width, height, dpi)
+            // 要在 App 上屏之前打开：画面静止后虚拟屏不再出帧，晚开就拿不到第一帧
+            s.captureFrames = captureFrames
             try {
                 s.start(component, landscape)
             } catch (t: Throwable) {

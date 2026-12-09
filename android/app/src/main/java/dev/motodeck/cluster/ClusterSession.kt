@@ -103,6 +103,7 @@ class ClusterSession(
         var uploadedVersion = -1L
         var frames = 0L
         var nextStats = SystemClock.elapsedRealtime() + 5000
+        var warnedNoFrame = false
         while (!stopped) {
             val now = SystemClock.elapsedRealtime()
             if (now >= nextKey) { encoder.requestKeyFrame(); nextKey = now + vehicle.video.keyFrameRequestMs }
@@ -111,6 +112,10 @@ class ClusterSession(
                 uploadedVersion = version
             }
             if (submitted != null) encoder.drain { data -> p.sendFrame(data); frames++ }
+            else if (!warnedNoFrame && System.nanoTime() - began > 3_000_000_000L) {
+                warnedNoFrame = true
+                AppLog.i("⚠️ 虚拟屏 3 秒内没有出帧，仪表收不到画面：确认 App 已在虚拟屏上启动")
+            }
             if (now >= nextStats) {
                 AppLog.i("仪表投屏：已发送 $frames 帧")
                 nextStats = now + 5000

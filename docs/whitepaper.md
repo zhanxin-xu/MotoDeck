@@ -414,13 +414,13 @@ CarWithin 里其他用 PXC 的车（台铃、极核、本田、春风、升仕�
 | 部分 | 文件 | 验证 |
 |---|---|---|
 | 亿连蓝牙帧 | `link/EasyConnBleFrames.kt` | 单元测试：CarWithin 实车抓到的帧逐字节比对、分包重组 |
-| 亿连蓝牙配网 + 建 5GHz Wi-Fi 直连组 | `link/EasyConnBleLink.kt` | 手机自测：建组（`p2p0` 192.168.49.1，5200MHz）、在组地址上监听三个端口、释放组 ✅；蓝牙扫描见下 |
+| 亿连蓝牙配网 + 建 5GHz Wi-Fi 直连组 | `link/EasyConnBleLink.kt` | 手机自测：建组（`p2p0` 192.168.49.1，5200MHz）、在组地址上监听三个端口、组内地址按 App uid 走 `p2p0`、释放组 ✅（VPN 连着时未测）；蓝牙扫描见下 |
 | PXC 帧格式 | `protocol/pxc/PxcFraming.kt` | 单元测试：分片、心跳字节、仪表标记位、坏长度、半个帧头 |
 | PXC 会话 | `protocol/pxc/PxcSession.kt` | 单元测试：本机回环上的假仪表按实车时序跑完唤醒、身份（验签）、授权、显示参数、媒体协商、开流、时间同步、拉帧、两次 SWITCH_FRONT、P2C 心跳 |
-| 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 编译通过，未单独测 |
+| 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测：1280×704 虚拟屏 → 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |
 | 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、调试界面「仪表」一栏 | 编译通过，待实车 |
 
-HyperOS 的蓝牙扫描另有一层系统自己的拦截：手机锁屏时扫描被拒（日志 `MIUI PERMISSION DENIED`），用 `pm grant` 给的权限也可能不被它认。界面上走系统授权弹窗，并在亮屏解锁时扫描。详见 [验证记录](validation/m2-cluster-port.md)。
+HyperOS 的蓝牙扫描另有一层系统自己的拦截：目前测到锁屏状态下扫描被拒（日志 `MIUI PERMISSION DENIED`），原因可能是锁屏，也可能是用 `pm grant` 给的权限不被它认，尚未在解锁状态下区分。详见 [验证记录](validation/m2-cluster-port.md)。
 
 ## 14. 风险与限制
 
