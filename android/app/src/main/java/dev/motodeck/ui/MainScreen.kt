@@ -48,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.res.painterResource
 import android.view.MotionEvent
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.unit.IntOffset
@@ -218,13 +220,12 @@ private fun StatusBar(ready: Ready, onSettings: () -> Unit) {
     }
     // 与二级页 TopBar 同高；⚙ 贴右边缘（点击区域往左延伸）
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-        // App 图标 + 名称，图标用启动图标本身（系统按桌面的形状裁好）
-        val ctx = LocalContext.current
-        val logo = remember { AppIcons.get(ctx, ctx.packageName) }
-        logo?.let {
-            Image(it, null, Modifier.size(28.dp))
-            Spacer(Modifier.width(10.dp))
+        // 标志 + 名称：只用启动图标的前景层（双屏、箭头、橙线），不带深色底块，在深色界面上更干净。
+        // 前景层画布 108dp，内容约占中间 256/432 宽；画布放大到 54dp，内容约 32×26dp，左边贴齐内容边缘
+        Box(Modifier.size(32.dp, 26.dp), contentAlignment = Alignment.Center) {
+            Image(painterResource(dev.motodeck.R.mipmap.ic_launcher_foreground), null, Modifier.requiredSize(54.dp))
         }
+        Spacer(Modifier.width(10.dp))
         Text("MotoDeck", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Moto.Text)
         Spacer(Modifier.weight(1f))
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
