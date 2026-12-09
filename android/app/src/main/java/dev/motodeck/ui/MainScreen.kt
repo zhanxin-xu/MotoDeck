@@ -307,33 +307,41 @@ private fun Banner(text: String, color: Color, action: String? = null, onAction:
 @Composable
 private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    val spec = display?.spec ?: ProjectionService.defaultSpec(ctx)
+    val spec = display?.specState?.collectAsState()?.value ?: ProjectionService.defaultSpec(ctx)
+    val ratio = spec.width.toFloat() / spec.height.coerceAtLeast(1)
     val screenApp by ProjectionService.screenApp.collectAsState()
     val shape = RoundedCornerShape(14.dp)
-    Box(
-        Modifier.fillMaxWidth().aspectRatio(spec.width.toFloat() / spec.height).clip(shape)
-            .background(Color.Black).border(1.dp, Color(0xFF2C3139), shape),
-    ) {
-        if (display != null) {
-            VdPreview(display, Modifier.fillMaxSize())
-            // 关闭虚拟屏（左上）、全屏（右上）、返回键（左下），同一种按钮，离边 8dp
-        }
-        val (message, action) = when {
-            !running -> "后台服务没有运行" to null
-            screenApp is ScreenApp.MovedToPhone -> "${ProjectionService.label(ctx, (screenApp as ScreenApp.MovedToPhone).component)}已切到手机上" to "放回仪表"
-            screenApp is ScreenApp.Exited -> "${ProjectionService.label(ctx, (screenApp as ScreenApp.Exited).component)}已退出" to "重新打开"
-            display == null || screenApp is ScreenApp.None -> "点下面的应用开始" to null
-            else -> null to null
-        }
-        if (message != null) {
-            Column(
-                Modifier.fillMaxSize().background(Color(0xCC0E1013)),
-                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(message, color = Moto.Text, fontSize = 15.sp)
-                if (action != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = { work { ProjectionService.reopen(ctx) } }) { Text(action) }
+    // 横屏按满宽等比；竖屏仪表限高 340dp 并居中按原比例显示，避免把下方按钮顶出屏幕，也绝不横向拉伸
+    val boxModifier = if (ratio >= 1f) {
+        Modifier.fillMaxWidth().aspectRatio(ratio)
+    } else {
+        Modifier.height(340.dp).aspectRatio(ratio, matchHeightConstraintsFirst = true)
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            boxModifier.clip(shape)
+                .background(Color.Black).border(1.dp, Color(0xFF2C3139), shape),
+        ) {
+            if (display != null) {
+                VdPreview(display, Modifier.fillMaxSize())
+            }
+            val (message, action) = when {
+                !running -> "后台服务没有运行" to null
+                screenApp is ScreenApp.MovedToPhone -> "${ProjectionService.label(ctx, (screenApp as ScreenApp.MovedToPhone).component)}已切到手机上" to "放回仪表"
+                screenApp is ScreenApp.Exited -> "${ProjectionService.label(ctx, (screenApp as ScreenApp.Exited).component)}已退出" to "重新打开"
+                display == null || screenApp is ScreenApp.None -> "点下面的应用开始" to null
+                else -> null to null
+            }
+            if (message != null) {
+                Column(
+                    Modifier.fillMaxSize().background(Color(0xCC0E1013)),
+                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(message, color = Moto.Text, fontSize = 15.sp)
+                    if (action != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Button(onClick = { work { ProjectionService.reopen(ctx) } }) { Text(action) }
+                    }
                 }
             }
         }
@@ -349,11 +357,12 @@ private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen:
     }
 }
 
-/** 虚拟屏实时画面，点击、拖动透传。App 不在前台时停止预览，只保留发往仪表的画面（交互设计 5.4）。 */
+/** 虚拟屏实时画面，按帧原比例居中缩放（绝不拉伸），点击、拖动按实际画面区域透传。App 不在前台时停止预览（交互设计 5.4）。 */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun VdPreview(s: DisplaySession, modifier: Modifier) {
     val frame by s.preview.collectAsState()
+    val spec by s.specState.collectAsState()
     var size by remember { mutableStateOf(IntSize.Zero) }
     LifecycleStartEffect(s) {
         s.previewEnabled = true
@@ -365,14 +374,35 @@ fun VdPreview(s: DisplaySession, modifier: Modifier) {
         modifier.onSizeChanged { size = it }
             .pointerInteropFilter(disallow) { ev ->
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN) disallow(true)
-                s.injectFromPreview(ev, size.width, size.height); true
+                val f = frame
+                val srcW = f?.width ?: spec.width
+                val srcH = f?.height ?: spec.height
+                val (offX, offY, drawW, drawH) = fitFrameRect(srcW, srcH, size.width, size.height)
+                s.injectFromPreview(ev, drawW, drawH, offX.toFloat(), offY.toFloat()); true
             },
     ) {
         // 只在绘制阶段读帧：新帧只触发重画，不重组
         val f = frame ?: return@Canvas
-        drawImage(f.bitmap.asImageBitmap(), srcOffset = IntOffset.Zero, srcSize = IntSize(f.width, f.height),
-            dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()), filterQuality = FilterQuality.Low)
+        val (offX, offY, drawW, drawH) = fitFrameRect(f.width, f.height, this.size.width.toInt(), this.size.height.toInt())
+        drawImage(
+            f.bitmap.asImageBitmap(),
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(f.width, f.height),
+            dstOffset = IntOffset(offX, offY),
+            dstSize = IntSize(drawW, drawH),
+            filterQuality = FilterQuality.Low,
+        )
     }
+}
+
+internal data class FitRect(val left: Int, val top: Int, val width: Int, val height: Int)
+
+internal fun fitFrameRect(srcW: Int, srcH: Int, dstW: Int, dstH: Int): FitRect {
+    if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return FitRect(0, 0, dstW, dstH)
+    val scale = minOf(dstW.toFloat() / srcW, dstH.toFloat() / srcH)
+    val w = (srcW * scale).toInt().coerceAtLeast(1)
+    val h = (srcH * scale).toInt().coerceAtLeast(1)
+    return FitRect((dstW - w) / 2, (dstH - h) / 2, w, h)
 }
 
 /** 车与仪表状态（交互设计 5.1）：点一下进我的车辆；没有车时进添加车辆。 */
@@ -407,7 +437,7 @@ private fun Dock(display: DisplaySession?, onAdd: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var pendingMove by remember { mutableStateOf<String?>(null) }
     var pendingOff by remember { mutableStateOf<String?>(null) }
-    val spec = display?.spec ?: ProjectionService.defaultSpec(ctx)
+    val spec = display?.specState?.collectAsState()?.value ?: ProjectionService.defaultSpec(ctx)
 
     fun tap(pkg: String) = work {
         // 应用正在手机前台时，打开会把它整个移过来（交互设计 5.6）

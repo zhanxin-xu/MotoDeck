@@ -187,6 +187,7 @@ fun resolveComponent(ctx: android.content.Context, input: String): String? {
 @Composable
 private fun DebugPreview(s: DisplaySession) {
     val stats by s.stats.collectAsState()
-    Text("虚拟屏 ${s.displayId}：${stats.frames} 帧，${"%.1f".format(stats.fps)} fps（预览可点击、拖动）", fontSize = 12.sp)
-    VdPreview(s, Modifier.fillMaxWidth().aspectRatio(s.width.toFloat() / s.height).background(Color.Black))
+    val spec by s.specState.collectAsState()
+    Text("虚拟屏 ${s.displayId}（${spec.width}×${spec.height}/${spec.dpi}dpi）：${stats.frames} 帧，${"%.1f".format(stats.fps)} fps（预览可点击、拖动）", fontSize = 12.sp)
+    VdPreview(s, Modifier.fillMaxWidth().aspectRatio(spec.width.toFloat() / spec.height.coerceAtLeast(1)).background(Color.Black))
 }

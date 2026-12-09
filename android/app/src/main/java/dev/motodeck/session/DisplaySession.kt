@@ -52,7 +52,10 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
     private val breakoutGen = AtomicLong()
     private var pulsing = false
 
-    val spec: DisplaySpec get() = DisplaySpec(width, height, dpi)
+    private val _spec = MutableStateFlow(DisplaySpec(width, height, dpi))
+    /** 虚拟屏当前尺寸与 dpi；[resize] 时更新，供预览区与快捷应用栏实时同步比例。 */
+    val specState: StateFlow<DisplaySpec> = _spec.asStateFlow()
+    val spec: DisplaySpec get() = _spec.value
 
     /** 预览帧：[bitmap] 可能带行尾填充，只画左上角 [width]×[height]。 */
     class Frame(val bitmap: Bitmap, val width: Int, val height: Int, val seq: Long)
@@ -178,6 +181,7 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
         val old = reader
         reader = next
         width = newWidth; height = newHeight; dpi = newDpi
+        _spec.value = DisplaySpec(newWidth, newHeight, newDpi)
         // 旧的 ImageReader 必须在出帧线程上关：onFrame 可能正在从它的缓冲区拷像素，
         // 在别的线程 close 会把这块内存释放掉，拷贝读到已释放内存直接崩溃（SIGSEGV，整个 App 退出、虚拟屏跟着没了）
         Handler(thread.looper).post {
@@ -270,10 +274,13 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
     }
 
     /** 预览区坐标 → 虚拟屏坐标后注入。在单线程里按顺序发，不阻塞界面。 */
-    fun injectFromPreview(ev: MotionEvent, viewWidth: Int, viewHeight: Int) {
+    fun injectFromPreview(ev: MotionEvent, viewWidth: Int, viewHeight: Int, offsetX: Float = 0f, offsetY: Float = 0f) {
         if (displayId < 0 || viewWidth <= 0 || viewHeight <= 0) return
         val copy = MotionEvent.obtain(ev)
-        copy.transform(Matrix().apply { setScale(width.toFloat() / viewWidth, height.toFloat() / viewHeight) })
+        copy.transform(Matrix().apply {
+            postTranslate(-offsetX, -offsetY)
+            postScale(width.toFloat() / viewWidth, height.toFloat() / viewHeight)
+        })
         val id = displayId
         injectExecutor.execute {
             try {

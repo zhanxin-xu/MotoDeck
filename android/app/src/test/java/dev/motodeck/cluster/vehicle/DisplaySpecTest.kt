@@ -4,6 +4,8 @@ package dev.motodeck.cluster.vehicle
 
 import dev.motodeck.dock.LandscapeMode
 import dev.motodeck.dock.QuickApps
+import dev.motodeck.ui.FitRect
+import dev.motodeck.ui.fitFrameRect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -93,5 +95,15 @@ class DisplaySpecTest {
         // 竖屏仪表任何模式下都不触发
         assertFalse(QuickApps.wantsBreakoutPulse("com.autonavi.minimap", portrait, LandscapeMode.AUTO))
         assertFalse(QuickApps.wantsBreakoutPulse("com.autonavi.minimap", portrait, LandscapeMode.ALWAYS))
+    }
+
+    @Test
+    fun fitFrameRectPreservesAspectRatioWithoutStretching() {
+        // 竖屏帧落入横屏容器：左右留黑居中，不横向拉扁
+        assertEquals(FitRect(360, 0, 240, 360), fitFrameRect(480, 720, 960, 360))
+        // 超宽帧落入较方容器：上下留黑居中，不纵向拉高
+        assertEquals(FitRect(0, 140, 960, 416), fitFrameRect(480, 208, 960, 696))
+        // 比例一致时铺满容器
+        assertEquals(FitRect(0, 0, 1280, 704), fitFrameRect(640, 352, 1280, 704))
     }
 }

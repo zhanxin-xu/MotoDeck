@@ -150,7 +150,7 @@ fun FullscreenScreen(onBack: () -> Unit) {
         }
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             if (d == null) Text("没有虚拟屏", color = Moto.TextDim)
-            else VdPreview(d, Modifier.aspectRatio(d.width.toFloat() / d.height, matchHeightConstraintsFirst = true))
+            else VdPreview(d, Modifier.fillMaxSize())
         }
     }
 }
