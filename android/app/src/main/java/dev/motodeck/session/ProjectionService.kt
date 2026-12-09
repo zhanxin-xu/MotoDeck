@@ -87,7 +87,7 @@ class ProjectionService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val appName = app.value?.let { label(this, it) }
         val b = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_mapmode)
+            .setSmallIcon(dev.motodeck.R.drawable.ic_stat_motodeck)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

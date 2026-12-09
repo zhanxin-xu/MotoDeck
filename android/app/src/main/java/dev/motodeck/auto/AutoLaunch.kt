@@ -141,7 +141,7 @@ object AutoLaunch {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "自动启动", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(NOTIF_ID, android.app.Notification.Builder(ctx, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(dev.motodeck.R.drawable.ic_stat_motodeck)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(android.app.Notification.BigTextStyle().bigText(text))
