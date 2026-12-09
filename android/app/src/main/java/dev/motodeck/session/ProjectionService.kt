@@ -101,9 +101,9 @@ class ProjectionService : Service() {
         }
         val connect = PendingIntent.getService(this, 3, Intent(this, ProjectionService::class.java).setAction(ACTION_CONNECT), PendingIntent.FLAG_IMMUTABLE)
         val end = lastEnd.value
-        if (c == null && end != null && end.end.everStreamed) {
+        if (c == null && end != null && end.projecting) {
             // 投屏中仪表断开（如熄火）：虚拟屏和应用保留，一键按地址重连（交互设计 5.5、E14b）
-            return b.setContentTitle("仪表已断开。${end.vehicle.link.prepareHint}")
+            return b.setContentTitle((if (end.reconnectFailed) "没连上仪表。" else "仪表已断开。") + end.vehicle.link.prepareHint)
                 .setContentText(listOfNotNull(end.vehicle.title, appName).joinToString(" · "))
                 .addAction(Notification.Action.Builder(null, "重新连接", connect).build()).build()
         }
@@ -136,8 +136,15 @@ class ProjectionService : Service() {
         private val _cluster = MutableStateFlow<ClusterSession?>(null)
         val cluster: StateFlow<ClusterSession?> = _cluster.asStateFlow()
 
-        /** 上一次仪表会话怎么结束的；新会话开始或用户「结束投屏」时清掉。 */
-        data class LastEnd(val vehicle: VehicleProfile, val end: ClusterSession.End)
+        /**
+         * 上一次仪表会话怎么结束的；新会话开始或用户「结束投屏」时清掉。
+         * [projecting]：仍处在"投屏中仪表断开"——这次出过画面，或这次是断开后对同一台车的重新连接（失败了也还在这个状态，
+         * 继续显示「重新连接」，而不是退回「未连接」）。
+         */
+        data class LastEnd(val vehicle: VehicleProfile, val end: ClusterSession.End, val projecting: Boolean = end.everStreamed) {
+            /** 断开后点了「重新连接」但没连上。 */
+            val reconnectFailed get() = projecting && !end.everStreamed
+        }
         private val _lastEnd = MutableStateFlow<LastEnd?>(null)
         val lastEnd: StateFlow<LastEnd?> = _lastEnd.asStateFlow()
         /** 虚拟屏上最近一个应用（组件名）：打开的，或轮询看到的前台应用。 */
@@ -192,6 +199,7 @@ class ProjectionService : Service() {
             onStreaming: () -> Unit = {},
         ) {
             detachCluster()
+            val resuming = _lastEnd.value?.let { it.projecting && it.vehicle.id == vehicle.id } == true
             _lastEnd.value = null
             val display = ensureDisplay(ctx, vehicle.virtualDisplay)
             if (_app.value == null && defaultApp != null) openApp(ctx, defaultApp, landscape)
@@ -200,7 +208,7 @@ class ProjectionService : Service() {
                 AppLog.i("仪表投屏结束：${end.reason}（虚拟屏保留）")
                 synchronized(this) {
                     if (_cluster.value === session) {
-                        _lastEnd.value = LastEnd(vehicle, end)
+                        _lastEnd.value = LastEnd(vehicle, end, projecting = end.everStreamed || resuming)
                         _cluster.value = null
                     }
                 }

@@ -139,7 +139,7 @@ fun MainScreen(open: (Page) -> Unit) {
     val current = vehicles.firstOrNull { it.id == currentId }
     var garage by remember { mutableStateOf(false) }
     // 仪表已断开：投屏中断开（如熄火），虚拟屏还在，等用户「重新连接」（交互设计 5.2）
-    val disconnected = cluster == null && lastEnd?.end?.everStreamed == true
+    val disconnected = cluster == null && lastEnd?.projecting == true
     // 开关和 Wi-Fi 不是可观察的，主界面在前台时每 2 秒重读一次
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
@@ -171,7 +171,7 @@ fun MainScreen(open: (Page) -> Unit) {
         }
         Dock(display, onAdd = { open(Page.AddApps) })
         Spacer(Modifier.weight(1f))
-        MainButton(ready, wifi, phase, disconnected, current?.id, current?.profile?.link?.prepareHint, open)
+        MainButton(ready, wifi, phase, disconnected, lastEnd?.reconnectFailed == true, current?.id, current?.profile?.link?.prepareHint, open)
         Spacer(Modifier.height(8.dp))
     }
     if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
@@ -439,7 +439,7 @@ private fun AddCell(onAdd: () -> Unit) {
 
 @Composable
 private fun MainButton(
-    ready: Ready, wifi: Boolean, phase: ClusterSession.Phase?, disconnected: Boolean, vehicleId: String?, hint: String?, open: (Page) -> Unit,
+    ready: Ready, wifi: Boolean, phase: ClusterSession.Phase?, disconnected: Boolean, retryFailed: Boolean, vehicleId: String?, hint: String?, open: (Page) -> Unit,
 ) {
     val ctx = LocalContext.current
     val hasCluster = phase != null && phase != ClusterSession.Phase.ENDED
@@ -465,7 +465,10 @@ private fun MainButton(
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
     if (disconnected && !hasCluster) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(hint?.let { "$it，然后点「重新连接」" } ?: "", Modifier.weight(1f), fontSize = 12.sp, color = Moto.TextDim)
+            Text(
+                (if (retryFailed) "没连上仪表。" else "") + (hint?.let { "$it，然后点「重新连接」" } ?: ""),
+                Modifier.weight(1f), fontSize = 12.sp, color = if (retryFailed) Moto.Yellow else Moto.TextDim,
+            )
             TextButton(onClick = { ProjectionService.clearLastEnd() }) { Text("结束投屏", fontSize = 13.sp) }
         }
     }
