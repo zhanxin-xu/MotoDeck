@@ -1,0 +1,312 @@
+# MotoDeck 技术方案白皮书
+
+> 版本 0.1 · 2026-12-09 · 状态：技术验证完成，进入工程化
+>
+> MotoDeck（中文名待定）是一个 Android 应用：不 Root、不依赖 Shizuku、不借道手机厂商车机 App，把高德等任意 App 运行在 MotoDeck 自建的虚拟屏上，再把画面投送到摩托车 / 电动车仪表。
+
+## 1. 背景
+
+CarWithin 的 Android 版本通过"本机 CarLife"链路取画面：由小米 CarWith、OPPO Car+、vivo Jovi 等系统车机 App 充当 CarLife 端，把它们的虚拟屏编码成 H.264 推给 CarWithin，CarWithin 解码后再按各款仪表的协议重新编码发出。
+
+这条链路能用，但画面的来源被厂商车机 App 卡住：
+
+| 问题 | 表现 |
+|---|---|
+| 地图被降级 | 小米 CarWith 默认把高德作为内置地图卡片，在隐藏虚拟屏拉起 `UcarMapActivity`，手机版高德退化成无语音、无退出键、距离和时间显示 `--` 的伴侣页 |
+| 启动被拦截 | 切换默认地图后，HyperOS `ActivityStarterImpl` 拦截向 CarWith 虚拟屏冷启动高德（`findMapActivityInHistory result=null` → `redirect to inner CarWith`，返回 `102`），只能靠 `startActivities` 把高德预先塞进任务历史来绕开 |
+| 分辨率和策略受限 | 画布被固定成 CarLife 协商的尺寸，例如 848×480；输入法策略 `mShouldShowIme` 由 CarWith 决定，第三方 App 改不了；低分辨率下输入法被裁切 |
+| 依赖厂商 | 每家厂商的车机 App 行为不同，需要分别适配；厂商一次更新就可能打断链路 |
+| 普通 App 自建不了 | `ADD_TRUSTED_DISPLAY`、`INJECT_EVENTS` 是系统签名级权限，普通 App 建出的虚拟屏不受信任，锁屏后会被系统终止 |
+
+## 2. 核心思路
+
+Android 的 `shell` 身份（uid 2000）本身就持有建受信任虚拟屏和注入输入所需的权限。用系统自带的 `/system/bin/app_process` 把 APK 里的一个独立入口类拉起为 shell 进程（scrcpy 和 Shizuku 用的都是这个机制），就能由 MotoDeck 自己完成以前要借厂商车机 App 才能做的事。
+
+在小米 17 Pro（Android 17 / SDK 37，HyperOS OS4.0.8）上，shell 持有的相关权限实测如下：
+
+| 权限 | 用途 |
+|---|---|
+| `ADD_TRUSTED_DISPLAY` | 虚拟屏可承载任意 App，可获得焦点和输入法 |
+| `ADD_ALWAYS_UNLOCKED_DISPLAY` | 锁屏时虚拟屏不显示锁屏界面，照常渲染 |
+| `INJECT_EVENTS` | 向指定 displayId 注入触控和按键 |
+| `INTERNAL_SYSTEM_WINDOW` | 设置虚拟屏的输入法策略 |
+| `WRITE_SECURE_SETTINGS` | 切换调试开关（守护进程侧也可以做） |
+
+## 3. 总体架构
+
+```mermaid
+flowchart LR
+    subgraph App["MotoDeck App（普通应用，untrusted_app）"]
+        UI[界面 / 前台服务]
+        ENC[编码器 Surface<br/>MediaCodec / ImageReader]
+        OUT[仪表协议与传输<br/>P2P / KCP / TCP / BLE]
+        BOOT[拉起器<br/>本机 ADB TLS 客户端]
+    end
+    subgraph Daemon["MotoDeck 守护进程（app_process，shell uid 2000）"]
+        VD[虚拟屏管理]
+        INJ[输入注入]
+        LAUNCH[启动 App 到指定屏]
+    end
+    SYS[(system_server<br/>DisplayManager / WM / Input / ATM)]
+    METER[[仪表]]
+
+    BOOT -- "adb 自连执行 app_process（只在拉起时）" --> Daemon
+    Daemon -- "显式广播送出 IBinder" --> App
+    UI -- "Binder 调用（校验调用方 uid）" --> Daemon
+    ENC -- "Surface 经 Binder 交给守护进程" --> VD
+    VD --> SYS
+    INJ --> SYS
+    LAUNCH --> SYS
+    SYS -- "虚拟屏画面直接写进 App 的 Surface" --> ENC
+    ENC --> OUT --> METER
+```
+
+分工原则：**守护进程只做需要特权的少量操作，画面、编码、仪表协议全部留在 App 里。**
+
+- 守护进程：建屏、销毁屏、设置输入法策略、把指定 App 启动到指定屏、注入触控和按键、切换兼容开关。
+- App：界面、前台服务、编码器、各款仪表的协议与传输、调试开关的记账与恢复、拉起和重连守护进程。
+
+这样守护进程的代码量小、攻击面小，App 升级时也很少需要动它。
+
+## 4. 进程间通信：Binder
+
+**结论：不能用 `LocalServerSocket`，必须用 Binder。**
+
+验证中普通 App 连接 shell 进程的抽象命名空间 socket 被 SELinux 拒绝：
+
+```
+avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tclass=unix_stream_socket
+```
+
+采用与 Shizuku 相同的模式：
+
+1. 守护进程启动后创建一个 `Binder`，放进 `Bundle`，通过**显式广播**（指定 MotoDeck 的包名和接收器类名）发给 App。
+2. App 收到后保存 `IBinder`，并用 `linkToDeath` 感知守护进程退出。
+3. 之后所有调用都是 App 主动 `transact` 到守护进程。
+
+验证中已打通：普通 App（uid 10330）收到 Binder 并反向调用，守护进程用 `Binder.getCallingUid()` 正确识别调用方。
+
+### 接口草案
+
+| code | 名称 | 参数 | 返回 |
+|---|---|---|---|
+| 1 | `HELLO` | App 版本号 | 守护进程版本号、pid；版本不一致时 App 负责重启守护进程 |
+| 2 | `CREATE_DISPLAY` | 宽、高、dpi、flags、`Surface` | displayId |
+| 3 | `RELEASE_DISPLAY` | displayId | — |
+| 4 | `RESIZE_DISPLAY` | displayId、宽、高、dpi | — |
+| 5 | `START_ACTIVITY` | displayId、组件名或 Intent | 结果码 |
+| 6 | `INJECT_MOTION` | displayId、action、坐标、时间 | 是否成功 |
+| 7 | `INJECT_KEY` | displayId、keyCode、action | 是否成功 |
+| 8 | `SET_IME_POLICY` | displayId、策略 | — |
+| 9 | `SET_COMPAT` | 包名、changeId、开 / 关 / 重置 | — |
+| 10 | `SHUTDOWN` | — | — |
+
+接口只暴露上面这些固定能力，**不提供执行任意 shell 命令的接口**。
+
+## 5. 画面链路
+
+验证中已打通：App 创建 `ImageReader`，把它的 `Surface` 经 Binder 交给守护进程；守护进程用这个 Surface 建出受信任虚拟屏，把高德启动上去，App 进程直接收到帧（12 秒 706 帧）。
+
+据此分两条输出路径：
+
+| 仪表类型 | 路径 |
+|---|---|
+| H.264 仪表 | 虚拟屏直接画进 `MediaCodec.createInputSurface()`，零拷贝 |
+| JPEG 仪表 | 虚拟屏画进 `ImageReader`，取 RGBA 帧压 JPEG |
+
+第一版可以统一走 `ImageReader` → Bitmap，直接复用 CarWithin 基于 `MirrorSession.FrameSource` 的全部仪表实现；之后再为 H.264 仪表切到零拷贝路径。
+
+> 实现注意：`ImageReader`、`VirtualDisplay` 必须被强引用。验证中曾因它们只存在于局部变量里被 GC，`BufferQueue has been abandoned` 后 SurfaceFlinger 报 `dequeueBuffer ... error -19` 并停帧。
+
+## 6. 虚拟屏策略
+
+### 6.1 flags
+
+```
+PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_REMOVAL
+| TRUSTED | OWN_DISPLAY_GROUP | ALWAYS_UNLOCKED | TOUCH_FEEDBACK_DISABLED
+| OWN_FOCUS | DEVICE_DISPLAY_GROUP
+```
+
+- **不加** `ROTATES_WITH_CONTENT`：否则手机版高德请求竖屏时整块屏会跟着转，输出画面旋转 90°。
+- `OWN_FOCUS`（Android 14+）让虚拟屏拥有独立焦点，在仪表上打字不会被手机主屏抢走输入法。
+- `DESTROY_CONTENT_ON_REMOVAL`：销毁虚拟屏时，上面的 Activity 一起销毁，而不是跑到手机主屏上。
+
+### 6.2 横屏铺满
+
+手机版高德固定竖屏，在横屏虚拟屏上默认是竖条加左右黑边（letterbox）。实测有效的组合：
+
+1. 虚拟屏的 sw（最短边 dp = 短边像素 × 160 / dpi）≥ 600，让系统把它当大屏。例如 1280×720 配 160dpi，sw = 720。
+2. 守护进程执行 `am compat enable UNIVERSAL_RESIZABLE_BY_DEFAULT <包名>`（Android 16+ 可按包覆盖）。
+
+这样高德以平板式横屏布局铺满整屏。该开关只在大屏上生效，手机主屏不受影响；结束投屏时用 `am compat reset` 恢复。百度地图不用开关就是横屏。
+
+**待解决**：很多仪表的分辨率很小，例如 800×386、480×720。按真实尺寸建屏时 sw 达不到 600，需要逐款权衡：用低 dpi 建大屏再缩放（字会变小），或者接受竖屏 letterbox。
+
+### 6.3 输入法
+
+- 守护进程对虚拟屏调用 `IWindowManager.setDisplayImePolicy(displayId, DISPLAY_IME_POLICY_LOCAL)`，输入法就显示在虚拟屏上。
+- 解锁状态下实测：微信输入法显示在虚拟屏上，注入点击可以打字。160dpi 横屏下会进入全屏 extract 模式。
+- 锁屏状态下高德的弹键盘请求被取消（`onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES`），**原因未确认**，需要单独验证。
+
+## 7. 输入
+
+- 仪表上的触摸和按键，换算成虚拟屏坐标后，由守护进程通过 `InputManagerGlobal.injectInputEvent` 并 `setDisplayId` 注入，实测点击和拖动都有效。
+- 需要为每款仪表建立坐标映射（缩放、裁边、旋转）和按键映射。
+- App 自己的预览窗口如果要支持点击透传，窗口必须是 `FLAG_NOT_FOCUSABLE`，否则会把输入法焦点从虚拟屏抢回主屏（CarWithin #271 的经验）。
+
+## 8. 守护进程生命周期
+
+### 8.1 拉起
+
+```mermaid
+sequenceDiagram
+    participant A as MotoDeck App
+    participant S as 系统设置
+    participant D as adbd
+    participant M as 守护进程
+    A->>A: 尝试连接已有守护进程（广播请求 / 等待 Binder）
+    alt 守护进程已在运行
+        M-->>A: 送出 Binder
+    else 需要拉起
+        A->>A: 记账：保存两个调试开关的原始值
+        A->>S: 按需临时打开无线调试（和 USB 调试）
+        A->>A: NsdManager 发现 _adb-tls-connect._tcp 端口
+        A->>D: 用已配对的密钥 TLS 自连 127.0.0.1:端口
+        A->>D: setsid app_process 拉起守护进程
+        M-->>A: 显式广播送出 Binder，HELLO 握手
+        A->>S: 恢复无线调试原值
+    end
+```
+
+`app_process` 拉起命令：
+
+```sh
+APK=$(pm path <包名> | cut -d: -f2 | tr -d '\r')
+CLASSPATH=$APK setsid app_process /system/bin <包名>.daemon.DaemonMain </dev/null >/dev/null 2>&1 &
+```
+
+首次使用需要做一次配对：在系统"无线调试"里用配对码把 MotoDeck 内置 ADB 客户端的密钥加入信任列表，之后长期有效。配对实现（SPAKE2 + TLS）可参考 Shizuku 或 libadb-android（均为 Apache-2.0）。**这一环节尚未验证。**
+
+### 8.2 存活条件（实测）
+
+| 场景 | 守护进程 |
+|---|---|
+| `setsid` 后电脑端 `adb kill-server`，30 秒后重连 | ✅ 存活（ppid = 1） |
+| USB 调试开、无线调试关 | ✅ 存活 |
+| USB 调试关、无线调试开 | ✅ 存活（adbd 不退出） |
+| USB 调试和无线调试都关 | ❌ adbd 被 init 停止，守护进程 1 秒内被连带杀掉 |
+| 主屏息屏锁屏 5.5 分钟 | ✅ 存活，持续出帧 |
+| 手机重启 | ❌ 必然消失，需要重新拉起 |
+
+被连带杀掉的原因：守护进程继承了 adbd 的 cgroup（`/system/uid_0/pid_<adbd>`），init 停止 adbd 时会清理整个进程组。shell 权限下目前没有已知办法脱离这个 cgroup。
+
+### 8.3 调试开关策略（用户已确认）
+
+**不强制用户平时关闭调试，也不改动用户的选择：开着的不动，关着的临时打开，用完恢复原样。**
+
+| 用户原状态 | 拉起时 | 握手成功后 | 投屏结束后 |
+|---|---|---|---|
+| USB 开、无线开 | 不动 | 不动 | 不动 |
+| USB 开、无线关 | 临时打开无线 | 立刻关回无线 | 不动 |
+| USB 关、无线开 | 不动 | 不动 | 不动 |
+| USB 关、无线关 | 临时打开 USB 和无线 | 立刻关回无线，USB 留着保活 | 关回 USB（守护进程随之退出） |
+
+保护措施：
+
+1. **先记账再修改**：原始值先写进持久化存储再改开关；App 崩溃或被杀后，下次启动发现有未恢复的记录就补上恢复。
+2. **只恢复自己改过的开关**：恢复前检查当前值是否仍等于我们设置的值；如果期间用户手动改过，以用户为准。
+3. **失败也恢复**：没连 Wi-Fi、自连超时、握手失败时，同样恢复原状。
+4. 不改动开发者选项总开关 `development_settings_enabled`。
+
+### 8.4 Wi-Fi 依赖
+
+无线调试只在手机连着 Wi-Fi 时才监听端口，所以拉起守护进程时需要 Wi-Fi。验证中 mDNS 同时在 WLAN 地址和 Wi-Fi 直连地址 `192.168.49.1` 上发现了无线调试服务。如果只连着仪表的 Wi-Fi 直连时也能自连拉起，路上就不依赖普通 Wi-Fi 了。**这一点尚未验证。**
+
+## 9. 后台与冻结
+
+- 守护进程是 shell 进程，不受应用待机和冻结策略管理。
+- 被启动到受信任虚拟屏上的 App 属于前台可见。验证中 HyperOS Greezer 主动放弃冻结高德：`updateFreezeOp: uid=10315 discarding, app is fg/visible reason=TOP_APP`，5.5 分钟息屏锁屏期间 `cgroup.freeze=0`。
+- MotoDeck App 本身仍需前台服务；在 HyperOS 上仍建议把省电策略设为"无限制"（CarWithin 的已知经验：锁屏时 Greezer 会冻结 App）。
+
+## 10. 安全设计
+
+守护进程以 shell 身份运行，能注入输入、启动 App。设计不当就是一个任何 App 都能利用的提权通道，因此：
+
+1. **守护进程校验调用方**：每次 `onTransact` 都校验 `Binder.getCallingUid()` 等于 MotoDeck 的 uid（拉起时作为参数传入，并在守护进程内通过 `PackageManager` 核对包名和签名）。
+2. **App 校验守护进程**：Binder 接收器校验发送方 uid 为 2000（API 34+ 用 `BroadcastReceiver.getSentFromUid()`；更低版本改用 ContentProvider `call()` 搭配 `Binder.getCallingUid()`）。
+3. **最小接口面**：不提供执行任意命令的接口；`START_ACTIVITY` 只允许启动到 MotoDeck 建的虚拟屏上；`SET_COMPAT` 只接受白名单里的 changeId。
+4. **版本握手**：App 升级后，守护进程仍运行旧代码，`HELLO` 发现版本不一致时由 App 关闭旧进程并重新拉起。
+5. 守护进程随虚拟屏全部释放而退出，不常驻做其他事。
+
+## 11. 兼容性
+
+| 能力 | 最低版本 |
+|---|---|
+| 无线调试自连拉起 | Android 11 |
+| 受信任屏、锁屏下保持解锁、独立显示组 | Android 13 |
+| 虚拟屏独立焦点 | Android 14 |
+| `UNIVERSAL_RESIZABLE_BY_DEFAULT` 按包覆盖 | Android 16 |
+
+计划最低支持 Android 13，Android 14+ 为完整体验。
+
+厂商差异（待逐一验证）：
+
+- 小米 HyperOS：需要开"USB 调试（安全设置）"；通过 adb 安装需要在手机上确认。
+- OPPO / 一加 ColorOS：可能需要开"禁止权限监控"。
+- vivo、荣耀、三星：待验证。
+- 华为纯血鸿蒙：不是 Android，不支持。
+
+目前**只在小米 17 Pro 一台设备上完成了验证**。
+
+## 12. 技术验证结果（2026-12-09）
+
+设备：小米 17 Pro（`25098PN5AC`），Android 17 / SDK 37，HyperOS `OS4.0.8.0.XBLCNXM`；高德 17.05（targetSdk 35），百度地图（targetSdk 33），微信输入法。
+
+| # | 验证项 | 结果 |
+|---|---|---|
+| 1 | shell 进程创建受信任虚拟屏 | ✅ |
+| 2 | 高德完整版运行在虚拟屏上，无 102 拦截 | ✅ |
+| 3 | 任意 App（百度地图） | ✅ |
+| 4 | 横屏铺满（sw ≥ 600 + 兼容开关） | ✅ |
+| 5 | 反射注入触控 | ✅ |
+| 6 | 锁屏息屏持续出帧（5.5 分钟） | ✅ |
+| 7 | Greezer 不冻结虚拟屏上的 App | ✅ |
+| 8 | 虚拟屏输入法（解锁） | ✅ |
+| 9 | 虚拟屏输入法（锁屏） | ⚠️ 未确认 |
+| 10 | 普通 App ↔ 守护进程 LocalSocket | ❌ SELinux 拒绝 |
+| 11 | 普通 App ↔ 守护进程 Binder | ✅ |
+| 12 | App 的 Surface 交给守护进程建屏 | ✅ |
+| 13 | App 切换无线调试 / USB 调试 | ✅ |
+| 14 | App 用 mDNS 获取无线调试端口 | ✅（30~75ms） |
+| 15 | 守护进程脱离电脑 adb 后存活 | ✅ |
+| 16 | 两个调试都关时存活 | ❌ |
+| 17 | 本机 ADB 配对与自连拉起 | ⏸ 未验证 |
+| 18 | 只连 Wi-Fi 直连时自连 | ⏸ 未验证 |
+
+验证程序与复现步骤见 [`poc/`](../poc/README.md)。
+
+## 13. 路线图
+
+| 阶段 | 内容 | 完成标准 |
+|---|---|---|
+| M0 | 本机配对与自连拉起 | 不接电脑，从 App 内拉起守护进程，并按 8.3 恢复开关 |
+| M1 | 项目骨架 | 守护进程入口、Binder 接口、版本握手、调用方校验、前台服务 |
+| M2 | 出图 | 从 CarWithin 引入仪表协议与传输；实现虚拟屏 `FrameSource`；先接通一款仪表 |
+| M3 | 交互 | 触控和按键映射、输入法、预览窗口点击透传 |
+| M4 | 适配 | 各仪表分辨率与 dpi 策略、横屏兼容开关管理、Wi-Fi 直连自连、多机型验证 |
+
+## 14. 风险与限制
+
+1. **调试开关必须开一个**：守护进程运行期间，USB 调试或无线调试至少要开一个。检测调试状态的银行 App 在此期间可能提示风险。
+2. **拉起依赖 Wi-Fi**：没有 Wi-Fi 且手机刚重启时无法拉起，需要接电脑或等连上 Wi-Fi。
+3. **依赖隐藏 API**：`DisplayManager` 私有构造、`InputManagerGlobal`、`IWindowManager` 等可能随系统版本变化，需要按版本适配（scrcpy 的经验可参考）。
+4. **厂商策略可能收紧**：厂商可能限制 shell 建屏、启动 App 或无线调试。
+5. **小尺寸仪表的布局**：手机版地图在小于 600dp 的屏上只有竖屏布局。
+
+## 15. 许可与来源
+
+- MotoDeck 按 **AGPL-3.0-only** 分发，见 [LICENSE](../LICENSE)。
+- 计划引入 CarWithin（Copyright © 2026 xmz28，AGPL-3.0-only）的仪表协议与传输代码，引入时在 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 逐项登记来源与许可。
+- 守护进程的上下文初始化方式参考了 scrcpy（Apache-2.0）。
+- MotoDeck 与 CarWithin、scrcpy、Shizuku 及各手机、车辆厂商均无官方关联。
