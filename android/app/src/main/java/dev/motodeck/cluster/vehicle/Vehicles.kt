@@ -165,19 +165,23 @@ object Vehicles {
     private const val NINEBOT_HINT = "让仪表进入投屏模式（可在九号出行 App 里开启投屏导航，之后把它留在后台）"
     private const val NINEBOT_43_PEER = "DIRECT-9c4h[A-Za-z0-9]{4,16}"
 
-    private fun ninebot(id: String, model: String, video: VideoSpec, link: LinkSpec.ClusterWifi, mode: NinebotParams.Mode, screenInch: Float) =
-        VehicleProfile(
-            id = id, brand = "九号", model = model, video = video, link = link,
-            protocol = ProtocolSpec.Ninebot(NinebotParams(mode)),
-            status = VehicleProfile.Status.PORTED_UNTESTED,
-            doc = "docs/vehicles/$id.md", screenInch = screenInch,
-        )
+    private fun ninebot(
+        id: String, model: String, video: VideoSpec, link: LinkSpec.ClusterWifi, mode: NinebotParams.Mode, screenInch: Float,
+        reconnect: RetrySpec = RetrySpec(),
+    ) = VehicleProfile(
+        id = id, brand = "九号", model = model, video = video, link = link,
+        protocol = ProtocolSpec.Ninebot(NinebotParams(mode)),
+        status = VehicleProfile.Status.PORTED_UNTESTED,
+        doc = "docs/vehicles/$id.md", screenInch = screenInch, reconnect = reconnect,
+    )
 
     val NINEBOT_43 = ninebot(
         "ninebot-4-3in", "4.3 寸仪表车型",
         VideoSpec(480, 272, 10, 1_500_000, codec = VideoSpec.Codec.JPEG, jpegQuality = 80),
         LinkSpec.ClusterWifi(Regex("^$NINEBOT_43_PEER$"), prepareHint = NINEBOT_HINT),
         NinebotParams.Mode.JPEG_RTP, 4.3f,
+        // 每次握手最多等 30 秒仪表回应；默认 5 次重试要等三分多钟才报失败，只重试 1 次
+        reconnect = RetrySpec(maxAttempts = 1),
     )
     val NINEBOT_5 = ninebot(
         // CarWithin 预设 20fps，但实际用设置里的帧率（默认 60）压到 30 以内，即 30fps

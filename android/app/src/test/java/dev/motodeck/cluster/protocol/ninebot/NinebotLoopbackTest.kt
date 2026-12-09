@@ -179,6 +179,27 @@ class NinebotLoopbackTest {
         }
     }
 
+    /** 仪表端口没人收：5 寸握手照样成功（上游也没有握手），但随后发送 / 心跳收到端口不可达，会话失败而不是一直推。 */
+    @Test fun fiveInchFailsWhenNothingListens() {
+        val p = params(NinebotParams.Mode.H264_RTP, 53_800)
+        val session = NinebotSession(route(), p, size, {})
+        session.start()
+        val deadline = System.currentTimeMillis() + 4000
+        val error = assertThrows(IOException::class.java) {
+            while (System.currentTimeMillis() < deadline) { session.sendFrame(idr(100)); Thread.sleep(50) }
+        }
+        assertTrue(error.message, error is java.net.PortUnreachableException || error.message!!.contains("不可达"))
+        session.close()
+    }
+
+    /** 4.3 寸：端口不可达算暂时性错误（上游如此），继续等到回应超时。 */
+    @Test fun fourInchKeepsWaitingWhenNothingListens() {
+        val p = params(NinebotParams.Mode.JPEG_RTP, 53_900).copy(readyTimeoutMs = 1200)
+        val began = System.nanoTime()
+        assertThrows(SocketTimeoutException::class.java) { NinebotSession(route(), p, size, {}).start() }
+        assertTrue("应等满超时", System.nanoTime() - began >= TimeUnit.MILLISECONDS.toNanos(1100))
+    }
+
     @Test fun needsTheDashboardAddress() {
         val p = params(NinebotParams.Mode.H264_RTP, 53_700)
         val e = assertThrows(IOException::class.java) { NinebotSession(route(remote = null), p, size, {}).start() }

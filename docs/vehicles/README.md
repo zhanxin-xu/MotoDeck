@@ -11,7 +11,7 @@
 | `brand` / `model` / `title` | `VehicleProfile` | 选车型的品牌 → 车型两级列表、搜索、默认车名 | 必填 |
 | `screenInch` | `VehicleProfile` | 选车型列表的副标题「5 寸 · …」 | 不显示寸数（不确定就不填，不要猜） |
 | `clusterInput` | `VehicleProfile` | 仪表能不能操作虚拟屏（触摸 / 按键）；目前只记录，界面不区分 | `false` |
-| `reconnect` | `VehicleProfile`（`RetrySpec`） | 画面推送断了、Wi‑Fi 直连还在时自动重新握手的退避和次数 | 1/2/4/8 秒、最多 5 次 |
+| `reconnect` | `VehicleProfile`（`RetrySpec`） | 画面推送断了、Wi‑Fi 直连还在时自动重新握手的退避和次数；握手成功后画面连续推了 10 秒以上再断，次数才清零 | 1/2/4/8 秒、最多 5 次 |
 | `status` | `VehicleProfile` | 没实车验证过（`!= VERIFIED`）的车型在列表里标「实验」 | 必填 |
 | `link.label` | 连接方式（`LinkSpec`） | 选车型列表副标题里的连接方式，如「蓝牙 + Wi‑Fi 直连」 | 由连接方式给出，同一种连接的车共用 |
 | `link.prepareHint` | 连接方式（`LinkSpec`） | 连接页、仪表已断开时告诉用户在仪表上做什么 | 同上 |

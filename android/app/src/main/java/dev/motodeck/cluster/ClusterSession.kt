@@ -110,6 +110,7 @@ class ClusterSession(
             }
             protocol = p
             var encoder: FrameEncoder? = null
+            var streamingAt = 0L
             try {
                 val size = p.start()
                 if (size.width != vehicle.video.width || size.height != vehicle.video.height) {
@@ -119,8 +120,8 @@ class ClusterSession(
                 val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
                 display.resize(vd.width, vd.height, vd.dpi)
                 encoder = FrameEncoder.create(size.width, size.height, vehicle.video) { AppLog.i(it) }
-                attempt = 0
                 streamingSince = SystemClock.elapsedRealtime()
+                streamingAt = streamingSince
                 _phase.value = Phase.STREAMING
                 status("投屏中 · ${route.label} · ${size.width}×${size.height}")
                 if (!everStreamed) { everStreamed = true; runCatching(onStreaming).onFailure { AppLog.e("onStreaming", it) } }
@@ -134,6 +135,9 @@ class ClusterSession(
                 runCatching { encoder?.close() }
                 runCatching { p.close() }
             }
+            // 画面稳定推了一阵才算恢复成功、重试次数清零；握手一成功就清零的话，握手总能成功（如九号 5 寸）、
+            // 一推就断的仪表会无限重试
+            if (streamingAt > 0 && SystemClock.elapsedRealtime() - streamingAt >= STABLE_STREAM_MS) attempt = 0
             if (stopped || !linkUp) break
             if (attempt >= vehicle.reconnect.maxAttempts) {
                 finish("画面推送恢复失败（$lastError）")
@@ -198,9 +202,12 @@ class ClusterSession(
         val first = !stopped
         stopped = true
         _phase.value = Phase.ENDED
-        // 连接层先断（如直连组掉线）时也要让协议和编码循环退出；close 可重复调用
-        protocol?.cancel()
-        runCatching { protocol?.close() }
+        // 连接层先断（如直连组掉线）时也要让协议和编码循环退出；close 可重复调用。
+        // finish 可能在主线程（连接层回调）上跑，close 里可能还要给仪表发结束报文，放到后台线程
+        protocol?.let { p ->
+            p.cancel()
+            Thread({ runCatching { p.close() } }, "cluster-close").start()
+        }
         release()
         status(reason)
         AppLog.i("仪表会话结束：$reason")
@@ -227,5 +234,10 @@ class ClusterSession(
         val screen = app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         screen.getRealSize(size)
         return PhoneInfo(Build.BRAND, Build.MODEL, Build.VERSION.RELEASE, size.x, size.y, Build.VERSION.SDK_INT, screen.rotation)
+    }
+
+    private companion object {
+        /** 画面连续推了这么久才算恢复成功，重新握手次数清零。 */
+        const val STABLE_STREAM_MS = 10_000L
     }
 }

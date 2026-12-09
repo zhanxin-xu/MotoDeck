@@ -48,7 +48,10 @@ data class VehicleProfile(
     }
 }
 
-/** 重新握手的退避：第 n 次重试前等 backoffMs[n]（超出取最后一个），最多 [maxAttempts] 次。 */
+/**
+ * 重新握手的退避：第 n 次重试前等 backoffMs[n]（超出取最后一个），最多 [maxAttempts] 次。
+ * 握手成功后画面连续推了 10 秒以上再断，次数才清零（`ClusterSession.STABLE_STREAM_MS`）。
+ */
 data class RetrySpec(val backoffMs: List<Long> = listOf(1000, 2000, 4000, 8000), val maxAttempts: Int = 5) {
     fun delayFor(attempt: Int): Long = backoffMs[minOf(attempt, backoffMs.size - 1)]
 }

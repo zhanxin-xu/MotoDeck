@@ -45,6 +45,8 @@ class NinebotSession(
     private var control: DatagramSocket? = null
     private var pump: Thread? = null
     private var closed = false
+    /** [cancel] 只置这个、叫醒等待；关 socket、给仪表发结束报文留给 [close]（在会话的后台线程上）。 */
+    private var cancelled = false
     private var failure: IOException? = null
 
     private val h264 = NinebotFrames.H264Packer()
@@ -139,7 +141,7 @@ class NinebotSession(
         var nextBeat = if (params.mode == NinebotParams.Mode.JPEG_RTP) began else began + 1000
         try {
             while (true) {
-                synchronized(lock) { if (closed) return }
+                synchronized(lock) { if (closed || cancelled) return }
                 val c = control ?: return
                 val now = clock()
                 if (now >= nextBeat) {
@@ -276,11 +278,17 @@ class NinebotSession(
     private fun checkHealth() {
         synchronized(lock) {
             failure?.let { throw it }
-            if (closed) throw IOException("九号会话已关闭")
+            if (closed || cancelled) throw IOException("九号会话已关闭")
         }
     }
 
-    override fun cancel() = shutdown(null)
+    /** 结束正在进行的等待（4.3 寸等回应、7 寸协商与积压）；不发网络报文，可在主线程调用。 */
+    override fun cancel() {
+        synchronized(lock) {
+            cancelled = true
+            lock.notifyAll()
+        }
+    }
 
     override fun close() = shutdown(null)
 
