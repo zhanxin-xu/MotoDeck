@@ -145,6 +145,37 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         return out
     }
 
+    override fun getTopActivity(displayId: Int): String {
+        if (displayId != 0) synchronized(this) { own(displayId) }
+        return runCatching { topActivityByReflection(displayId) }
+            .getOrElse { Dlog.i("getAllRootTaskInfosOnDisplay 失败，改用 am stack list：$it"); topActivityFromStackList(displayId) }
+    }
+
+    /** IActivityTaskManager.getAllRootTaskInfosOnDisplay：按 Z 序从上到下，取第一个可见且有顶层 Activity 的任务。 */
+    private fun topActivityByReflection(displayId: Int): String {
+        val atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
+        val list = atm.javaClass.getMethod("getAllRootTaskInfosOnDisplay", Int::class.javaPrimitiveType).invoke(atm, displayId) as List<*>
+        for (info in list) {
+            if (info == null) continue
+            val visible = info.javaClass.getField("visible").getBoolean(info)
+            val top = info.javaClass.getField("topActivity").get(info) as? android.content.ComponentName
+            if (visible && top != null) return top.flattenToString()
+        }
+        return ""
+    }
+
+    /** 兜底：解析 `am stack list`（每个 RootTask 一行 displayId=，下面每个任务一行 visible= topActivity=）。 */
+    private fun topActivityFromStackList(displayId: Int): String {
+        var onDisplay = false
+        for (line in exec("am", "stack", "list").lineSequence()) {
+            if (line.startsWith("RootTask ")) onDisplay = Regex("displayId=(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() == displayId
+            else if (onDisplay && "visible=true" in line) {
+                Regex("topActivity=ComponentInfo\\{([^}]+)}").find(line)?.let { return it.groupValues[1] }
+            }
+        }
+        return ""
+    }
+
     override fun setLandscapeCompat(packageName: String?, enable: Boolean) {
         require(packageName != null && PACKAGE.matches(packageName)) { "bad package $packageName" }
         // 打开后长期保持（白皮书 6.2）：开关只在大屏上生效，不影响手机主屏；

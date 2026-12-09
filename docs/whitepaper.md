@@ -97,7 +97,8 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 | `setDisplaySurface` | displayId、`Surface` | 换输出目标 |
 | `resizeDisplay` | displayId、宽、高、dpi | — |
 | `releaseDisplay` | displayId | — |
-| `startActivity` | displayId、组件名 | `am start` 的输出；只能启动到本 App 建的屏上 |
+| `startActivity` | displayId、组件名 | `am start` 的输出；只能启动到本 App 建的屏上。应用正在手机上时，系统会把整个任务移到虚拟屏（「放回仪表」就是再调一次） |
+| `getTopActivity` | displayId（本 App 建的屏或 0） | 该屏最上面可见任务的顶层 Activity，没有时为空串；反射 `IActivityTaskManager.getAllRootTaskInfosOnDisplay`，失败时解析 `am stack list`。App 每 2 秒查一次，判断应用是否被移到手机上或已退出。协议版本 4 起提供 |
 | `injectMotion` / `injectKey` | displayId、`MotionEvent` / `KeyEvent` | 是否成功；只能注入到本 App 建的屏上 |
 | `setLandscapeCompat` | 包名、开 / 关 | 只操作 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 这一个兼容开关（6.2）。开：已开着就什么都不做，否则打开（仅这一次会结束该应用）；关 = reset 回默认（会结束该应用）。协议版本 3 起开关长期保持 |
 | `setImePolicy` | 屏 id、策略（0 虚拟屏 / 1 手机主屏 / 2 不显示） | 输入法显示在哪（6.3）；建屏时默认 1。协议版本 2 起提供 |

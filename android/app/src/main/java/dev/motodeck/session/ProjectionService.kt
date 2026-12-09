@@ -53,7 +53,7 @@ class ProjectionService : Service() {
     private fun observe() {
         val clusterState = cluster.flatMapLatest { it?.state ?: flowOf(null) }
         scope.launch {
-            combine(current, cluster, clusterState, app) { d, c, s, _ -> Triple(d, c, s) }.collect { (d, c, s) ->
+            combine(current, cluster, clusterState, screenApp) { d, c, s, _ -> Triple(d, c, s) }.collect { (d, c, s) ->
                 if (d == null) { stopSelf(); return@collect }
                 getSystemService(NotificationManager::class.java).notify(NOTIF_ID, build(d, c, s))
             }
@@ -67,6 +67,7 @@ class ProjectionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_DETACH -> Thread({ detachCluster() }, "cluster-detach").start()
+            ACTION_REOPEN -> Thread({ runCatching { reopen(this) }.onFailure { AppLog.e("放回虚拟屏失败", it) } }, "vd-reopen").start()
         }
         if (current.value == null) stopSelf()
         return START_NOT_STICKY
@@ -85,6 +86,18 @@ class ProjectionService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+        val reopen = PendingIntent.getService(this, 2, Intent(this, ProjectionService::class.java).setAction(ACTION_REOPEN), PendingIntent.FLAG_IMMUTABLE)
+        val black = if (c != null) "，仪表现在是黑屏" else ""
+        // 虚拟屏空了最要紧（投屏中仪表会黑屏），放在第一位（交互设计 5.6）
+        when (val sa = screenApp.value) {
+            is ScreenApp.MovedToPhone -> return b.setContentTitle("${label(this, sa.component)}已切到手机上$black")
+                .setContentText(c?.vehicle?.title ?: "点「放回仪表」把它移回虚拟屏")
+                .addAction(Notification.Action.Builder(null, "放回仪表", reopen).build()).build()
+            is ScreenApp.Exited -> return b.setContentTitle("${label(this, sa.component)}已退出$black")
+                .setContentText(c?.vehicle?.title ?: "虚拟屏上没有应用")
+                .addAction(Notification.Action.Builder(null, "重新打开", reopen).build()).build()
+            else -> {}
+        }
         if (c != null) {
             b.setContentTitle(clusterState ?: "连接 ${c.vehicle.title}…")
                 .setContentText(listOfNotNull(c.vehicle.title, appName).joinToString(" · "))
@@ -101,6 +114,8 @@ class ProjectionService : Service() {
         private const val CHANNEL = "projection"
         private const val NOTIF_ID = 3
         private const val ACTION_DETACH = "dev.motodeck.action.DETACH_CLUSTER"
+        private const val ACTION_REOPEN = "dev.motodeck.action.REOPEN_APP"
+        private const val POLL_MS = 2000L
 
         /** 没有车时的默认尺寸：方便在手机上用（交互设计 5.4）。 */
         val PHONE_DISPLAY = DisplaySpec(1280, 720, 160)
@@ -109,9 +124,15 @@ class ProjectionService : Service() {
         val current: StateFlow<DisplaySession?> = _current.asStateFlow()
         private val _cluster = MutableStateFlow<ClusterSession?>(null)
         val cluster: StateFlow<ClusterSession?> = _cluster.asStateFlow()
-        /** 最近一次在虚拟屏上打开的应用（组件名）。 */
+        /** 虚拟屏上最近一个应用（组件名）：打开的，或轮询看到的前台应用。 */
         private val _app = MutableStateFlow<String?>(null)
         val app: StateFlow<String?> = _app.asStateFlow()
+        private val landscapeByPackage = HashMap<String, Boolean>()
+
+        private val _screenApp = MutableStateFlow<ScreenApp>(ScreenApp.None)
+        /** 虚拟屏上应用的状态，每 2 秒向守护进程查询一次（交互设计 5.6、E15、E19）。 */
+        val screenApp: StateFlow<ScreenApp> = _screenApp.asStateFlow()
+        @Volatile private var poller: Thread? = null
 
         fun label(ctx: Context, component: String): String = runCatching {
             val pm = ctx.packageManager
@@ -131,6 +152,7 @@ class ProjectionService : Service() {
             }
             _current.value = s
             ctx.startForegroundService(Intent(ctx, ProjectionService::class.java))
+            startPolling(ctx.applicationContext, s)
             return s
         }
 
@@ -138,8 +160,10 @@ class ProjectionService : Service() {
         @Synchronized
         fun openApp(ctx: Context, component: String, landscape: Boolean, spec: DisplaySpec? = null) {
             val s = _current.value ?: ensureDisplay(ctx, spec ?: PHONE_DISPLAY)
+            synchronized(landscapeByPackage) { landscapeByPackage[component.substringBefore('/')] = landscape }
             s.launch(component, landscape)
             _app.value = component
+            _screenApp.value = ScreenApp.Showing(component)
         }
 
         /**
@@ -166,6 +190,45 @@ class ProjectionService : Service() {
             _cluster.value?.let { c -> _cluster.value = null; c.stop() }
         }
 
+        /** 「放回仪表」/「重新打开」：再在虚拟屏上启动一次；应用在手机上时系统会把整个任务移过来。 */
+        fun reopen(ctx: Context) {
+            val c = _app.value ?: return
+            val landscape = synchronized(landscapeByPackage) { landscapeByPackage[c.substringBefore('/')] } ?: true
+            openApp(ctx, c, landscape)
+        }
+
+        private fun startPolling(ctx: Context, s: DisplaySession) {
+            poller = Thread({
+                var emptyPolls = 0
+                while (_current.value === s) {
+                    runCatching { poll(s, ++emptyPolls) }.onSuccess { if (it) emptyPolls = 0 }
+                    try { Thread.sleep(POLL_MS) } catch (_: InterruptedException) { break }
+                }
+            }, "vd-top-poll").apply { isDaemon = true; start() }
+        }
+
+        /** 返回 true 表示虚拟屏上有应用。连续两次（约 4 秒）为空才判定，避开应用启动、兼容开关重启时的空档。 */
+        private fun poll(s: DisplaySession, emptyPolls: Int): Boolean {
+            val d = DaemonClient.get() ?: return true
+            if (s.displayId < 0) return true
+            val top = d.getTopActivity(s.displayId)
+            if (top.isNotEmpty()) {
+                if (_app.value != top) _app.value = top
+                _screenApp.value = ScreenApp.Showing(top)
+                return true
+            }
+            val last = _app.value
+            if (last == null) { _screenApp.value = ScreenApp.None; return false }
+            if (emptyPolls < 2) return false
+            val onPhone = d.getTopActivity(0).substringBefore('/') == last.substringBefore('/')
+            val next = if (onPhone) ScreenApp.MovedToPhone(last) else ScreenApp.Exited(last)
+            if (_screenApp.value != next) {
+                _screenApp.value = next
+                AppLog.i(if (onPhone) "虚拟屏空了：${last.substringBefore('/')} 被移到了手机上" else "虚拟屏空了：${last.substringBefore('/')} 已退出")
+            }
+            return false
+        }
+
         /** 关闭虚拟屏（连同仪表会话）；上面的应用随屏释放。 */
         @Synchronized
         fun closeDisplay(ctx: Context) {
@@ -173,8 +236,20 @@ class ProjectionService : Service() {
             val s = _current.value ?: return
             _current.value = null
             _app.value = null
+            _screenApp.value = ScreenApp.None
+            poller?.interrupt(); poller = null
             s.stop()
             ctx.stopService(Intent(ctx, ProjectionService::class.java))
         }
     }
+}
+
+/** 虚拟屏上应用的状态。 */
+sealed interface ScreenApp {
+    data object None : ScreenApp
+    data class Showing(val component: String) : ScreenApp
+    /** 用户在手机上打开了同一个应用，任务被整个移到了手机上，虚拟屏变空（交互设计 5.6、E19）。 */
+    data class MovedToPhone(val component: String) : ScreenApp
+    /** 应用退出或崩溃（E15）。 */
+    data class Exited(val component: String) : ScreenApp
 }

@@ -72,6 +72,8 @@ class DebugCommandReceiver : BroadcastReceiver() {
             }
             "OPEN" -> ProjectionService.openApp(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: return) ?: return, i.getBooleanExtra("landscape", true))
             "UNPROJECT" -> ProjectionService.closeDisplay(ctx)
+            "REOPEN" -> ProjectionService.reopen(ctx)
+            "SCREEN_APP" -> AppLog.i("[debug] 虚拟屏应用：${ProjectionService.screenApp.value}；手机主屏顶层：${DaemonClient.get()?.getTopActivity(0)}")
             "RESIZE" -> ProjectionService.current.value?.resize(i.getIntExtra("width", 640), i.getIntExtra("height", 352), i.getIntExtra("dpi", 93))
                 ?: AppLog.i("[debug] 没有虚拟屏")
             "TAP" -> ProjectionService.current.value?.tap(i.getFloatExtra("x", 640f), i.getFloatExtra("y", 360f))

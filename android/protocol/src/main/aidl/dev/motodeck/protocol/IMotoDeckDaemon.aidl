@@ -32,6 +32,12 @@ interface IMotoDeckDaemon {
     /** 把组件（包名/类名）启动到本守护进程建的屏上。返回 am 的输出。 */
     String startActivity(int displayId, String component);
 
+    /**
+     * 某块屏最上面一个可见任务的顶层 Activity（包名/类名），没有时返回空串。
+     * displayId 只能是本守护进程建的屏或 0（手机主屏，用来判断应用是否被移到了手机上）。
+     */
+    String getTopActivity(int displayId);
+
     /** 注入触摸，坐标为虚拟屏像素。 */
     boolean injectMotion(int displayId, in MotionEvent event);
 

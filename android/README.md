@@ -30,6 +30,7 @@ adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motode
 | `PAIR_START`、`PAIR_CODE --es code 123456` | 开始配对、交配对码 |
 | `LAUNCH`、`STOP`、`HELLO` | 自连拉起、停止并恢复开关、握手 |
 | `PROJECT --es app <包名> --ez landscape true [--ei width 1280 --ei height 720 --ei dpi 160]`、`OPEN --es app <包名>`、`UNPROJECT` | 没有虚拟屏就建、有就调整尺寸，再打开 App；`OPEN` 只在现有虚拟屏上切应用；`UNPROJECT` 关闭虚拟屏 |
+| `SCREEN_APP`、`REOPEN` | 打印虚拟屏上应用的状态（显示中 / 已切到手机上 / 已退出）；放回虚拟屏 |
 | `RESIZE --ei width 640 --ei height 352 --ei dpi 93` | 就地调整当前虚拟屏尺寸（不重建） |
 | `TAP --ef x 640 --ef y 360`、`STATS` | 注入点击、帧统计 |
 | `AUTO_ENABLE --ez on true`、`AUTO_SCHEDULE`、`AUTO_RUN` | 开关自动拉起、排任务（模拟开机）、立即执行检查 |

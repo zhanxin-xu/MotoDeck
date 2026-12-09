@@ -138,6 +138,15 @@ private fun Screen(log: String) {
             }) { Text(if (session == null) "建虚拟屏并打开" else "在虚拟屏上打开") }
             OutlinedButton(enabled = session != null, onClick = { work { ProjectionService.closeDisplay(ctx) } }) { Text("关闭虚拟屏") }
         }
+        val screenApp by ProjectionService.screenApp.collectAsState()
+        when (val sa = screenApp) {
+            is dev.motodeck.session.ScreenApp.MovedToPhone, is dev.motodeck.session.ScreenApp.Exited -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (sa is dev.motodeck.session.ScreenApp.MovedToPhone) "${ProjectionService.label(ctx, sa.component)}已切到手机上" else "虚拟屏上的应用已退出", fontSize = 14.sp)
+                Spacer(Modifier.padding(4.dp))
+                Button(onClick = { work { ProjectionService.reopen(ctx) } }) { Text(if (sa is dev.motodeck.session.ScreenApp.MovedToPhone) "放回仪表" else "重新打开") }
+            }
+            else -> {}
+        }
         ClusterCard(component, landscape, daemon != null)
         session?.let { Preview(it) }
 
