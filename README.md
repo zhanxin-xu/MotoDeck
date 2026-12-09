@@ -6,6 +6,12 @@
 
 <p align="center">安卓手机通用的后台投屏方案：把手机上任意 App 投到摩托车 / 电动车仪表上，手机锁屏放兜里照样出画面。</p>
 
+<p align="center">
+  <img src="docs/images/demo.gif" width="320" alt="在 MotoDeck 里切换高德地图、DJI Mimo、百度地图">
+  <br>
+  <sub>在快捷应用里点一下，虚拟屏上的 App 就跟着切换（手机端预览，地图画面已打码）</sub>
+</p>
+
 > **状态**：开发中，所有车型都还**没有上过实车**。目前只在小米 17 Pro（Android 17 / HyperOS 4）一台手机上验证过；投屏协议的单元测试和手机端自测已通过，详见[验证记录](docs/validation/README.md)。
 
 ## 为什么做
