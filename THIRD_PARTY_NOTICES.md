@@ -9,7 +9,7 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 - 来源：<https://github.com/Genymobile/scrcpy>
 - 版权：Copyright (C) 2018 Genymobile；Copyright (C) 2018-2026 Romain Vimont
 - 许可：Apache License 2.0，见 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)
-- 用途：`poc/daemon/VdPoc.java` 中在 `app_process` 进程里构造 `ActivityThread`、系统 Context 与 `FakeContext`（以 `com.android.shell` 身份调用系统服务），以及通过 `DisplayManager(Context)` 私有构造创建虚拟屏的做法，参照 scrcpy server 的 `Workarounds`、`FakeContext`、`DisplayManager` 改写。
+- 用途：`poc/daemon/VdPoc.java` 中在 `app_process` 进程里构造 `ActivityThread`、系统 Context 与 `FakeContext`（以 `com.android.shell` 身份调用系统服务），以及通过 `DisplayManager(Context)` 私有构造创建虚拟屏的做法，参照 scrcpy server 的 `Workarounds`、`FakeContext`、`DisplayManager` 改写。M1 起同样的做法用在 `android/daemon` 的 `Workarounds.kt`、`DaemonService.kt`（建屏与输入注入）中。
 
 ## 构建依赖（M0 验证 App：`poc/m0-selflaunch`）
 
@@ -22,6 +22,16 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | [Conscrypt](https://github.com/google/conscrypt) 2.5.3 | Copyright The Android Open Source Project | Apache-2.0 | TLSv1.3 与 exportKeyingMaterial |
 | [Bouncy Castle](https://www.bouncycastle.org/) bcprov / bcpkix 1.81 | Copyright The Legion of the Bouncy Castle Inc. | Bouncy Castle License（MIT 风格） | 生成 adb 客户端自签证书 |
 | AndroidX Annotation | Copyright The Android Open Source Project | Apache-2.0 | 注解 |
+
+## 构建依赖（MotoDeck App：`android/`）
+
+除上表的 libadb-android、spake2-java、Conscrypt、Bouncy Castle（bcpkix 1.81）外，还引入：
+
+| 依赖 | 版权 | 许可 | 用途 |
+|---|---|---|---|
+| Kotlin 标准库 | Copyright JetBrains s.r.o. and Kotlin Programming Language contributors | Apache-2.0 | Kotlin 运行时 |
+| AndroidX Core、Lifecycle、Activity（及传递依赖） | Copyright The Android Open Source Project | Apache-2.0 | App 基础组件 |
+| Jetpack Compose UI、Material 3（BOM 2026.02.01） | Copyright The Android Open Source Project | Apache-2.0 | 界面 |
 
 ## 计划引入（尚未收录）
 

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+//
+// Portions adapted from scrcpy (Apache-2.0): creating virtual displays through the private
+// DisplayManager(Context) constructor, and injecting input via InputManager with a display id.
+//   Copyright (C) 2018 Genymobile; Copyright (C) 2018-2026 Romain Vimont
 package dev.motodeck.daemon
 
 import android.annotation.SuppressLint

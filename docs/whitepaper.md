@@ -86,20 +86,21 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 
 验证中已打通：普通 App（uid 10330）收到 Binder 并反向调用，守护进程用 `Binder.getCallingUid()` 正确识别调用方。
 
-### 接口草案
+### 接口（M1 已实现）
 
-| code | 名称 | 参数 | 返回 |
-|---|---|---|---|
-| 1 | `HELLO` | App 版本号 | 守护进程版本号、pid；版本不一致时 App 负责重启守护进程 |
-| 2 | `CREATE_DISPLAY` | 宽、高、dpi、flags、`Surface` | displayId |
-| 3 | `RELEASE_DISPLAY` | displayId | — |
-| 4 | `RESIZE_DISPLAY` | displayId、宽、高、dpi | — |
-| 5 | `START_ACTIVITY` | displayId、组件名或 Intent | 结果码 |
-| 6 | `INJECT_MOTION` | displayId、action、坐标、时间 | 是否成功 |
-| 7 | `INJECT_KEY` | displayId、keyCode、action | 是否成功 |
-| 8 | `SET_IME_POLICY` | displayId、策略 | — |
-| 9 | `SET_COMPAT` | 包名、changeId、开 / 关 / 重置 | — |
-| 10 | `SHUTDOWN` | — | — |
+定义在 [`IMotoDeckDaemon.aidl`](../android/protocol/src/main/aidl/dev/motodeck/protocol/IMotoDeckDaemon.aidl)，`Surface`、`MotionEvent`、`KeyEvent` 直接作为 Parcelable 传递。
+
+| 方法 | 参数 | 返回 / 说明 |
+|---|---|---|
+| `hello` | 协议版本、App 的令牌 Binder | pid、uid、协议版本、APK 路径、已建的屏；App 据此判断是否当前版本，不一致时关闭旧进程重新拉起 |
+| `createDisplay` | 名称、宽、高、dpi、`Surface` | displayId；flags 固定为 6.1 的组合，并把输入法策略设为显示在该屏上（6.3）；最多 4 块 |
+| `setDisplaySurface` | displayId、`Surface` | 换输出目标 |
+| `resizeDisplay` | displayId、宽、高、dpi | — |
+| `releaseDisplay` | displayId | — |
+| `startActivity` | displayId、组件名 | `am start` 的输出；只能启动到本 App 建的屏上 |
+| `injectMotion` / `injectKey` | displayId、`MotionEvent` / `KeyEvent` | 是否成功；只能注入到本 App 建的屏上 |
+| `setLandscapeCompat` | 包名、开 / 关 | 只操作 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 这一个兼容开关（6.2），关 = reset 回默认 |
+| `shutdown` | — | 释放所有屏、reset 兼容开关后退出（oneway） |
 
 接口只暴露上面这些固定能力，**不提供执行任意 shell 命令的接口**。
 
@@ -235,20 +236,20 @@ for i in $(seq 1 50); do pidof motodeck_daemon && break; sleep 0.1; done
 ```mermaid
 flowchart LR
     B[开机 BOOT_COMPLETED] --> W{已连 Wi-Fi?}
-    W -- 否 --> C[注册 Wi-Fi 网络回调<br/>PendingIntent 形式，不常驻]
+    W -- 否 --> C[排 JobScheduler 任务<br/>约束：Wi-Fi 网络]
     C -- 连上 Wi-Fi --> T
     W -- 是 --> T{该网络以前<br/>拉起成功过?}
     T -- 是 --> U{USB 调试<br/>本来就开着?}
     U -- 是 --> L[按 8.1 / 8.3 拉起并恢复开关]
     U -- 否 --> N
     T -- 否 --> N[不自动拉起<br/>通知提示手动拉起一次]
-    L --> X[注销回调，本次开机不再触发]
+    L --> X[任务结束，本次开机不再触发]
 ```
 
 规则：
 
 1. **默认关闭，由用户在设置里打开**；关闭后不注册任何回调。
-2. **每次开机最多自动成功一次**。用户手动停止守护进程后，本次开机内不再自动拉起，不和用户抢。
+2. **每次开机只排一次任务**（`BOOT_COMPLETED` 时）。App 升级会让旧守护进程退出，所以 `MY_PACKAGE_REPLACED` 时再排一次，升级后自动恢复。用户手动停止守护进程后，本次开机内不再自动拉起，不和用户抢；用户之后手动启动成功，则撤销这个标记。
 3. **只在拉起成功过的网络上自动拉起**：App 自己记录拉起成功时的 Wi-Fi（按 BSSID）。系统会对未受信任的网络弹出确认框（8.4），后台自动触发会让用户莫名看到弹窗，所以新网络一律只发通知，由用户手动拉起一次。
 4. **只有 USB 调试本来就开着才自动拉起**。如果 USB 调试是关的，自动拉起就得把它打开并一直留着保活（8.3 第四行），等于整个开机周期都开着 USB 调试，违背"临时打开、用完恢复"；这种情况只发通知，由用户手动拉起。无线调试照常临时打开、握手后关回。
 5. 开关处理与手动拉起完全一致（8.3）：先记账、失败也恢复。
@@ -261,7 +262,7 @@ M1 实测（[验证记录](validation/m1-skeleton.md)）：
 - 开机广播里只排 JobScheduler 任务，没有碰到 Android 15 的开机前台服务限制。
 - **开着 VPN 时**，App 的默认网络是 `WIFI|VPN`，网络请求必须去掉默认的 `NOT_VPN`，否则任务永远不执行；找 Wi-Fi 网络时也要排除 VPN。
 - 没有定位权限时读不到 BSSID，网络标识用 IPv4 网关加网段。
-- 拉起时读 adb shell 输出要设超时，并以收到守护进程 Binder 为准：开机高负载时实测出现过 libadb 收不到流结束、永久阻塞，导致开关没有恢复。
+- 拉起时读 adb shell 输出要设超时，并以收到守护进程 Binder 为准：开机高负载时实测出现过 libadb 收不到流结束、永久阻塞，导致开关没有恢复。现在先恢复开关再断开 adb；App 启动时，账上的无线调试无论守护进程是否存活都会补恢复。
 
 ## 9. 后台与冻结
 
@@ -273,9 +274,9 @@ M1 实测（[验证记录](validation/m1-skeleton.md)）：
 
 守护进程以 shell 身份运行，能注入输入、启动 App。设计不当就是一个任何 App 都能利用的提权通道，因此：
 
-1. **守护进程校验调用方**：每次 `onTransact` 都校验 `Binder.getCallingUid()` 等于 MotoDeck 的 uid（拉起时作为参数传入，并在守护进程内通过 `PackageManager` 核对包名和签名）。
+1. **守护进程校验调用方**：每次 `onTransact` 都校验 `Binder.getCallingUid()` 等于 MotoDeck 的 uid（拉起时作为参数传入，守护进程启动时通过 `PackageManager.getPackagesForUid` 核对它属于 `dev.motodeck`，不属于就退出）。签名核对尚未实现：同一包名在系统里只能装一个，且只有本 App 能执行拉起命令，暂不构成缺口。
 2. **App 校验守护进程**：Binder 接收器校验发送方 uid 为 2000（API 34+ 用 `BroadcastReceiver.getSentFromUid()`；更低版本改用 ContentProvider `call()` 搭配 `Binder.getCallingUid()`）。
-3. **最小接口面**：不提供执行任意命令的接口；`START_ACTIVITY` 只允许启动到 MotoDeck 建的虚拟屏上；`SET_COMPAT` 只接受白名单里的 changeId。
+3. **最小接口面**：不提供执行任意命令的接口；`startActivity`、注入只允许作用于 MotoDeck 建的虚拟屏；兼容开关只能动 `UNIVERSAL_RESIZABLE_BY_DEFAULT`；组件名、包名用正则校验，`am` 以参数数组执行，不经过 shell 解析。
 4. **版本握手**：App 升级后，守护进程仍运行旧代码，`HELLO` 发现版本不一致时由 App 关闭旧进程并重新拉起。
 5. 守护进程拉起后**常驻待命**（自动拉起要求它在出门前就已就绪），但不主动做任何事。App 在 `HELLO` 时交给守护进程一个令牌 Binder，守护进程 `linkToDeath`：App 进程死亡时，立即释放它建的所有虚拟屏并 `am compat reset` 它改过的兼容开关。守护进程在收到 `SHUTDOWN`，或发现自己所在的 APK 已被替换（App 升级、卸载）时退出。
 

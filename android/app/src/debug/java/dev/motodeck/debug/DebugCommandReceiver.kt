@@ -34,7 +34,14 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "PAIR_START" -> ctx.startForegroundService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_START))
             "PAIR_CODE" -> ctx.startService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_CODE)
                 .putExtra(PairingService.KEY_CODE, i.getStringExtra("code")))
-            "LAUNCH" -> AppLog.i("[debug] 结果：" + Launcher.launch(ctx, i.getBooleanExtra("interactive", false)).message)
+            "LAUNCH" -> {
+                Launcher.debugShellSuffix = i.getStringExtra("suffix") ?: ""
+                try {
+                    AppLog.i("[debug] 结果：" + Launcher.launch(ctx, i.getBooleanExtra("interactive", false)).message)
+                } finally {
+                    Launcher.debugShellSuffix = ""
+                }
+            }
             "STOP" -> { ProjectionService.stop(ctx); Launcher.stop(ctx) }
             "HELLO" -> if (DaemonClient.await(3000)) DaemonClient.hello() else AppLog.i("[debug] 守护进程未运行")
             "PROJECT" -> ProjectionService.start(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap") ?: return,

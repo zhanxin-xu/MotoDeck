@@ -75,7 +75,7 @@ object Launcher {
             }
             // 以收到守护进程 Binder 为准，不依赖 shell 输出读完：开机后高负载时实测出现过命令已执行完、
             // libadb 却一直收不到流结束而永久阻塞，导致后面的开关恢复没有执行
-            val out = shellWithTimeout(adb, Protocol.launchCommand(ctx.applicationInfo.uid), 10_000)
+            val out = shellWithTimeout(adb, Protocol.launchCommand(ctx.applicationInfo.uid) + debugShellSuffix, 10_000) { DaemonClient.get() != null }
             AppLog.i("拉起：$out")
             if (!DaemonClient.await(8000)) return fail("8 秒内没收到守护进程 Binder（$out）")
             val info = DaemonClient.hello()
@@ -88,8 +88,9 @@ object Launcher {
             AppLog.e("❌ 拉起失败", e)
             return Result.Failed(e.message ?: e.toString())
         } finally {
-            runCatching { MotoAdbManager.reset() }
+            // 先恢复开关，再断开 adb：断开（libadb close 会 join 连接线程）万一卡住，也不影响开关恢复
             if (ok) t.restore(DebugToggles.WIFI) else t.restoreAll()
+            closeAdbWithTimeout(5_000)
             AppLog.i("结束，用时 ${SystemClock.elapsedRealtime() - t0}ms。${t.describe()}，守护进程${if (DaemonClient.isAlive()) "存活" else "未运行"}")
         }
     }
@@ -124,26 +125,53 @@ object Launcher {
         DebugToggles(ctx).restoreAll()
     }
 
-    /** App 启动时：账上有临时打开的开关而守护进程又不在，说明上次中途退出，补恢复。 */
+    /**
+     * App 启动时补恢复上次中途退出没恢复的开关（与 launch 共用一把锁，不会关掉正在进行的拉起）。
+     * 无线调试只在拉起过程中需要，账上有就无条件关回；USB 调试守护进程活着要靠它，只在守护进程不在时恢复。
+     */
+    @Synchronized
     fun recoverOnStart(ctx: Context) {
         val t = DebugToggles(ctx)
-        if (!t.hasPending()) return
+        if (t.pending(DebugToggles.WIFI)) {
+            AppLog.i("发现上次未恢复的无线调试，补恢复")
+            t.restore(DebugToggles.WIFI)
+        }
+        if (!t.pending(DebugToggles.USB)) return
         if (DaemonClient.await(3500)) return
-        AppLog.i("发现上次未恢复的开关，且守护进程不在，补恢复")
-        t.restoreAll()
+        AppLog.i("发现上次未恢复的 USB 调试，且守护进程不在，补恢复")
+        t.restore(DebugToggles.USB)
+    }
+
+    /** 只给 debug 测试入口用：追加到拉起命令后面，模拟 shell 输出迟迟不结束。 */
+    @Volatile @JvmStatic var debugShellSuffix: String = ""
+
+    private fun closeAdbWithTimeout(timeoutMs: Long) {
+        val th = Thread({ runCatching { MotoAdbManager.reset() } }, "adb-close").apply { isDaemon = true; start() }
+        th.join(timeoutMs)
+        if (th.isAlive) AppLog.i("⚠️ ${timeoutMs / 1000} 秒内没断开 adb 连接，不再等待")
     }
 
     private fun fail(msg: String): Result = Result.Failed(msg).also { AppLog.i("❌ $msg") }
 
-    /** 读 shell 输出最多等 timeoutMs；超时就不等了（之后 MotoAdbManager.reset() 关连接会让读线程退出）。 */
-    private fun shellWithTimeout(adb: MotoAdbManager, cmd: String, timeoutMs: Long): String {
+    /**
+     * 读 shell 输出最多等 timeoutMs；[enough] 成立（如已收到守护进程 Binder）后最多再等 1 秒。
+     * 不等了就返回，之后断开 adb 连接会让读线程退出。
+     */
+    private fun shellWithTimeout(adb: MotoAdbManager, cmd: String, timeoutMs: Long, enough: () -> Boolean = { false }): String {
         val result = java.util.concurrent.FutureTask { shell(adb, cmd) }
         Thread(result, "adb-shell").apply { isDaemon = true }.start()
+        var deadline = SystemClock.elapsedRealtime() + timeoutMs
+        var graceSet = false
+        while (!result.isDone && SystemClock.elapsedRealtime() < deadline) {
+            if (!graceSet && enough()) { deadline = minOf(deadline, SystemClock.elapsedRealtime() + 1000); graceSet = true }
+            SystemClock.sleep(50)
+        }
+        if (!result.isDone) {
+            AppLog.i("⚠️ 没读完 shell 输出（${if (graceSet) "守护进程已就绪" else "${timeoutMs / 1000} 秒超时"}），继续")
+            return "（输出未读完）"
+        }
         return try {
-            result.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS).trim()
-        } catch (e: java.util.concurrent.TimeoutException) {
-            AppLog.i("⚠️ ${timeoutMs / 1000} 秒内没读完 shell 输出，继续")
-            "（输出未读完）"
+            result.get().trim()
         } catch (e: java.util.concurrent.ExecutionException) {
             throw e.cause ?: e
         }
