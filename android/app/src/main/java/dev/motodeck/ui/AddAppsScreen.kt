@@ -69,12 +69,9 @@ fun AddAppsScreen(onBack: () -> Unit) {
     val others = shown.filterNot { it in recommended }
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("‹ 返回") }
-            Text("添加快捷应用", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        }
+        TopBar("添加快捷应用", onBack)
         if (room <= 0) {
-            Text("快捷应用已满 ${QuickApps.MAX} 个，先移除一个", color = Moto.Yellow, modifier = Modifier.padding(8.dp))
+            Text("快捷应用已满 ${QuickApps.MAX} 个，先移除一个", color = Moto.Yellow, modifier = Modifier.padding(vertical = 8.dp))
             return@Column
         }
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索应用") }, singleLine = true)

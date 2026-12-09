@@ -83,10 +83,7 @@ fun DiagnosticsScreen(log: String, onBack: () -> Unit) {
         Modifier.safeDrawingPadding().padding(12.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.TextButton(onClick = onBack) { Text("‹ 返回") }
-            Text("诊断与日志", style = MaterialTheme.typography.titleLarge)
-        }
+        TopBar("诊断与日志", onBack)
         Text(
             daemon?.let { "守护进程：pid ${it.pid}，uid ${it.uid}，协议 ${it.protocol}，已运行 ${it.uptimeMs / 1000}s" + if (DaemonClient.isCurrent(it)) "" else "（旧版本）" }
                 ?: "守护进程：未运行",

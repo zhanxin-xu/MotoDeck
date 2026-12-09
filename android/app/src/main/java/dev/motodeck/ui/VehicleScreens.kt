@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,10 +60,7 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("‹ 返回") }
-            Text("选车型", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        }
+        TopBar("选车型", onBack)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索品牌或车型，如 450RR") }, singleLine = true)
         when {
             query.isNotBlank() -> {
@@ -71,7 +69,7 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
                 hits.forEach { ModelRow(it, showBrand = true) { pick(it.id) } }
             }
             brand != null -> {
-                TextButton(onClick = { brand = null }) { Text("‹ 全部品牌") }
+                Link("‹ 全部品牌") { brand = null }
                 Vehicles.all.filter { it.brand == brand }.forEach { ModelRow(it, showBrand = false) { pick(it.id) } }
             }
             else -> {
@@ -88,7 +86,7 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
                 }
             }
         }
-        TextButton(onClick = { notListed = true }) { Text("我的车不在列表里", color = Moto.TextDim) }
+        Link("我的车不在列表里", color = Moto.TextDim) { notListed = true }
     }
     if (notListed) AlertDialog(
         onDismissRequest = { notListed = false },
@@ -116,22 +114,21 @@ private fun ModelRow(v: VehicleProfile, showBrand: Boolean, onClick: () -> Unit)
 /** 车辆设置（交互设计 7.1）：名称、车型、绑定的仪表、显示大小（高级）、删除。 */
 @Composable
 fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
     val vehicles by Garage.vehicles.collectAsState()
     val v = vehicles.firstOrNull { it.id == id } ?: return Column(Modifier.safeDrawingPadding().padding(16.dp)) {
-        Text("这台车已删除"); TextButton(onClick = onBack) { Text("返回") }
+        BackHandler(onBack = onBack); Text("这台车已删除"); Link("返回", onClick = onBack)
     }
     var name by remember(id) { mutableStateOf(v.name) }
+    // 返回（顶部或系统返回键）时保存改过的名称
+    val leave = { if (name.isNotBlank() && name.trim() != v.name) Garage.update(v.copy(name = name.trim())); onBack() }
+    BackHandler(onBack = leave)
     var confirmDelete by remember { mutableStateOf(false) }
     val model = v.model
     val auto = model?.let { DisplaySpec.forCluster(it.video.width, it.video.height, it.layoutDpi).dpi }
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { if (name.isNotBlank() && name != v.name) Garage.update(v.copy(name = name.trim())); onBack() }) { Text("‹ 返回") }
-            Text("车辆设置", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        }
+        TopBar("车辆设置", onBack = leave)
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
         Item("车型", model?.title ?: "${v.modelId}（已不受支持）")
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -155,11 +152,11 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
                     if (sw < DisplaySpec.LARGE_SCREEN_DP) "字调大后地图类应用可能改用手机布局。" else "",
                 fontSize = 12.sp, color = Moto.TextDim,
             )
-            if (v.layoutDpi != null) TextButton(onClick = { Garage.update(v.copy(layoutDpi = null)) }) { Text("恢复自动") }
+            if (v.layoutDpi != null) Link("恢复自动") { Garage.update(v.copy(layoutDpi = null)) }
             Text("虚拟屏分辨率固定等于仪表分辨率，下次连接时生效。", fontSize = 12.sp, color = Moto.TextDim)
         }
         Spacer(Modifier.height(12.dp))
-        TextButton(onClick = { confirmDelete = true }) { Text("删除这台车", color = Moto.Red) }
+        Link("删除这台车", color = Moto.Red) { confirmDelete = true }
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
@@ -201,10 +198,11 @@ fun GarageSheet(onDismiss: () -> Unit, open: (Page) -> Unit) {
                         Text(v.name, fontSize = 16.sp)
                         Text(v.model?.title ?: v.modelId, fontSize = 12.sp, color = Moto.TextDim)
                     }
-                    TextButton(onClick = { onDismiss(); open(Page.VehicleSettings(v.id)) }) { Text("›", fontSize = 20.sp) }
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable { onDismiss(); open(Page.VehicleSettings(v.id)) },
+                        contentAlignment = Alignment.CenterEnd) { Text("›", fontSize = 20.sp, color = Moto.TextDim) }
                 }
             }
-            TextButton(onClick = { onDismiss(); open(Page.SelectModel) }) { Text("＋ 添加车辆") }
+            Link("＋ 添加车辆") { onDismiss(); open(Page.SelectModel) }
             Spacer(Modifier.height(16.dp))
         }
     }

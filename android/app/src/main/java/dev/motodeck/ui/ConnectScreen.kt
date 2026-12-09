@@ -70,7 +70,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
         ?: return Column(Modifier.safeDrawingPadding().padding(16.dp)) {
             BackHandler(onBack = onBack)
             Text("这台车的车型已不受支持")
-            TextButton(onClick = onBack) { Text("返回") }
+            Link("返回", onClick = onBack)
         }
     val spec = profile.link as LinkSpec.EasyConnBle
     val scanner = remember { EasyConnBleLink.Scanner(ctx.applicationContext, spec) }
@@ -139,16 +139,10 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
         Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = cancel) { Text("✕") }
-            Column {
-                Text(
-                    when (mode) { is ConnectMode.Add -> "添加车辆 · ${profile.title}"; is ConnectMode.Rebind -> "重新绑定 · ${saved?.name}"; is ConnectMode.Bound -> saved?.name ?: profile.title },
-                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                )
-                if (mode !is ConnectMode.Bound) Text("第一次连接", fontSize = 12.sp, color = Moto.Accent)
-            }
-        }
+        TopBar(
+            when (mode) { is ConnectMode.Add -> "添加车辆 · ${profile.title}"; is ConnectMode.Rebind -> "重新绑定 · ${saved?.name}"; is ConnectMode.Bound -> saved?.name ?: profile.title },
+            onBack = cancel, glyph = "✕", subtitle = if (mode !is ConnectMode.Bound) "第一次连接" else null,
+        )
         // 第一次连接把提示讲全，以后缩成一行（体验约定 4）
         Text(
             if (mode is ConnectMode.Bound) "${spec.prepareHint}。" else "${spec.prepareHint}，并先退出其他投屏 App（如亿连骑行、CarWithin）。",
@@ -163,7 +157,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
             Step.Scanning -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (scan.scanning) scan.status else "", Modifier.weight(1f), fontSize = 13.sp, color = Moto.TextDim)
-                    TextButton(enabled = !scan.scanning, onClick = { scanner.start() }) { Text("重新扫描") }
+                    Link("重新扫描", Modifier.padding(start = 12.dp), enabled = !scan.scanning) { scanner.start() }
                 }
                 if (scan.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (scan.devices.size > 1) Text("附近有 ${scan.devices.size} 块仪表，选你的那一块：", fontSize = 14.sp)

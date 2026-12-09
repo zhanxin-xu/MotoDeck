@@ -196,13 +196,17 @@ private fun StatusBar(ready: Ready, onSettings: () -> Unit) {
         Ready.Starting -> Moto.Yellow to "启动中"
         Ready.NotRunning -> Moto.Gray to "未就绪"
     }
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // 与二级页 TopBar 同高；⚙ 贴右边缘（点击区域往左延伸）
+    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("MotoDeck", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Moto.Text)
         Spacer(Modifier.weight(1f))
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Spacer(Modifier.size(6.dp))
         Text(word, fontSize = 14.sp, color = Moto.Text)
-        TextButton(onClick = onSettings) { Text("⚙", fontSize = 20.sp, color = Moto.TextDim) }
+        Spacer(Modifier.size(12.dp))
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onSettings), contentAlignment = Alignment.CenterEnd) {
+            Text("⚙", fontSize = 20.sp, color = Moto.TextDim)
+        }
     }
 }
 
@@ -212,13 +216,14 @@ private object OutdoorTip { var dismissed = false }
 @Composable
 private fun Banner(text: String, color: Color, action: String? = null, onAction: () -> Unit = {}) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.12f)).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 12.dp, vertical = if (action != null) 2.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("⚠", color = color)
+        Text("⚠", color = color, fontSize = 13.sp)
         Spacer(Modifier.size(8.dp))
         Text(text, Modifier.weight(1f), fontSize = 13.sp, color = Moto.Text)
-        if (action != null) TextButton(onClick = onAction) { Text(action, fontSize = 13.sp, color = color) }
+        if (action != null) Link(action, Modifier.padding(start = 12.dp), color = color, fontSize = 13.sp, onClick = onAction)
     }
 }
 
@@ -320,7 +325,7 @@ private fun Dock(display: DisplaySession?, onAdd: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("快捷应用", fontSize = 15.sp, color = Moto.Text, fontWeight = FontWeight.Medium)
         Spacer(Modifier.weight(1f))
-        if (apps.isNotEmpty()) TextButton(onClick = { editing = !editing }) { Text(if (editing) "完成" else "编辑") }
+        if (apps.isNotEmpty()) Link(if (editing) "完成" else "编辑") { editing = !editing }
     }
     val cells: List<String?> = apps.map { it.pkg } + if (apps.size < QuickApps.MAX && !editing) listOf(null) else emptyList()
     for (row in cells.chunked(4)) {
@@ -487,7 +492,7 @@ private fun MainButton(
                 (if (retryFailed) "没连上仪表。" else "") + (hint?.let { "$it，然后点「重新连接」" } ?: ""),
                 Modifier.weight(1f), fontSize = 12.sp, color = if (retryFailed) Moto.Yellow else Moto.TextDim,
             )
-            TextButton(onClick = { ProjectionService.clearLastEnd() }) { Text("结束投屏", fontSize = 13.sp) }
+            Link("结束投屏", Modifier.padding(start = 12.dp), fontSize = 13.sp) { ProjectionService.clearLastEnd() }
         }
     }
     if (ready == Ready.NotRunning && !wifi) {

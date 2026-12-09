@@ -80,9 +80,9 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
         Text("已记住的 Wi‑Fi（只在这些网络上自动启动）", fontSize = 13.sp, color = Moto.TextDim, modifier = Modifier.padding(top = 4.dp))
         if (networks.isEmpty()) Text("还没有。在家里的 Wi‑Fi 上手动启动一次就会记住。", fontSize = 13.sp, color = Moto.TextDim)
         networks.forEach { key ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(networkLabel(key) + if (key == currentKey) "（当前）" else "", Modifier.weight(1f), fontSize = 14.sp)
-                TextButton(onClick = { AutoLaunch.forgetNetwork(ctx, key); tick++ }) { Text("删除", color = Moto.TextDim) }
+                Link("删除", color = Moto.TextDim) { AutoLaunch.forgetNetwork(ctx, key); tick++ }
             }
         }
         if (running) Entry("停止后台服务", "会关闭虚拟屏、断开仪表，关回临时打开的 USB 调试") { confirmStop = true }
@@ -136,7 +136,7 @@ private fun Entry(title: String, sub: String?, dot: Boolean = false, onClick: ()
             Text(title, fontSize = 15.sp)
             sub?.let { Text(it, fontSize = 12.sp, color = Moto.TextDim) }
         }
-        if (dot) Box(Modifier.size(8.dp).clip(CircleShape).background(Moto.Red))
-        Text("  ›", color = Moto.TextDim)
+        if (dot) Box(Modifier.padding(end = 8.dp).size(8.dp).clip(CircleShape).background(Moto.Red))
+        Text("›", color = Moto.TextDim, fontSize = 18.sp)
     }
 }

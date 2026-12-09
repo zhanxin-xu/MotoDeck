@@ -81,15 +81,6 @@ object Onboarding {
     fun reset(ctx: Context) = set(ctx, Step.CHECK)
 }
 
-/** 页面顶部：返回 + 标题。 */
-@Composable
-internal fun TopBar(title: String, onBack: (() -> Unit)?) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        if (onBack != null) TextButton(onClick = onBack) { Text("‹ 返回") } else Spacer(Modifier.width(8.dp))
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
 /** 引导步骤：A1 运行检查 → A2 配对 → A3 第一次启动 → A4 出门前就绪。 */
 @Composable
 fun GuideScreen(open: (Page) -> Unit) {
@@ -184,21 +175,18 @@ private fun CheckRow(item: RunChecks.Item, onAction: () -> Unit, onConfirm: () -
         item.group == RunChecks.Group.REQUIRED -> "!" to Moto.Red
         else -> "!" to Moto.Yellow
     }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, Modifier.width(24.dp), color = color, fontWeight = FontWeight.Bold)
+    // 图标与标题首行对齐；说明文字只在没完成时显示，完成的项一行
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(icon, Modifier.width(24.dp), color = color, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         Column(Modifier.weight(1f)) {
             Text(item.title, fontSize = 15.sp)
-            if (!item.ok || item.manual) Text(item.hint, fontSize = 12.sp, color = Moto.TextDim)
-            if (item.ok && item.manual) Text("已确认", fontSize = 12.sp, color = Moto.TextDim)
-        }
-        if (!item.ok && item.action != null) {
-            Column(horizontalAlignment = Alignment.End) {
-                TextButton(onClick = onAction) { Text(item.action) }
-                if (item.manual) TextButton(onClick = onConfirm) {
-                    Text(if (item.id == RunChecks.Id.MIUI_NOTIF_STYLE) "我已改好" else "我已打开", color = Moto.TextDim, fontSize = 13.sp)
-                }
+            if (!item.ok) Text(item.hint, fontSize = 12.sp, color = Moto.TextDim, modifier = Modifier.padding(top = 2.dp))
+            if (!item.ok && item.action != null) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Link(item.action, onClick = onAction)
+                if (item.manual) Link(if (item.id == RunChecks.Id.MIUI_NOTIF_STYLE) "我已改好" else "我已打开", color = Moto.TextDim, onClick = onConfirm)
             }
         }
+        if (item.ok && item.manual) Text("已确认", fontSize = 12.sp, color = Moto.TextDim)
     }
 }
 
@@ -247,10 +235,10 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
                 "· 部分系统要长按或下拉展开通知才出现输入框\n· 保持配对码弹窗不要关，关了要重新点「使用配对码配对设备」",
             fontSize = 13.sp, color = Moto.TextDim,
         )
-        if (started && RunChecks.isXiaomi) TextButton(onClick = {
+        if (started && RunChecks.isXiaomi) Link("没有输入框，去改通知样式") {
             RunChecks.revoke(ctx, RunChecks.Id.MIUI_NOTIF_STYLE, "用户反馈通知里没有输入框")
             RunChecks.open(ctx, Intent(Settings.ACTION_SETTINGS))
-        }) { Text("没有输入框，去改通知样式") }
+        }
     }
 }
 
@@ -338,7 +326,7 @@ private fun Cond(ok: Boolean, text: String, fixLabel: String = "去设置", onCo
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (ok) "✓" else "○", Modifier.width(22.dp), color = if (ok) Moto.Green else Moto.Gray)
         Text(text, Modifier.weight(1f), fontSize = 13.sp, color = if (ok) Moto.Text else Moto.TextDim)
-        if (!ok && onFix != null) TextButton(onClick = onFix) { Text(fixLabel, fontSize = 13.sp) }
-        if (!ok && onConfirm != null) TextButton(onClick = onConfirm) { Text("我已打开", fontSize = 13.sp, color = Moto.TextDim) }
+        if (!ok && onFix != null) Link(fixLabel, Modifier.padding(start = 12.dp), fontSize = 13.sp, onClick = onFix)
+        if (!ok && onConfirm != null) Link("我已打开", Modifier.padding(start = 12.dp), color = Moto.TextDim, fontSize = 13.sp, onClick = onConfirm)
     }
 }
