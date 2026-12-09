@@ -44,7 +44,8 @@ object Vehicles {
                 switchFrontAfterFirstFrame = true,
             ),
         ),
-        status = VehicleProfile.Status.PORTED_UNTESTED,
+        // 2026-12-09 实车测试通过，见 docs/validation/m2-real-bike-450rr.md
+        status = VehicleProfile.Status.VERIFIED,
         doc = "docs/vehicles/kove-450rr-man-island-1.md",
     )
 

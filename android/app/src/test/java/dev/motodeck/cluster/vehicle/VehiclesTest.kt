@@ -43,10 +43,19 @@ class VehiclesTest {
         assertEquals(Vehicles.all.size, Vehicles.all.map { it.id }.toSet().size)
         // 单元测试的工作目录是 android/app
         val repo = File("../..").canonicalFile
+        // 只有在 docs/validation 里有实车验证记录的车型才能去掉「实验」；加进来时同时在适配说明里链接那份记录
+        val verified = mapOf("kove-450rr-man-island-1" to "docs/validation/m2-real-bike-450rr.md")
         for (v in Vehicles.all) {
             assertTrue("${v.title} 缺少适配说明 ${v.doc}", File(repo, v.doc).isFile)
             assertEquals("docs/vehicles/${v.id}.md", v.doc)
-            assertTrue("${v.title} 没有实车验证，应标「实验」", v.experimental)
+            val record = verified[v.id]
+            if (record == null) {
+                assertTrue("${v.title} 没有实车验证，应标「实验」", v.experimental)
+            } else {
+                assertFalse("${v.title} 已有实车验证记录，不应再标「实验」", v.experimental)
+                assertTrue("缺少验证记录 $record", File(repo, record).isFile)
+                assertTrue("${v.doc} 应链接验证记录", File(repo, v.doc).readText().contains(record.substringAfterLast('/')))
+            }
             val vd = v.virtualDisplay
             assertTrue("${v.title} 虚拟屏 dpi ${vd.dpi}", vd.dpi in DisplaySpec.MIN_DPI..DisplaySpec.MAX_DPI)
             // 横屏仪表的最短边要够高德用横屏布局，否则竖屏加白边（首驱 4.3 寸曾因 dpi 下限只有 554dp）

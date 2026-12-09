@@ -3,7 +3,7 @@
 - 车辆配置：`Vehicles.KOVE_450RR_MAN_ISLAND_1`
 - 协议族：PXC（亿连 CarbitLink 的 RV 投屏，TCP）；连接方式：亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组
 - 来源：CarWithin（xmz28，AGPL-3.0）上游 `4e2ebf2` + #271~#280 合并后的 `EasyConnBleProtocol.kt`、`EasyConnBleLink.kt`、`TailingConnection.java` 中 `easyConnBle()` 路径、`StreamProfile.kove450RREasyConn()`；实车排查过程见 CarWithin `docs/凯越450RR曼岛一代-适配与试错记录.md`（作者在小米 17 Pro 上实车验证通过）
-- MotoDeck 状态：**实车测试通过（2026-12-09，用户在自己的车上测）**，详见下方「实车测试」。协议收发字节按 CarWithin 实车通过的版本逐项保留，未做改动。车型列表里的「实验」标记暂未去掉
+- MotoDeck 状态：**实车测试通过（2026-12-09，用户在自己的车上测）**，详见下方「实车测试」。协议收发字节按 CarWithin 实车通过的版本逐项保留，未做改动；2026-12-09 起车型状态为「实车验证通过」（`Status.VERIFIED`），列表里不再标「实验」
 
 ## 仪表与连接
 
