@@ -15,8 +15,6 @@ object Vehicles {
         brand = "凯越",
         model = "450RR 曼岛一代",
         video = VideoSpec(width = 640, height = 352, fps = 30, bitrate = 4_194_304),
-        // 按仪表原生分辨率建屏，不缩放；80dpi 让 sw = 704dp 属大屏，高德配合兼容开关为平板横屏布局
-        virtualDisplay = DisplaySpec(width = 640, height = 352, dpi = 80),
         link = LinkSpec.EasyConnBle(namePrefixes = listOf("KY")),
         protocol = ProtocolSpec.Pxc(
             PxcVariant(

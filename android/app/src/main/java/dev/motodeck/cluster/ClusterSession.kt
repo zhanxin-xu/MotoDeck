@@ -13,6 +13,7 @@ import dev.motodeck.cluster.protocol.ClusterProtocol
 import dev.motodeck.cluster.protocol.pxc.PhoneInfo
 import dev.motodeck.cluster.protocol.pxc.PrefsPxcIdentityStore
 import dev.motodeck.cluster.protocol.pxc.PxcSession
+import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
@@ -79,6 +80,9 @@ class ClusterSession(
             if (size.width != vehicle.video.width || size.height != vehicle.video.height) {
                 AppLog.i("仪表协商尺寸 ${size.width}×${size.height}，与配置 ${vehicle.video.width}×${vehicle.video.height} 不同，以仪表为准")
             }
+            // 虚拟屏始终等于仪表实际分辨率：不同就就地调整，不重建、不缩放
+            val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
+            display.resize(vd.width, vd.height, vd.dpi)
             encoder = H264Encoder(size.width, size.height, vehicle.video) { AppLog.i(it) }
             status("投屏中 · ${route.label} · ${size.width}×${size.height}")
             encodeLoop(encoder, p)

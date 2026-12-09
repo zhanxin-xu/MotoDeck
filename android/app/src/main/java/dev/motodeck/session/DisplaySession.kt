@@ -22,12 +22,18 @@ import java.util.concurrent.atomic.AtomicLong
  * 一块虚拟屏：App 建 ImageReader，把它的 Surface 交给守护进程建屏（白皮书第 5 节），
  * 帧直接进本进程。用于手机端预览，以及（[captureFrames] 打开时）供仪表编码器取最新一帧。
  */
-class DisplaySession(val width: Int, val height: Int, val dpi: Int) {
+class DisplaySession(width: Int, height: Int, dpi: Int) {
+    @Volatile var width = width
+        private set
+    @Volatile var height = height
+        private set
+    @Volatile var dpi = dpi
+        private set
     data class Stats(val frames: Long, val fps: Float)
 
     private val thread = HandlerThread("vd-frames").apply { start() }
     // 强引用：ImageReader 被 GC 会导致 BufferQueue abandoned、停帧（验证中踩过）
-    private val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+    @Volatile private var reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
     private val injectExecutor = Executors.newSingleThreadExecutor()
     private val frames = AtomicLong()
     private var lastPreviewAt = 0L
@@ -77,22 +83,26 @@ class DisplaySession(val width: Int, val height: Int, val dpi: Int) {
                 _stats.value = Stats(n, fpsWindowFrames * 1000f / (now - fpsWindowStart))
                 fpsWindowStart = now; fpsWindowFrames = 0
             }
+            // 用这一帧自己的尺寸：调整尺寸（resize）前后可能还有旧尺寸的帧
+            val w = it.width
+            val h = it.height
             val plane = it.planes[0]
             val rowPixels = plane.rowStride / plane.pixelStride
-            if (captureFrames) captureFrame(plane.buffer, rowPixels)
+            if (captureFrames) captureFrame(plane.buffer, rowPixels, w, h)
             if (!previewEnabled || now - lastPreviewAt < 66) return
             lastPreviewAt = now
-            val bmp = Bitmap.createBitmap(rowPixels, height, Bitmap.Config.ARGB_8888)
+            val bmp = Bitmap.createBitmap(rowPixels, h, Bitmap.Config.ARGB_8888)
             plane.buffer.rewind()
             bmp.copyPixelsFromBuffer(plane.buffer)
-            _preview.value = if (rowPixels == width) bmp else Bitmap.createBitmap(bmp, 0, 0, width, height)
+            _preview.value = if (rowPixels == w) bmp else Bitmap.createBitmap(bmp, 0, 0, w, h)
         }
     }
 
-    private fun captureFrame(buffer: java.nio.ByteBuffer, rowPixels: Int) {
+    private fun captureFrame(buffer: java.nio.ByteBuffer, rowPixels: Int, width: Int, height: Int) {
         buffer.rewind()
         synchronized(frameLock) {
-            val target = frameBitmap ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frameBitmap = it }
+            val current = frameBitmap?.takeIf { it.width == width && it.height == height }
+            val target = current ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frameBitmap = it }
             if (rowPixels == width) {
                 target.copyPixelsFromBuffer(buffer)
             } else {
@@ -104,6 +114,26 @@ class DisplaySession(val width: Int, val height: Int, val dpi: Int) {
             }
             frameVersion++
         }
+    }
+
+    /**
+     * 调整虚拟屏尺寸而不重建：换一个新尺寸的 ImageReader 交给守护进程，再改屏的尺寸和 dpi。
+     * 屏上的应用不会被关掉，只会收到一次配置变化（例如仪表协商出的尺寸与车辆配置不同时）。
+     */
+    @Synchronized
+    fun resize(newWidth: Int, newHeight: Int, newDpi: Int) {
+        if (displayId < 0 || (newWidth == width && newHeight == height && newDpi == dpi)) return
+        val d = DaemonClient.require()
+        val next = ImageReader.newInstance(newWidth, newHeight, PixelFormat.RGBA_8888, 3)
+        next.setOnImageAvailableListener({ r -> onFrame(r) }, Handler(thread.looper))
+        d.setDisplaySurface(displayId, next.surface)
+        d.resizeDisplay(displayId, newWidth, newHeight, newDpi)
+        val old = reader
+        reader = next
+        width = newWidth; height = newHeight; dpi = newDpi
+        old.setOnImageAvailableListener(null, null)
+        old.close()
+        AppLog.i("虚拟屏 $displayId 调整为 ${newWidth}x$newHeight/$newDpi")
     }
 
     /** 预览区坐标 → 虚拟屏坐标后注入。在单线程里按顺序发，不阻塞界面。 */

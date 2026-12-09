@@ -30,6 +30,7 @@ adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motode
 | `PAIR_START`、`PAIR_CODE --es code 123456` | 开始配对、交配对码 |
 | `LAUNCH`、`STOP`、`HELLO` | 自连拉起、停止并恢复开关、握手 |
 | `PROJECT --es app <包名> --ez landscape true [--ei width 1280 --ei height 720 --ei dpi 160]`、`UNPROJECT` | 建虚拟屏投 App、结束 |
+| `RESIZE --ei width 640 --ei height 352 --ei dpi 93` | 就地调整当前虚拟屏尺寸（不重建） |
 | `TAP --ef x 640 --ef y 360`、`STATS` | 注入点击、帧统计 |
 | `AUTO_ENABLE --ez on true`、`AUTO_SCHEDULE`、`AUTO_RUN` | 开关自动拉起、排任务（模拟开机）、立即执行检查 |
 | `CLUSTER_SCAN --ei seconds 8 [--ez all true]` | 扫描仪表蓝牙（`all` 列出所有有名字的设备）；HyperOS 锁屏时扫描会被拒 |

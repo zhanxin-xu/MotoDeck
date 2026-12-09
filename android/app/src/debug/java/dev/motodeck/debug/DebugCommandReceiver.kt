@@ -66,6 +66,8 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "PROJECT" -> ProjectionService.start(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap") ?: return,
                 i.getBooleanExtra("landscape", true), i.getIntExtra("width", 1280), i.getIntExtra("height", 720), i.getIntExtra("dpi", 160))
             "UNPROJECT" -> ProjectionService.stop(ctx)
+            "RESIZE" -> ProjectionService.current.value?.resize(i.getIntExtra("width", 640), i.getIntExtra("height", 352), i.getIntExtra("dpi", 93))
+                ?: AppLog.i("[debug] 没有虚拟屏")
             "TAP" -> ProjectionService.current.value?.tap(i.getFloatExtra("x", 640f), i.getFloatExtra("y", 360f))
                 ?: AppLog.i("[debug] 没有虚拟屏")
             "STATS" -> ProjectionService.current.value?.let {
