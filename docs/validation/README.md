@@ -10,3 +10,4 @@
 | [m2-cluster-port.md](m2-cluster-port.md) | 2026-12-09 | M2：凯越 450RR 曼岛一代移植（实车前）：单元测试、假仪表回环、手机建 Wi-Fi 直连组；HyperOS 蓝牙扫描被拦 |
 | [m2-real-bike-450rr.md](m2-real-bike-450rr.md) | 2026-12-09 | 凯越 450RR 曼岛一代实车：蓝牙配网、PXC 握手、约 70 秒稳定投屏、手动停止、熄火后退避重试 |
 | [kove-450r-2024-rider.md](kove-450r-2024-rider.md) | 2026-12-09 | 凯越 450R 24 款（亿连仪表）：车友实车验证（据用户告知与 CarWithin PR #298），MotoDeck 自己的日志待补 |
+| [landscape-letterbox.md](landscape-letterbox.md) | 2026-12-10 | 横屏虚拟屏高德 1.22 letterbox 死锁排查、高 dp 瞬时破局脉冲、全量 47 车型核查、预览比例同步与跨 DPI 布局边界 |
