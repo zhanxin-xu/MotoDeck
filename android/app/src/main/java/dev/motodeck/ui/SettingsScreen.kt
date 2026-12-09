@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+package dev.motodeck.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.motodeck.auto.AutoLaunch
+import dev.motodeck.check.RunChecks
+import dev.motodeck.client.DaemonClient
+import dev.motodeck.garage.Garage
+import dev.motodeck.launch.Launcher
+import dev.motodeck.launch.WifiState
+import dev.motodeck.session.ProjectionService
+
+/** 设置（交互设计第 9 节）。 */
+@Composable
+fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    BackHandler(onBack = onBack)
+    var tick by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose {} }
+    val daemon by DaemonClient.state.collectAsState()
+    val running = daemon?.let { DaemonClient.isCurrent(it) } == true
+    val launching by Starter.launching.collectAsState()
+    val display by ProjectionService.current.collectAsState()
+    val vehicles by Garage.vehicles.collectAsState()
+    var garage by remember { mutableStateOf(false) }
+    var confirmStop by remember { mutableStateOf(false) }
+    val missing = remember(tick) { RunChecks.requiredMissing(ctx) }
+    val networks = remember(tick) { AutoLaunch.knownNetworks(ctx).sorted() }
+    val currentKey = remember(tick) { WifiState.networkKey(ctx) }
+
+    Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TopBar("设置", onBack)
+
+        Section("车辆")
+        Entry("我的车辆", if (vehicles.isEmpty()) "还没有车" else "${vehicles.size} 台") {
+            if (vehicles.isEmpty()) open(Page.SelectModel) else garage = true
+        }
+
+        Section("检查")
+        Entry("运行检查", if (missing > 0) "$missing 项需要处理" else "全部满足", dot = missing > 0) { open(Page.RunCheck) }
+
+        Section("后台服务")
+        AutoLaunchBlock(tick) { tick++ }
+        Text("已记住的 Wi‑Fi（只在这些网络上自动启动）", fontSize = 13.sp, color = Moto.TextDim, modifier = Modifier.padding(top = 4.dp))
+        if (networks.isEmpty()) Text("还没有。在家里的 Wi‑Fi 上手动启动一次就会记住。", fontSize = 13.sp, color = Moto.TextDim)
+        networks.forEach { key ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(networkLabel(key) + if (key == currentKey) "（当前）" else "", Modifier.weight(1f), fontSize = 14.sp)
+                TextButton(onClick = { AutoLaunch.forgetNetwork(ctx, key); tick++ }) { Text("删除", color = Moto.TextDim) }
+            }
+        }
+        if (running) Entry("停止后台服务", "会关闭虚拟屏、断开仪表，关回临时打开的 USB 调试") { confirmStop = true }
+        else Entry(if (launching) "启动中…" else "启动后台服务", if (WifiState.isConnected(ctx)) "约 5 秒" else "需要连着 Wi‑Fi") {
+            if (!launching) Starter.launch(ctx)
+        }
+        Entry("重新配对", "配对失效时用") { open(Page.Pair) }
+
+        Section("显示")
+        Entry("添加快捷应用", null) { open(Page.AddApps) }
+        if (display != null) Entry("关闭虚拟屏", "上面的应用会退出，常驻通知消失") {
+            work { ProjectionService.closeDisplay(ctx) }
+        }
+
+        Section("帮助")
+        Entry("诊断与日志", "后台服务、调试开关、仪表连接的详细状态") { open(Page.Diagnostics) }
+
+        Section("关于")
+        val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
+        Text("MotoDeck $version\n开源许可：AGPL-3.0-only\n部分代码来自 CarWithin（xmz28，AGPL-3.0）", fontSize = 13.sp, color = Moto.TextDim)
+        Spacer(Modifier.height(16.dp))
+    }
+    if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
+    if (confirmStop) AlertDialog(
+        onDismissRequest = { confirmStop = false },
+        title = { Text("停止后台服务？") },
+        text = { Text("会关闭虚拟屏、断开仪表。本次开机内不再自动启动，要用时回到这里或主界面点「启动」。") },
+        confirmButton = { TextButton(onClick = {
+            confirmStop = false
+            work { ProjectionService.closeDisplay(ctx); Launcher.stop(ctx) }
+        }) { Text("停止") } },
+        dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("取消") } },
+    )
+}
+
+/** 记住的网络标识转成人能看懂的一行：没有定位权限读不到 Wi‑Fi 名称，只能显示网关或 BSSID。 */
+private fun networkLabel(key: String) = when {
+    key.startsWith("bssid:") -> "Wi‑Fi " + key.removePrefix("bssid:")
+    key.startsWith("gw4:") -> "网关 " + key.removePrefix("gw4:").substringBefore('/') + " 的 Wi‑Fi"
+    else -> key
+}
+
+@Composable
+private fun Section(title: String) = Text(title, fontSize = 13.sp, color = Moto.Accent, modifier = Modifier.padding(top = 14.dp))
+
+@Composable
+private fun Entry(title: String, sub: String?, dot: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp)
+            sub?.let { Text(it, fontSize = 12.sp, color = Moto.TextDim) }
+        }
+        if (dot) Box(Modifier.size(8.dp).clip(CircleShape).background(Moto.Red))
+        Text("  ›", color = Moto.TextDim)
+    }
+}

@@ -48,6 +48,7 @@ object DaemonClient {
                 synchronized(lock) { if (daemon?.asBinder() == binder) daemon = null }
                 _state.value = null
                 AppLog.i("⚠️ 守护进程已退出")
+                dev.motodeck.launch.Launcher.onDaemonDied(appContext)
             }, 0)
         }
         AppLog.i("收到守护进程 Binder")

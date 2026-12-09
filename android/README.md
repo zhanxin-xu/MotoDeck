@@ -30,6 +30,7 @@ adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motode
 | `PAIR_START`、`PAIR_CODE --es code 123456` | 开始配对、交配对码 |
 | `LAUNCH`、`STOP`、`HELLO` | 自连拉起、停止并恢复开关、握手 |
 | `PROJECT --es app <包名> --ez landscape true [--ei width 1280 --ei height 720 --ei dpi 160]`、`OPEN --es app <包名>`、`UNPROJECT` | 没有虚拟屏就建、有就调整尺寸，再打开 App；`OPEN` 只在现有虚拟屏上切应用；`UNPROJECT` 关闭虚拟屏 |
+| `ONBOARDING_RESET`、`ONBOARDING_DONE` | 从第 1 步重新走引导（只清引导进度，不清配对）/ 标记引导完成 |
 | `GARAGE_ADD [--es address AA:BB:..] [--es name KY..]`、`GARAGE_CLEAR`、`FAKE_DISCONNECT` | 不连接直接保存一台车 / 删除全部车辆 / 模拟投屏中仪表断开，用来检查界面和通知 |
 | `SCREEN_APP`、`REOPEN` | 打印虚拟屏上应用的状态（显示中 / 已切到手机上 / 已退出）；放回虚拟屏 |
 | `RESIZE --ei width 640 --ei height 352 --ei dpi 93` | 就地调整当前虚拟屏尺寸（不重建） |

@@ -66,6 +66,7 @@ import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.ClusterSession
 import dev.motodeck.garage.ClusterConnect
 import dev.motodeck.garage.Garage
+import dev.motodeck.check.RunChecks
 import dev.motodeck.dock.LandscapeMode
 import dev.motodeck.dock.QuickApps
 import dev.motodeck.launch.AppLog
@@ -147,6 +148,11 @@ fun MainScreen(open: (Page) -> Unit) {
     val wifi = remember(tick) { WifiState.isConnected(ctx) }
 
     val running = daemon?.let { DaemonClient.isCurrent(it) } == true
+    // 运行检查：回到 App 时重检（tick 每 2 秒变一次，也覆盖从系统设置返回）
+    val checks = remember(tick) { RunChecks.all(ctx) }
+    val missing = checks.count { it.group == RunChecks.Group.REQUIRED && !it.ok }
+    val outdoorTip = checks.firstOrNull { it.group == RunChecks.Group.OUTDOOR && !it.ok && it.id != RunChecks.Id.USB_DEBUG }
+        ?.let { "出门前还有一项没设置：${it.title}" }
     val ready = when {
         launching -> Ready.Starting
         !running -> Ready.NotRunning
@@ -158,8 +164,13 @@ fun MainScreen(open: (Page) -> Unit) {
         Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        StatusBar(ready, onSettings = { open(Page.Diagnostics) })
-        if (ready == Ready.WifiOnly) Banner("USB 调试是关的，离开 Wi‑Fi 后后台服务会停止", Moto.Yellow)
+        StatusBar(ready, onSettings = { open(Page.Settings) })
+        // 提示条（交互设计 3.3）：必需项红色；只有出门前就绪项时黄色，可以关掉，本次打开 App 内不再提示
+        if (missing > 0) Banner("有 $missing 项设置需要处理", Moto.Red, "去处理") { open(Page.RunCheck) }
+        else if (ready == Ready.WifiOnly) Banner("USB 调试是关的，离开 Wi‑Fi 后后台服务会停止", Moto.Yellow, "保持运行") {
+            work { if (!Launcher.keepAlive(ctx)) AppLog.i("保持运行：没有打开 USB 调试") }
+        }
+        else if (outdoorTip != null && !OutdoorTip.dismissed) Banner(outdoorTip, Moto.Yellow, "知道了") { OutdoorTip.dismissed = true; tick++ }
         launchError?.let { if (!running && !launching) Banner(it, Moto.Red) }
         ScreenArea(display, running, onFullscreen = { open(Page.Fullscreen) })
         VehicleRow(current?.name, phase, cluster?.streamingSince ?: 0L, disconnected, tick) {
@@ -171,7 +182,7 @@ fun MainScreen(open: (Page) -> Unit) {
         }
         Dock(display, onAdd = { open(Page.AddApps) })
         Spacer(Modifier.weight(1f))
-        MainButton(ready, wifi, phase, disconnected, lastEnd?.reconnectFailed == true, current?.id, current?.profile?.link?.prepareHint, open)
+        MainButton(ready, wifi, phase, disconnected, lastEnd?.reconnectFailed == true, current?.id, current?.profile?.link?.prepareHint, missing > 0, open)
         Spacer(Modifier.height(8.dp))
     }
     if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
@@ -195,15 +206,19 @@ private fun StatusBar(ready: Ready, onSettings: () -> Unit) {
     }
 }
 
+/** 出门前就绪的黄色提示条：关掉后本次打开 App 内不再提示（进程内记住）。 */
+private object OutdoorTip { var dismissed = false }
+
 @Composable
-private fun Banner(text: String, color: Color) {
+private fun Banner(text: String, color: Color, action: String? = null, onAction: () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.12f)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("⚠", color = color)
         Spacer(Modifier.size(8.dp))
-        Text(text, fontSize = 13.sp, color = Moto.Text)
+        Text(text, Modifier.weight(1f), fontSize = 13.sp, color = Moto.Text)
+        if (action != null) TextButton(onClick = onAction) { Text(action, fontSize = 13.sp, color = color) }
     }
 }
 
@@ -439,12 +454,15 @@ private fun AddCell(onAdd: () -> Unit) {
 
 @Composable
 private fun MainButton(
-    ready: Ready, wifi: Boolean, phase: ClusterSession.Phase?, disconnected: Boolean, retryFailed: Boolean, vehicleId: String?, hint: String?, open: (Page) -> Unit,
+    ready: Ready, wifi: Boolean, phase: ClusterSession.Phase?, disconnected: Boolean, retryFailed: Boolean, vehicleId: String?, hint: String?,
+    needsSetup: Boolean, open: (Page) -> Unit,
 ) {
     val ctx = LocalContext.current
     val hasCluster = phase != null && phase != ClusterSession.Phase.ENDED
     val streaming = phase == ClusterSession.Phase.STREAMING
     val (label, enabled, action) = when {
+        // 必需项没满足：去处理（交互设计 3.3）；但正在投屏 / 仪表已断开时不抢主按钮
+        needsSetup && !hasCluster && !disconnected -> Triple("去处理", true) { open(Page.RunCheck) }
         ready == Ready.Starting -> Triple("启动中…", false) {}
         ready == Ready.NotRunning && wifi -> Triple("启动", true) { Starter.launch(ctx) }
         ready == Ready.NotRunning -> Triple("打开 Wi‑Fi 设置", true) {

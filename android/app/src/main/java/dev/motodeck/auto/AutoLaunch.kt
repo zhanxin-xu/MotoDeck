@@ -57,6 +57,14 @@ object AutoLaunch {
         AppLog.i("记住可自动拉起的网络 $key")
     }
 
+    fun forgetNetwork(ctx: Context, key: String) {
+        prefs(ctx).edit().putStringSet(KEY_NETWORKS, knownNetworks(ctx) - key).apply()
+        AppLog.i("不再自动拉起的网络 $key")
+    }
+
+    /** 本次开机是否手动停止过（停止后本次开机不再自动启动）。 */
+    fun stoppedThisBoot(ctx: Context) = prefs(ctx).getInt(KEY_STOPPED_BOOT, -2) == bootCount(ctx)
+
     /** 用户手动启动成功：撤销本次开机的「手动停止过」，并记住这个网络。 */
     fun onManualLaunchOk(ctx: Context, networkKey: String?) {
         prefs(ctx).edit().remove(KEY_STOPPED_BOOT).apply()

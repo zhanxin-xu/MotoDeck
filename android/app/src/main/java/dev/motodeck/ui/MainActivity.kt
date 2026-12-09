@@ -30,6 +30,10 @@ sealed interface Page {
     data object SelectModel : Page
     data class Connect(val mode: ConnectMode) : Page
     data class VehicleSettings(val id: String) : Page
+    data object Guide : Page
+    data object RunCheck : Page
+    data object Pair : Page
+    data object Settings : Page
 }
 
 /** 连接页的三种用途（交互设计 7.3）。 */
@@ -57,7 +61,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             MotoTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    var page by remember { mutableStateOf<Page>(Page.Main) }
+                    // 引导没做完就从没完成的那一步继续（交互设计 4.8）
+                    var page by remember { mutableStateOf<Page>(if (Onboarding.load(this) == Onboarding.Step.DONE) Page.Main else Page.Guide) }
                     val back = { page = Page.Main }
                     when (val p = page) {
                         Page.Main -> MainScreen(open = { page = it })
@@ -67,6 +72,10 @@ class MainActivity : ComponentActivity() {
                         Page.SelectModel -> SelectModelScreen(onBack = back, onPick = { page = Page.Connect(ConnectMode.Add(it)) })
                         is Page.Connect -> ConnectScreen(p.mode, onBack = back)
                         is Page.VehicleSettings -> VehicleSettingsScreen(p.id, open = { page = it }, onBack = back)
+                        Page.Guide -> GuideScreen(open = { page = it })
+                        Page.RunCheck -> RunCheckScreen(guide = false, open = { page = it }, onBack = back)
+                        Page.Pair -> PairScreen(guide = false, onBack = back, onPaired = { Starter.launch(this); page = Page.Main })
+                        Page.Settings -> SettingsScreen(open = { page = it }, onBack = back)
                     }
                 }
             }

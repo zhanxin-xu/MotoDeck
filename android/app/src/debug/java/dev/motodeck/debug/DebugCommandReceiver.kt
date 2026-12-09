@@ -73,6 +73,9 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "OPEN" -> ProjectionService.openApp(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: return) ?: return, i.getBooleanExtra("landscape", true))
             "UNPROJECT" -> ProjectionService.closeDisplay(ctx)
             "REOPEN" -> ProjectionService.reopen(ctx)
+            // 引导：ONBOARDING_RESET 从第 1 步重新走（只清引导进度，不清配对）；ONBOARDING_DONE 标记完成
+            "ONBOARDING_RESET" -> dev.motodeck.ui.Onboarding.reset(ctx)
+            "ONBOARDING_DONE" -> dev.motodeck.ui.Onboarding.set(ctx, dev.motodeck.ui.Onboarding.Step.DONE)
             // 车辆：GARAGE_ADD --es address AA:BB.. --es name KY..（不连接，直接保存，测界面用）；GARAGE_CLEAR 删除全部
             "GARAGE_ADD" -> dev.motodeck.garage.Garage.addOrSwitch(i.getStringExtra("vehicle") ?: Vehicles.KOVE_450RR_MAN_ISLAND_1.id,
                 EasyConnBleLink.Device(i.getStringExtra("address") ?: "00:11:22:33:44:55", i.getStringExtra("name") ?: "KYTEST"))

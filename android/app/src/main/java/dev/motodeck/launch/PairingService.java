@@ -110,8 +110,9 @@ public class PairingService extends Service {
                     boolean ok = MotoAdbManager.get(this).pair("127.0.0.1", port, code);
                     if (ok) {
                         paired = true;
+                        Pairing.onPairingSucceeded(this);
                         AppLog.i("✅ 配对成功（端口 " + port + "）。系统「已配对的设备」里应出现 MotoDeck");
-                        notifyText("配对成功", "现在可以回到 MotoDeck 启动守护进程");
+                        notifyText("配对成功，点此返回", "回到 MotoDeck 会自动启动后台服务");
                         SystemClock.sleep(4000);
                         stopForeground(STOP_FOREGROUND_REMOVE);
                         stopSelf();

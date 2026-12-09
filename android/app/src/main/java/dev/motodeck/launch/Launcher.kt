@@ -60,6 +60,7 @@ object Launcher {
                 try {
                     if (adb.connect("127.0.0.1", p) || adb.isConnected) { port = p; break }
                 } catch (e: AdbPairingRequiredException) {
+                    Pairing.markUnpaired(ctx)
                     return fail("还没有配对：先在 App 里点「配对」")
                 } catch (e: Exception) {
                     AppLog.e("127.0.0.1:$p 连接失败", e)
@@ -81,6 +82,8 @@ object Launcher {
             val info = DaemonClient.hello()
             if (!DaemonClient.isCurrent(info)) return fail("守护进程版本不一致")
             ok = true
+            Pairing.markPaired(ctx)
+            keepAliveWith(t)
             val key = WifiState.networkKey(ctx)
             if (interactive) AutoLaunch.onManualLaunchOk(ctx, key) else key?.let { AutoLaunch.rememberNetwork(ctx, it) }
             return Result.Ok("守护进程已启动（${SystemClock.elapsedRealtime() - t0}ms）").also { AppLog.i("✅ ${it.message}") }
@@ -110,6 +113,41 @@ object Launcher {
             SystemClock.sleep(500)
         }
         return false
+    }
+
+    /**
+     * USB 保活（白皮书 8.3 第四行、交互设计 4.2）：守护进程只靠无线调试活着时，离开 Wi‑Fi 系统会关掉无线调试、
+     * 守护进程随之退出。这里临时打开 USB 调试并记账，停止服务（或守护进程退出）时关回。
+     * 不改无线调试：用户自己打开的无线调试保持原样（交互设计 Q3 待确认）。
+     * @return 是否打开了；USB 调试本来就开着、或没有权限时返回 false
+     */
+    @Synchronized
+    fun keepAlive(ctx: Context): Boolean = keepAliveWith(DebugToggles(ctx))
+
+    private fun keepAliveWith(t: DebugToggles): Boolean {
+        if (!DaemonClient.isAlive()) return false
+        // 拉起已经成功，这里出错不能让整次拉起算失败
+        return runCatching { t.turnOnTemporarily(DebugToggles.USB) }
+            .onFailure { AppLog.e("USB 保活失败", it) }.getOrDefault(false)
+    }
+
+    /** USB 调试是不是 App 临时打开的（自动启动要求用户自己常开它，交互设计 4.6）。 */
+    fun usbIsTemporary(ctx: Context): Boolean = DebugToggles(ctx).pending(DebugToggles.USB)
+
+    /**
+     * 守护进程意外退出（不是 [stop]）后：等一会儿看是不是马上被重新拉起（如 App 升级），
+     * 没有就把临时打开的 USB 调试关回，不让它一直开着。
+     */
+    fun onDaemonDied(ctx: Context) {
+        Thread({
+            synchronized(this) {
+                val t = DebugToggles(ctx)
+                if (!t.pending(DebugToggles.USB)) return@Thread
+                if (DaemonClient.await(8000)) return@Thread
+                AppLog.i("守护进程已退出，关回临时打开的 USB 调试")
+                t.restore(DebugToggles.USB)
+            }
+        }, "usb-restore").apply { isDaemon = true }.start()
     }
 
     /** 停止守护进程并恢复账上剩下的开关（USB 调试）。本次开机内不再自动拉起。 */
