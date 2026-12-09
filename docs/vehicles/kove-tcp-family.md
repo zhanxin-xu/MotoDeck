@@ -7,7 +7,7 @@
 来源：
 - CarWithin（xmz28，AGPL-3.0）上游 `4e2ebf2` 的 `Kove450RRConnection.java`、`MirrorSession.java`（`kove.start()`、`kove.tick()`、`kove.send()`，编码器对凯越用 Main 档）、`StreamProfile.java`（`kove450RR()`、`kove800XHard()`）、`InstrumentOutput.kt`（`KOVE_450RR_MAN_ISLAND_2`、`KOVE_800X_HARD`、`apGateway`、`matches()`）、`ProjectionService.kt`（`connectInstrumentAp()`、`displayArea()`），测试 `ProfileTest.java`（两项）、`BmsMeterProtocolTest.kt`（`hardVideoPacket`）。#271~#280 没有改动这些部分。
 - 另取了 iOS 版的字节夹具：`Tools/Kove450RRSmoke.swift`（`fixtures()`、`lengthBoundaries()` 里 Android 版同样适用的用例），以及 `docs/凯越450RR曼岛II-协议分析与实现.md` 里原厂仪表的完整 `OK`。
-- `Kove450RRConnection.java` 注明基于 CarWithin iOS 1.0.8 的 `Kove450RRConnection` / `Kove450RRProtocol`（CarWithin 自己按原厂 App 抓包写的，没有第三方来源）。`koveHard` 分支（EY `activate`、整帧封装、每 30 帧报尺寸）按 CarWithin Android 的 `THIRD_PARTY_NOTICES.md` 参考了 iOS 1.0.9 的 `Kove800XEYOutput.swift`，后者改写自 [xxjtong/carwithin-kove](https://github.com/xxjtong/carwithin-kove/tree/e4c86510ca153a6c58661fb8ad434fca511242ac)（AGPL-3.0-only）。
+- `Kove450RRConnection.java` 注明基于 CarWithin iOS 1.0.8 的 `Kove450RRConnection` / `Kove450RRProtocol`（CarWithin 按原厂 App 抓包写的；CarWithin 的第三方声明里没有为它登记第三方来源）。`koveHard` 分支（EY `activate`、整帧封装、每 30 帧报尺寸）按 CarWithin Android 的 `THIRD_PARTY_NOTICES.md` 参考了 iOS 1.0.9 的 `Kove800XEYOutput.swift`，后者改写自 [xxjtong/carwithin-kove](https://github.com/xxjtong/carwithin-kove/tree/e4c86510ca153a6c58661fb8ad434fca511242ac)（AGPL-3.0-only）。
 - CarWithin 收录的 KoveMirror（MIT）只用于 800X 2024 旅行版（iOS 的 `Kove24*`），Android 版没有这款车，MotoDeck 也没有引入，所以不需要附 MIT 许可。
 
 ## 代码在哪

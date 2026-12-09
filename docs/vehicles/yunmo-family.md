@@ -27,7 +27,7 @@ CarWithin 的这部分移植自 MOTO-HUB，MotoDeck 再从 CarWithin 的 Android
 
 ## 握手与推送
 
-字节都来自 `YunmoConnection.java`；多字节字段除 JPEG 扩展头是小端外都是大端。
+字节都来自 `YunmoConnection.java`；帧外壳里的长度和仪表报的尺寸是大端；JPEG 扩展头的各字段和确认帧里的帧序号是小端。
 
 | 步骤 | 内容 |
 |---|---|
