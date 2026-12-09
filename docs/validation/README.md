@@ -8,3 +8,4 @@
 | [m0-selflaunch.md](m0-selflaunch.md) | 2026-12-09 | M0：不接电脑，本机配对、自连 adb、拉起守护进程并恢复调试开关 |
 | [m1-skeleton.md](m1-skeleton.md) | 2026-12-09 | M1：正式工程骨架（Binder 接口、建屏投屏、注入、清理）与开机后自动拉起 |
 | [m2-cluster-port.md](m2-cluster-port.md) | 2026-12-09 | M2：凯越 450RR 曼岛一代移植（实车前）：单元测试、假仪表回环、手机建 Wi-Fi 直连组；HyperOS 蓝牙扫描被拦 |
+| [m2-real-bike-450rr.md](m2-real-bike-450rr.md) | 2026-12-09 | 凯越 450RR 曼岛一代实车：蓝牙配网、PXC 握手、约 70 秒稳定投屏、手动停止、熄火后退避重试 |
