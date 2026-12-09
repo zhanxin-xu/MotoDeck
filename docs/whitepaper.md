@@ -401,7 +401,7 @@ flowchart LR
 | 连接 | `dev.motodeck.cluster.link` | 找到仪表并建立网络，交出 `ClusterRoute`（本机接口、本机地址、仪表地址） |
 | 协议族 | `dev.motodeck.cluster.protocol` | 握手、媒体协商、保活、按仪表节奏发帧；接口 `ClusterProtocol` |
 | 编码 | `dev.motodeck.cluster.video` | 按仪表协商的尺寸建 H.264 编码器，按帧率重复送最新一帧（仪表逐帧拉取，画面不变时也要有帧） |
-| 编排 | `dev.motodeck.cluster.ClusterSession` + `session.ProjectionService` | 虚拟屏与仪表会话生命周期分开：`ensureDisplay` 没有就建、有就调整到仪表分辨率（见下）→ 连接 → 协议 → 编码循环；仪表协商的尺寸与配置不同时就地调整虚拟屏；仪表会话任一环节失败只结束会话并释放热点，虚拟屏和应用保留，直到「关闭虚拟屏」、停止后台服务或守护进程退出。虚拟屏存在期间前台服务常驻一条低优先级通知（交互设计 5.5） |
+| 编排 | `dev.motodeck.cluster.ClusterSession` + `session.ProjectionService` | 虚拟屏与仪表会话生命周期分开：`ensureDisplay` 没有就建、有就调整到仪表分辨率（见下）→ 连接 → 协议 → 编码循环；仪表协商的尺寸与配置不同时就地调整虚拟屏；仪表会话任一环节失败只结束会话并释放热点，虚拟屏和应用保留，直到「关闭虚拟屏」、停止后台服务或守护进程退出。虚拟屏存在期间前台服务常驻一条低优先级通知（交互设计 5.5）。分级重连：画面推送断了而连接层还在时，按车辆配置 `reconnect` 退避自动重新握手；连接层断了（如熄火）结束会话，界面和通知给「重新连接」，按绑定的蓝牙地址直连 |
 
 第一版画面走 `ImageReader` → Bitmap → GL → 编码器（第 5 节），不做零拷贝。
 
@@ -444,7 +444,8 @@ CarWithin 里其他用 PXC 的车（台铃、极核、本田、春风、升仕�
 | PXC 帧格式 | `protocol/pxc/PxcFraming.kt` | 单元测试：分片、心跳字节、仪表标记位、坏长度、半个帧头 |
 | PXC 会话 | `protocol/pxc/PxcSession.kt` | 单元测试：本机回环上的假仪表按实车时序跑完唤醒、身份（验签）、授权、显示参数、媒体协商、开流、时间同步、拉帧、两次 SWITCH_FRONT、P2C 心跳 |
 | 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测（当时虚拟屏为 1280×704，现已改为原生 640×352）：→ 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |
-| 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、调试界面「仪表」一栏 | 编译通过，待实车 |
+| 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、`ui/`（主界面、连接页、车辆） | 不连仪表的部分手机自测通过（验证记录 #12~#40）；出画面、重新握手、熄火后重新连接待实车 |
+| 保存的车辆 | `garage/Garage.kt`、`garage/ClusterConnect.kt` | 车辆 = 车型 + 绑定的仪表 + 显示大小；第一次连接出画面才保存；已绑定时按蓝牙地址直连不扫描。手机自测 ✅ |
 
 HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck 发起的扫描会被拒（日志 `MIUI PERMISSION DENIED`），解锁后正常。用户在解锁状态下点扫描不受影响；以后做锁屏自动重连时要考虑这一点。详见 [验证记录](validation/m2-cluster-port.md)。
 

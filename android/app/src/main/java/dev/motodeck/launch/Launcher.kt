@@ -134,6 +134,10 @@ object Launcher {
     /** USB 调试是不是 App 临时打开的（自动启动要求用户自己常开它，交互设计 4.6）。 */
     fun usbIsTemporary(ctx: Context): Boolean = DebugToggles(ctx).pending(DebugToggles.USB)
 
+    /** 「设为常开」：App 临时打开的 USB 调试交给用户，停止服务时不再关回。 */
+    @Synchronized
+    fun adoptUsb(ctx: Context) = DebugToggles(ctx).forget(DebugToggles.USB)
+
     /**
      * 守护进程意外退出（不是 [stop]）后：等一会儿看是不是马上被重新拉起（如 App 升级），
      * 没有就把临时打开的 USB 调试关回，不让它一直开着。
@@ -143,6 +147,9 @@ object Launcher {
             synchronized(this) {
                 val t = DebugToggles(ctx)
                 if (!t.pending(DebugToggles.USB)) return@Thread
+                // 退出时 USB 调试已经是关的（多半是用户自己关的）：立刻销账，以用户为准；
+                // 不能等 8 秒后再看，那时用户可能又自己打开了，会被我们误关
+                if (t.get(DebugToggles.USB) == 0) { t.restore(DebugToggles.USB); return@Thread }
                 if (DaemonClient.await(8000)) return@Thread
                 AppLog.i("守护进程已退出，关回临时打开的 USB 调试")
                 t.restore(DebugToggles.USB)

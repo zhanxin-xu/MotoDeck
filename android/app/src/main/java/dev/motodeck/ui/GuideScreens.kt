@@ -127,6 +127,8 @@ fun RunCheckScreen(guide: Boolean, open: (Page) -> Unit, onBack: (() -> Unit)?, 
         when (item.id) {
             RunChecks.Id.PAIRED -> { walking = null; open(Page.Pair) }
             RunChecks.Id.AUTO_LAUNCH -> { AutoLaunch.setEnabled(ctx, true); tick++ }
+            RunChecks.Id.USB_DEBUG -> if (Launcher.usbIsTemporary(ctx)) { Launcher.adoptUsb(ctx); tick++ }
+                else RunChecks.intentFor(ctx, item.id)?.let { RunChecks.open(ctx, it) }
             else -> RunChecks.intentFor(ctx, item.id)?.let { RunChecks.open(ctx, it) }
         }
     }
@@ -192,7 +194,9 @@ private fun CheckRow(item: RunChecks.Item, onAction: () -> Unit, onConfirm: () -
         if (!item.ok && item.action != null) {
             Column(horizontalAlignment = Alignment.End) {
                 TextButton(onClick = onAction) { Text(item.action) }
-                if (item.manual) TextButton(onClick = onConfirm) { Text("我已打开", color = Moto.TextDim, fontSize = 13.sp) }
+                if (item.manual) TextButton(onClick = onConfirm) {
+                    Text(if (item.id == RunChecks.Id.MIUI_NOTIF_STYLE) "我已改好" else "我已打开", color = Moto.TextDim, fontSize = 13.sp)
+                }
             }
         }
     }
@@ -313,10 +317,12 @@ internal fun AutoLaunchBlock(tick: Int, changed: () -> Unit) {
             Switch(checked = enabled, onCheckedChange = { AutoLaunch.setEnabled(ctx, it); changed() })
         }
         Cond(usbOn && !usbTemp, when {
-            usbOn && usbTemp -> "USB 调试现在是 App 临时打开的。自动启动需要你自己把它设为常开"
+            usbOn && usbTemp -> "USB 调试现在是 App 临时打开的，停止服务时会关回。自动启动需要它常开"
             usbOn -> "USB 调试保持打开"
             else -> "USB 调试保持打开（现在是关的）"
-        }) { RunChecks.open(ctx, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+        }, fixLabel = if (usbOn && usbTemp) "设为常开" else "去设置") {
+            if (usbOn && usbTemp) { Launcher.adoptUsb(ctx); changed() } else RunChecks.open(ctx, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        }
         if (RunChecks.isXiaomi) {
             val ok = RunChecks.confirmed(ctx, RunChecks.Id.MIUI_AUTOSTART)
             Cond(ok, "小米：允许 MotoDeck 自启动", onFix = { RunChecks.intentFor(ctx, RunChecks.Id.MIUI_AUTOSTART)?.let { RunChecks.open(ctx, it) } },
@@ -328,11 +334,11 @@ internal fun AutoLaunchBlock(tick: Int, changed: () -> Unit) {
 }
 
 @Composable
-private fun Cond(ok: Boolean, text: String, onFix: (() -> Unit)? = null, onConfirm: (() -> Unit)? = null) {
+private fun Cond(ok: Boolean, text: String, fixLabel: String = "去设置", onConfirm: (() -> Unit)? = null, onFix: (() -> Unit)? = null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (ok) "✓" else "○", Modifier.width(22.dp), color = if (ok) Moto.Green else Moto.Gray)
         Text(text, Modifier.weight(1f), fontSize = 13.sp, color = if (ok) Moto.Text else Moto.TextDim)
-        if (!ok && onFix != null) TextButton(onClick = onFix) { Text("去设置", fontSize = 13.sp) }
+        if (!ok && onFix != null) TextButton(onClick = onFix) { Text(fixLabel, fontSize = 13.sp) }
         if (!ok && onConfirm != null) TextButton(onClick = onConfirm) { Text("我已打开", fontSize = 13.sp, color = Moto.TextDim) }
     }
 }

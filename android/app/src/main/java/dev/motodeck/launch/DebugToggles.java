@@ -71,6 +71,13 @@ public final class DebugToggles {
 
     boolean pending(String key) { return journal.getBoolean(key, false); }
 
+    /** 用户要把临时打开的开关当成自己的：只删账，不动开关，以后也不再关回。 */
+    void forget(String key) {
+        if (!journal.getBoolean(key, false)) return;
+        journal.edit().remove(key).commit();
+        AppLog.i(label(key) + " 改为用户常开，不再恢复");
+    }
+
     boolean hasPending() { return pending(USB) || pending(WIFI); }
 
     public String describe() {

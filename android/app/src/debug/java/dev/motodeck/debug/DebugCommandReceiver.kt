@@ -74,6 +74,8 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "UNPROJECT" -> ProjectionService.closeDisplay(ctx)
             "REOPEN" -> ProjectionService.reopen(ctx)
             // 引导：ONBOARDING_RESET 从第 1 步重新走（只清引导进度，不清配对）；ONBOARDING_DONE 标记完成
+            // 运行检查：REVOKE_CHECK --es id MIUI_NOTIF_STYLE 撤销一项手动确认（只改 App 自己的记录），检查「去处理」
+            "REVOKE_CHECK" -> dev.motodeck.check.RunChecks.revoke(ctx, dev.motodeck.check.RunChecks.Id.valueOf(i.getStringExtra("id") ?: "MIUI_NOTIF_STYLE"), "debug")
             "ONBOARDING_RESET" -> dev.motodeck.ui.Onboarding.reset(ctx)
             "ONBOARDING_DONE" -> dev.motodeck.ui.Onboarding.set(ctx, dev.motodeck.ui.Onboarding.Step.DONE)
             // 车辆：GARAGE_ADD --es address AA:BB.. --es name KY..（不连接，直接保存，测界面用）；GARAGE_CLEAR 删除全部

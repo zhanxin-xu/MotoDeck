@@ -97,7 +97,7 @@ object RunChecks {
                     usbOn -> "离开 Wi‑Fi 后后台服务也能继续运行"
                     else -> "关着时离开 Wi‑Fi 后后台服务会停止，开机也不会自动启动"
                 },
-                usbOn && !usbTemp, action = "去打开"))
+                usbOn && !usbTemp, action = if (usbOn && usbTemp) "设为常开" else "去打开"))
             add(Item(Id.AUTO_LAUNCH, Group.OUTDOOR, "开机自动启动", "手机重启后连上记住的 Wi‑Fi 自动启动后台服务",
                 AutoLaunch.isEnabled(ctx), action = "开启"))
             if (isXiaomi) {
@@ -108,8 +108,24 @@ object RunChecks {
         }
     }
 
-    /** 小米「USB 调试（安全设置）」：true / false；读不到返回 null。 */
-    private fun miuiAdbInput(): Boolean? = runCatching {
+    /**
+     * 小米「USB 调试（安全设置）」：true / false；读不到返回 null。
+     * 主界面每 2 秒重检一次，不能每次都在主线程起 getprop 进程：第一次同步读，之后过期了在后台刷新、先用旧值。
+     */
+    @Volatile private var adbInput: Boolean? = null
+    @Volatile private var adbInputAt = 0L
+    @Volatile private var adbInputRefreshing = false
+    private fun miuiAdbInput(): Boolean? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (adbInputAt == 0L) { adbInput = readAdbInput(); adbInputAt = now }
+        else if (now - adbInputAt > 5_000 && !adbInputRefreshing) {
+            adbInputRefreshing = true
+            Thread({ adbInput = readAdbInput(); adbInputAt = android.os.SystemClock.elapsedRealtime(); adbInputRefreshing = false }, "getprop").start()
+        }
+        return adbInput
+    }
+
+    private fun readAdbInput(): Boolean? = runCatching {
         val p = ProcessBuilder("getprop", "persist.security.adbinput").redirectErrorStream(true).start()
         val v = p.inputStream.bufferedReader().readText().trim()
         p.waitFor()
@@ -127,8 +143,9 @@ object RunChecks {
             Id.DEV_OPTIONS -> Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
             Id.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
             Id.MIUI_NOTIF_STYLE -> Intent(Settings.ACTION_SETTINGS)
-            Id.MIUI_USB_SECURITY, Id.USB_DEBUG -> Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            Id.MIUI_USB_SECURITY -> Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
             Id.MIUI_AUTOSTART -> Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"))
+            Id.USB_DEBUG -> if (Launcher.usbIsTemporary(ctx)) null else Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
             Id.PAIRED, Id.AUTO_LAUNCH, Id.NEARBY -> null
         }
     }
