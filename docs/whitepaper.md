@@ -99,6 +99,7 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 | `releaseDisplay` | displayId | — |
 | `startActivity` | displayId、组件名 | `am start` 的输出；只能启动到本 App 建的屏上。应用正在手机上时，系统会把整个任务移到虚拟屏（「放回仪表」就是再调一次） |
 | `getTopActivity` | displayId（本 App 建的屏或 0） | 该屏最上面可见任务的顶层 Activity，没有时为空串；反射 `IActivityTaskManager.getAllRootTaskInfosOnDisplay`，失败时解析 `am stack list`。App 每 2 秒查一次，判断应用是否被移到手机上或已退出。协议版本 4 起提供 |
+| `isDisplayLetterboxed` | displayId | 解析 `dumpsys activity activities` 判断指定屏最顶层 Activity 是否处于竖屏 letterbox（`areBoundsLetterboxed=true`），用于触发横屏破局脉冲（6.2）。协议版本 5 起提供 |
 | `injectMotion` / `injectKey` | displayId、`MotionEvent` / `KeyEvent` | 是否成功；只能注入到本 App 建的屏上 |
 | `setLandscapeCompat` | 包名、开 / 关 | 只操作 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 这一个兼容开关（6.2）。开：已开着就什么都不做，否则打开（仅这一次会结束该应用）；关 = reset 回默认（会结束该应用）。协议版本 3 起开关长期保持 |
 | `setImePolicy` | 屏 id、策略（0 虚拟屏 / 1 手机主屏 / 2 不显示） | 输入法显示在哪（6.3）；建屏时默认 1。协议版本 2 起提供 |
@@ -162,8 +163,12 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
 | 1280×720 / 192、184、176、170dpi；1920×600 / 160dpi | 600~678 | 竖屏 letterbox（1920×600 对角线 12.6 寸也一样，只看最短边） |
 | 1280×720 / 168、166、165、162、160dpi；640×352 / 80、78dpi | 686~722 | 横屏铺满 |
 
-- 分界在 sw 678~686dp 之间，所以规则改为 sw ≥ 720（留余量）。600dp 不够：系统并没有在 600dp 的虚拟屏上忽略高德的竖屏要求；`OVERRIDE_ANY_ORIENTATION_TO_USER` 兼容项也试过，无效（已恢复）。
-- **只在进程启动时判断一次**：高德在 160dpi 下启动后原地调到 192dpi，同一进程仍横屏。早先 M2 第 17 项「1280×720 上运行的高德就地调到 640×352 / 93dpi」看到横屏，就是这个原因，93dpi 实际不成立。
+- 分界在 sw 678~686dp 之间（实测阈值 `sw ≥ 686dp`），所以规则改为 `sw ≥ 720`（留余量）。600dp 不够：系统并没有在 600dp 的虚拟屏上忽略高德的竖屏要求；`OVERRIDE_ANY_ORIENTATION_TO_USER` 与 `wm set-ignore-orientation-request -d <id> true` 也试过，均无效。
+- **2026-12-10 实机根因与「高 dp 瞬时破局脉冲」修复**（小米 17 Pro / Android 17 / HyperOS 4，高德 `17.05.0.2005`）：
+  - **为什么热启动、手机↔虚拟屏切换或连车前后改分辨率后仍会卡竖屏？** 即使开了 `UNIVERSAL_RESIZABLE_BY_DEFAULT`，高德在手机主屏（display 0）打开后或从竖屏切过来时，Activity 仍带着 `overrideOrientation=SCREEN_ORIENTATION_PORTRAIT`。迁入横屏虚拟屏（例如 640×352/78dpi，满屏 `sw = 722dp`）后，Android / HyperOS 先按 `fixedOrientationLetterboxAspectRatio = 1.22` 把它裁成居中竖条（`Rect(176, 0 - 465, 352)`，实际宽度 `289px`），应用收到的配置变成 **`sw = 722 / 1.22 = 593dp`（1280×720/160dpi 下为 `590dp`）**。因为 `593dp < 686dp`，高德判断自己在手机上、继续保持 `SCREEN_ORIENTATION_PORTRAIT`，形成**系统 letterbox ↔ 高德不解锁的死锁**。
+  - **破局方案（高 dp 瞬时破局脉冲）**：不杀进程、不断导航、不换编码器 `Surface`。应用启动或虚拟屏 `resize` 后，App 异步查询守护进程 `isDisplayLetterboxed(displayId)`；**只有确实检测到 letterbox 时**才触发一次纯 DPI 脉冲——像素宽高不变，仅把 DPI 临时压低到 `sw ≥ 880dp`（`DisplaySpec.LETTERBOX_BREAKOUT_DP`，使 1.22 裁切后的宽度仍 `≥ 880 / 1.22 = 721dp > 686dp`），保持约 650ms 让高德收到大屏配置并主动切回 `SCREEN_ORIENTATION_UNSPECIFIED` 铺满横屏，再立即恢复原 DPI（字号不缩水、横屏保持不变）。已正常横屏的应用完全不触发，零闪烁。
+  - **保守触发策略（防纯竖屏应用闪烁）**：仅对已知具备平板横屏布局的白名单应用（当前为高德 `com.autonavi.minimap`）在「自动」模式下启用破局脉冲；其他应用在「自动」模式下永不脉冲，避免无横屏布局的纯竖屏应用出现无意义闪烁；若遇到未收录的同类应用，长按快捷应用图标将横屏铺满设为「总是」即可手动启用脉冲，设为「关闭」则一律不脉冲。
+  - **全部 47 款已支持车型尺寸核查**：5 款竖屏仪表（448×736 ~ 600×1024，`sw = 360dp`）按竖屏手机布局，不触发脉冲；其余 42 款横屏仪表（最小首驱 4.3 寸 `480×208 / 46dpi`，最大 `2048×968`，宽高比 `1.17 ~ 2.31` 均未超过高德 `maxAspectRatio = 2.5`）的脉冲 DPI 落在 `37 ~ 176`（守护进程与 `DisplaySpec.PULSE_MIN_DPI` 下限放宽到 `32`），**42 款全部可仅靠纯 DPI 脉冲破局**。
 - 代价：横屏下字的大小由 sw 决定，和虚拟屏像素多少无关；先用大分辨率渲染再缩到仪表分辨率，字一样小，只是更糊、更费电，所以仍按仪表原生分辨率建屏。
 - 系统应用（设置 targetSdk 37、便签、天气、计算器、时钟）在 600dp 和 720dp 的虚拟屏上都是竖屏 letterbox（未开兼容开关）。
 

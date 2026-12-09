@@ -2,7 +2,12 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.cluster.vehicle
 
+import dev.motodeck.dock.LandscapeMode
+import dev.motodeck.dock.QuickApps
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,5 +41,57 @@ class DisplaySpecTest {
     fun vehicleVirtualDisplayFollowsClusterResolution() {
         val v = Vehicles.KOVE_450RR_MAN_ISLAND_1
         assertEquals(DisplaySpec(640, 352, 78), v.virtualDisplay)
+    }
+
+    @Test
+    fun breakoutDpiCoversTypicalAndSmallestLandscapeScreens() {
+        assertEquals(64, DisplaySpec.breakoutDpi(640, 352, 78))
+        assertEquals(130, DisplaySpec.breakoutDpi(1280, 720, 160))
+        assertEquals(37, DisplaySpec.breakoutDpi(480, 208, 46))
+        // 竖屏不需要破局脉冲；当前 dpi 已经足够低时也不需要
+        assertNull(DisplaySpec.breakoutDpi(480, 720, 213))
+        assertNull(DisplaySpec.breakoutDpi(640, 352, 64))
+    }
+
+    @Test
+    fun allSupportedLandscapeVehiclesCanBreakOutOfLetterbox() {
+        val landscape = Vehicles.all.filter { it.video.width >= it.video.height }
+        val portrait = Vehicles.all.filter { it.video.width < it.video.height }
+        assertTrue("expected landscape vehicles", landscape.isNotEmpty())
+        assertTrue("expected portrait vehicles", portrait.isNotEmpty())
+        for (v in landscape) {
+            val vd = v.virtualDisplay
+            val pulseDpi = DisplaySpec.breakoutDpi(vd.width, vd.height, vd.dpi)
+            assertNotNull("${v.id} (${vd.width}x${vd.height}/${vd.dpi}) should produce a breakout dpi", pulseDpi)
+            assertTrue("${v.id} pulseDpi=$pulseDpi must be >= PULSE_MIN_DPI", pulseDpi!! >= DisplaySpec.PULSE_MIN_DPI)
+            assertTrue("${v.id} pulseDpi=$pulseDpi must be < normal dpi=${vd.dpi}", pulseDpi < vd.dpi)
+            val pulseSw = minOf(vd.width, vd.height) * 160.0 / pulseDpi
+            val letterboxedSw = pulseSw / 1.22
+            assertTrue(
+                "${v.id}: 1.22-cropped sw=$letterboxedSw must exceed Amap 686dp threshold (pulseDpi=$pulseDpi)",
+                letterboxedSw >= 686.0,
+            )
+        }
+        for (v in portrait) {
+            val vd = v.virtualDisplay
+            assertNull("${v.id} portrait display should not trigger breakout pulse", DisplaySpec.breakoutDpi(vd.width, vd.height, vd.dpi))
+        }
+    }
+
+    @Test
+    fun breakoutPulsePolicyOnlyTriggersForWhitelistOrAlwaysMode() {
+        val landscape = DisplaySpec(640, 352, 78)
+        val portrait = DisplaySpec(480, 720, 213)
+        // 白名单（高德）在自动与总是下触发，关闭时不触发
+        assertTrue(QuickApps.wantsBreakoutPulse("com.autonavi.minimap", landscape, LandscapeMode.AUTO))
+        assertTrue(QuickApps.wantsBreakoutPulse("com.autonavi.minimap", landscape, LandscapeMode.ALWAYS))
+        assertFalse(QuickApps.wantsBreakoutPulse("com.autonavi.minimap", landscape, LandscapeMode.OFF))
+        // 非白名单应用：自动和关闭均不触发（避免纯竖屏应用闪烁），仅手动设为「总是」才触发
+        assertFalse(QuickApps.wantsBreakoutPulse("com.example.portraitonly", landscape, LandscapeMode.AUTO))
+        assertTrue(QuickApps.wantsBreakoutPulse("com.example.portraitonly", landscape, LandscapeMode.ALWAYS))
+        assertFalse(QuickApps.wantsBreakoutPulse("com.example.portraitonly", landscape, LandscapeMode.OFF))
+        // 竖屏仪表任何模式下都不触发
+        assertFalse(QuickApps.wantsBreakoutPulse("com.autonavi.minimap", portrait, LandscapeMode.AUTO))
+        assertFalse(QuickApps.wantsBreakoutPulse("com.autonavi.minimap", portrait, LandscapeMode.ALWAYS))
     }
 }

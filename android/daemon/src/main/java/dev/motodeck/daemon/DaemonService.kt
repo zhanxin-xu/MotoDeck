@@ -176,6 +176,13 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         return ""
     }
 
+    override fun isDisplayLetterboxed(displayId: Int): Boolean {
+        synchronized(this) { own(displayId) }
+        return runCatching { parseDisplayLetterboxed(exec("dumpsys", "activity", "activities"), displayId) }
+            .onFailure { Dlog.i("isDisplayLetterboxed 失败：$it") }
+            .getOrDefault(false)
+    }
+
     override fun setLandscapeCompat(packageName: String?, enable: Boolean) {
         require(packageName != null && PACKAGE.matches(packageName)) { "bad package $packageName" }
         // 打开后长期保持（白皮书 6.2）：开关只在大屏上生效，不影响手机主屏；
@@ -242,8 +249,8 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
     companion object {
         private const val MAX_DISPLAYS = 4
         private const val COMPAT_CHANGE = "UNIVERSAL_RESIZABLE_BY_DEFAULT"
-        /** 与 App 的 DisplaySpec.MIN_DPI 一致：小仪表（如 480×208）要压到 40 多 dpi 才能让最短边 ≥ 720dp。 */
-        private const val MIN_DPI = 40
+        /** 守护进程允许的最低 dpi：正常虚拟屏由 App 限制 ≥ 40，瞬时横屏破局脉冲在 480×208 上需要 37dpi（见 DisplaySpec.PULSE_MIN_DPI）。 */
+        private const val MIN_DPI = 32
         private val COMPONENT = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+$")
         private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
 
@@ -252,6 +259,34 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
             (1 shl 6 /* SUPPORTS_TOUCH */) or (1 shl 8 /* DESTROY_CONTENT_ON_REMOVAL */) or (1 shl 10 /* TRUSTED */) or
             (1 shl 11 /* OWN_DISPLAY_GROUP */) or (1 shl 12 /* ALWAYS_UNLOCKED */) or
             (1 shl 13 /* TOUCH_FEEDBACK_DISABLED */) or (1 shl 14 /* OWN_FOCUS */) or (1 shl 15 /* DEVICE_DISPLAY_GROUP */)
+
+        /** 解析 `dumpsys activity activities` 判断指定屏最顶层 Activity 是否处于 letterbox 状态。 */
+        internal fun parseDisplayLetterboxed(dumpsys: String, displayId: Int): Boolean {
+            val header = "Display #$displayId ("
+            var inDisplay = false
+            var inTopActivity = false
+            var fallbackConfigLetterboxed = false
+            for (raw in dumpsys.lineSequence()) {
+                val line = raw.trim()
+                if (line.startsWith("Display #")) {
+                    if (inDisplay) break
+                    inDisplay = line.startsWith(header)
+                    continue
+                }
+                if (!inDisplay) continue
+                if (line.startsWith("* Hist ")) {
+                    if (inTopActivity) break
+                    inTopActivity = true
+                    continue
+                }
+                if (!inTopActivity) continue
+                if (line.startsWith("areBoundsLetterboxed=")) return line == "areBoundsLetterboxed=true"
+                if (line.startsWith("CurrentConfiguration=") && "letterBoxed=true" in line) {
+                    fallbackConfigLetterboxed = true
+                }
+            }
+            return fallbackConfigLetterboxed
+        }
 
         fun exec(vararg cmd: String): String {
             val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()

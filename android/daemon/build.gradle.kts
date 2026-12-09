@@ -17,4 +17,5 @@ android {
 
 dependencies {
     api(project(":protocol"))
+    testImplementation(libs.junit)
 }

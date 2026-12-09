@@ -300,9 +300,9 @@ class ProjectionService : Service() {
         @Synchronized
         fun closeDisplay(ctx: Context) {
             detachCluster()
+            _lastEnd.value = null
             val s = _current.value ?: return
             _current.value = null
-            _lastEnd.value = null
             _app.value = null
             _screenApp.value = ScreenApp.None
             poller?.interrupt(); poller = null

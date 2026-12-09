@@ -98,6 +98,30 @@ object QuickApps {
         Build.VERSION.SDK_INT >= 36 && spec.width > spec.height && spec.smallestWidthDp >= DisplaySpec.LARGE_SCREEN_DP
 
     /**
+     * 已知具备平板/大屏横屏布局、且会因 1.22 letterbox 裁切陷入竖屏死锁的应用白名单（白皮书 6.2）。
+     * 其余应用在「自动」模式下不触发高 dp 破局脉冲，避免没有横屏布局的纯竖屏应用出现无意义闪烁；
+     * 如遇到未收录的同类应用，可在快捷应用中长按将其横屏铺满设为「总是」以启用破局脉冲。
+     */
+    val LETTERBOX_BREAKOUT_PACKAGES = setOf(
+        "com.autonavi.minimap", // 高德地图
+    )
+
+    /**
+     * 在 [spec] 横屏虚拟屏上是否允许对 [pkg] 执行高 dp 瞬时破局脉冲：
+     * - 「关闭」：不脉冲
+     * - 「总是」：允许脉冲（用户显式要求横屏铺满）
+     * - 「自动」：仅白名单应用允许脉冲，避免纯竖屏应用出现闪烁
+     */
+    fun wantsBreakoutPulse(pkg: String, spec: DisplaySpec, mode: LandscapeMode = modeOf(pkg)): Boolean {
+        if (spec.width < spec.height) return false
+        return when (mode) {
+            LandscapeMode.OFF -> false
+            LandscapeMode.ALWAYS -> true
+            LandscapeMode.AUTO -> pkg in LETTERBOX_BREAKOUT_PACKAGES
+        }
+    }
+
+    /**
      * 在 [spec] 这块屏上打开 [pkg] 前是否要打开兼容开关。自动 = 横向大屏就打开：
      * 判断"这个应用不开就铺不满"做不到可靠检测，开关只在大屏上生效、已开着就跳过，所以统一打开。
      */

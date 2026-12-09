@@ -50,4 +50,7 @@ interface IMotoDeckDaemon {
     /** 输入法显示在哪：0 = 虚拟屏自己（LOCAL），1 = 手机主屏（FALLBACK_DISPLAY），2 = 不显示（HIDE）。 */
     void setImePolicy(int displayId, int policy);
     oneway void shutdown();
+
+    /** 本守护进程建的虚拟屏顶层 Activity 当前是否被系统裁成 letterbox（协议版本 5 起）。 */
+    boolean isDisplayLetterboxed(int displayId);
 }

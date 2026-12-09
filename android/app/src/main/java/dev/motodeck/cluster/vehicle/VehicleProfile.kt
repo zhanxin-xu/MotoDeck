@@ -100,6 +100,15 @@ data class DisplaySpec(val width: Int, val height: Int, val dpi: Int) {
          * 取 720 留余量。600 不够：系统并没有在 600dp 的虚拟屏上忽略高德的竖屏要求。
          */
         const val LANDSCAPE_MAP_DP = 720
+        /**
+         * 打破 1.22 竖条 letterbox 死锁的瞬时脉冲目标 dp（白皮书 6.2）：
+         * 720dp 屏被按 1.22 裁成竖条后只剩 590dp（< 686dp），高德不会主动解除竖屏；
+         * 临时压低 dpi 让最短边 ≥ 880dp（880 / 1.22 = 721dp > 686dp），高德立即解锁横屏铺满，
+         * 随后调回原 dpi 仍保持横屏、字号不缩水。
+         */
+        const val LETTERBOX_BREAKOUT_DP = 880
+        /** 瞬时破局脉冲允许的最低 dpi（首驱 4.3 寸 480×208 达到 880dp 需要 37dpi），与守护进程一致。 */
+        const val PULSE_MIN_DPI = 32
         const val PHONE_DP = 360
         /**
          * 下限只防误填。原为 60：首驱 4.3 寸 480×208 按规则要 46dpi，被抬到 60 后最短边只剩 554dp，
@@ -120,6 +129,13 @@ data class DisplaySpec(val width: Int, val height: Int, val dpi: Int) {
                 width * 160 / PHONE_DP
             }
             return DisplaySpec(width, height, dpi.coerceIn(MIN_DPI, MAX_DPI))
+        }
+
+        /** 计算用于打破横屏虚拟屏竖条 letterbox 的临时 dpi；竖屏或当前 dpi 已足够低时返回 null。 */
+        fun breakoutDpi(width: Int, height: Int, currentDpi: Int): Int? {
+            if (width < height) return null
+            val target = (minOf(width, height) * 160 / LETTERBOX_BREAKOUT_DP).coerceIn(PULSE_MIN_DPI, MAX_DPI)
+            return target.takeIf { it < currentDpi }
         }
     }
 }

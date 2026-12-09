@@ -5,7 +5,7 @@ package dev.motodeck.protocol;
 /** App 与守护进程共用的常量。用 Java 写，避免守护进程依赖 Kotlin 标准库之外的东西出问题。 */
 public final class Protocol {
     /** IMotoDeckDaemon 有任何变化都要递增。 */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
 
     /** 正式版包名。debug 版是 {@link #DEBUG_PACKAGE}，两者可同时安装，各自一个守护进程。 */
     public static final String APP_PACKAGE = "dev.motodeck";
