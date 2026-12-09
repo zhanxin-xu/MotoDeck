@@ -446,7 +446,7 @@ flowchart LR
 
 | 协议族 | 连接方式 | 车型（配置） | 状态 |
 |---|---|---|---|
-| PXC（亿连 / CarbitLink 的 RV 投屏，TCP） | 亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组 | [凯越 450RR 曼岛一代（亿连仪表）](vehicles/kove-450rr-man-island-1.md)、[450R 24 款（亿连仪表）](vehicles/kove-450r-2024.md) | 450RR 曼岛一代实车测试通过（2026-12-09）；450R 24 款待实车测试 |
+| PXC（亿连 / CarbitLink 的 RV 投屏，TCP） | 亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组 | [凯越 450RR 曼岛一代（亿连仪表）](vehicles/kove-450rr-man-island-1.md)、[450R 24 款（亿连仪表）](vehicles/kove-450r-2024.md) | 实车测试通过（450RR 曼岛一代 2026-12-09；450R 24 款由车友验证） |
 | PXC，亿连 Wi‑Fi 族的 6 种方言（[说明](vehicles/easyconn-family.md)） | 手机加入仪表的 Wi‑Fi 直连组；部分车型也可连仪表热点 | 本田 / 新大洲本田 4 款、赛科龙 RT150E、春风 7 款、贝纳利 2 款、无极 2 款、升仕 4 款、钱江 SRT550、凯越 450RR 高性能版，共 22 款（[车型表](vehicles/README.md)） | 已移植，待实车测试（实验） |
 | PXC 厂商自家 App 分支，5 种方言（[说明](vehicles/pxc-vendor-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 台铃 4.3 寸（JPEG）、极核 6.2 寸 / AE5i Pro / SE+ / AE2 Pro / AE4i Pro+ / AE3 / AE6、钱江赛 450 / 骁 650，共 9 款 | 已移植，待实车测试（实验） |
 | 思骑 ThinkerRide（TCP 推送 + 蓝牙配对，[说明](vehicles/thinkerride-family.md)） | 手机先连上仪表热点，仪表蓝牙配对后仪表回连 | 凯越 450R（思骑仪表）/ 450 Rally / 800X，共 3 款 | 已移植，待实车测试（实验） |

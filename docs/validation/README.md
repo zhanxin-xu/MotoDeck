@@ -9,3 +9,4 @@
 | [m1-skeleton.md](m1-skeleton.md) | 2026-12-09 | M1：正式工程骨架（Binder 接口、建屏投屏、注入、清理）与开机后自动拉起 |
 | [m2-cluster-port.md](m2-cluster-port.md) | 2026-12-09 | M2：凯越 450RR 曼岛一代移植（实车前）：单元测试、假仪表回环、手机建 Wi-Fi 直连组；HyperOS 蓝牙扫描被拦 |
 | [m2-real-bike-450rr.md](m2-real-bike-450rr.md) | 2026-12-09 | 凯越 450RR 曼岛一代实车：蓝牙配网、PXC 握手、约 70 秒稳定投屏、手动停止、熄火后退避重试 |
+| [kove-450r-2024-rider.md](kove-450r-2024-rider.md) | 2026-12-09 | 凯越 450R 24 款（亿连仪表）：车友实车验证（据用户告知与 CarWithin PR #298），MotoDeck 自己的日志待补 |

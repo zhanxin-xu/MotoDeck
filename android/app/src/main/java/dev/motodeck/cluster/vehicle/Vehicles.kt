@@ -57,7 +57,8 @@ object Vehicles {
     val KOVE_450R_2024 = KOVE_450RR_MAN_ISLAND_1.copy(
         id = "kove-450r-2024",
         model = "450R 24 款（亿连仪表）",
-        status = VehicleProfile.Status.PORTED_UNTESTED,
+        // 车友实车验证（用户告知；CarWithin PR #298），见 docs/validation/kove-450r-2024-rider.md
+        status = VehicleProfile.Status.VERIFIED,
         doc = "docs/vehicles/kove-450r-2024.md",
     )
 

@@ -44,7 +44,10 @@ class VehiclesTest {
         // 单元测试的工作目录是 android/app
         val repo = File("../..").canonicalFile
         // 只有在 docs/validation 里有实车验证记录的车型才能去掉「实验」；加进来时同时在适配说明里链接那份记录
-        val verified = mapOf("kove-450rr-man-island-1" to "docs/validation/m2-real-bike-450rr.md")
+        val verified = mapOf(
+            "kove-450rr-man-island-1" to "docs/validation/m2-real-bike-450rr.md",
+            "kove-450r-2024" to "docs/validation/kove-450r-2024-rider.md",
+        )
         for (v in Vehicles.all) {
             assertTrue("${v.title} 缺少适配说明 ${v.doc}", File(repo, v.doc).isFile)
             assertEquals("docs/vehicles/${v.id}.md", v.doc)
@@ -371,6 +374,6 @@ class VehiclesTest {
         assertEquals("450R 24 款（亿连仪表）", b.model)
         assertTrue((b.link as LinkSpec.EasyConnBle).namePrefixes.any { "KY3589E4".startsWith(it) })
         assertFalse(b.title == Vehicles.KOVE_450R.title)
-        assertTrue(b.experimental)
+        assertFalse(b.experimental)
     }
 }
