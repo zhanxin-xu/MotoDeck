@@ -2,8 +2,12 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -108,6 +112,11 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
         Entry("源代码", REPO_URL.removePrefix("https://")) {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
+        Entry("QQ 交流群", "$QQ_GROUP（点击复制群号）") {
+            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("QQ 群号", QQ_GROUP))
+            // Android 13 起系统自己会弹复制提示，再弹 Toast 就重复了。
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(ctx, "已复制群号", Toast.LENGTH_SHORT).show()
+        }
         Spacer(Modifier.height(16.dp))
     }
     if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
@@ -124,6 +133,7 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
 }
 
 private const val REPO_URL = "https://github.com/zhanxin-xu/MotoDeck"
+private const val QQ_GROUP = "1139587363"
 
 /** 记住的网络标识转成人能看懂的一行：没有定位权限读不到 Wi‑Fi 名称，只能显示网关或 BSSID。 */
 private fun networkLabel(key: String) = when {
