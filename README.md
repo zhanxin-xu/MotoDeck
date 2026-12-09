@@ -68,7 +68,7 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 
 MotoDeck 按 [GNU Affero General Public License v3.0 only](LICENSE)（AGPL-3.0-only）分发。
 
-部分代码来自 [CarWithin](https://github.com/xmz28/CarWithin)（xmz28，AGPL-3.0-only）；第三方代码的来源与许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+仪表协议部分（蓝牙配网、Wi‑Fi 直连、PXC / ThinkerRide 投屏协议与车型参数）的代码移植自 [CarWithin](https://github.com/xmz28/CarWithin)（xmz28，AGPL-3.0-only），其中 ThinkerRide 协议 CarWithin 又移植自 [MOTO-HUB](https://github.com/vincenzobpt/MOTO-HUB)（Vincenzo Buonomano，AGPL-3.0-only）；虚拟屏、守护进程与界面由 MotoDeck 自己实现。逐个文件的来源与许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 MotoDeck 与 CarWithin、scrcpy、Shizuku 及各手机、车辆厂商均无官方关联。
 
