@@ -58,5 +58,7 @@ CarWithin 的这部分移植自 MOTO-HUB，MotoDeck 再从 CarWithin 移植：�
 
 - 单元测试 `ThinkerRideProtocolTest`（13 项）：CarWithin `ThinkerRideProtocolTest` 的字节夹具（控制包、坏长度 / 标记 / 截断、TUC 激活、290 字节握手、69 字节视频头、蓝牙 JSON 分块与重组）逐项移植；回环假仪表按 CarWithin 的顺序跑完监听 → 蓝牙 → 回连 → 握手 → 推送 → 关闭；另加：蓝牙开始前三个端口确实在监听、关键帧前丢帧（关键帧带 SPS/PPS）、只认预期地址、蓝牙失败结束握手、取消立刻结束等待。
 - `VehiclesTest.thinkerRideFamilyMatchesCarWithinPresets` 钉住三款车的分辨率、帧率、码率与重试次数。
-- 手机端编码器自测（1280×640、600×1024，30fps，码率 宽×高×3）：**待做**（手机未连接）。
+- 手机上（无车，2026-12-09，高通 `c2.qti.avc.encoder` 硬件编码器，每项 4 秒，先结束高德再冷启动测）：编码器自测通过。
+  - H.264 Baseline 1280×640 30fps：输出 119 帧，关键帧 8 个，首帧带 SPS / PPS / IDR。
+  - H.264 Baseline 600×1024 30fps：输出 119 帧，关键帧 8 个，首帧带 SPS / PPS / IDR。
 - **没有实车测试**；蓝牙配对、选网和推送都没连过真仪表。

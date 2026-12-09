@@ -70,5 +70,8 @@ CarWithin 说明里强调过顺序：九号出行先占用了手机的 5012 端�
 - `NinebotFramesTest`（17 项）：CarWithin `ProtocolTest`、`JpegProtocolTest`、`NinebotJpegHeartbeatTest` 的抓包字节与期望值逐项移植（首个 IDR 头、时间戳扩展、关键帧重发、序号回绕、心跳与回应校验、7 寸回应与会话号、KCP 报头 / 分片 / 重传 / 确认、JPEG 头与重组、`mpv` 心跳、SR+BYE、坏 JPEG、JPEG 序号回绕、4.3 寸心跳状态）。
 - `NinebotLoopbackTest`（10 项）：回环假仪表跑完 5 寸推送 + 心跳 + BYE、7 寸 KCP 协商 + 用另一个 KCP 实例收齐报文、7 寸协商超时、4.3 寸等有效回应（不认别的计数）+ 推 JPEG + SR/BYE、4.3 寸等不到回应、取消立刻结束、缺仪表地址；仪表端口没人收时 5 寸失败（不一直推）、4.3 寸照样等到超时。
 - `VehiclesTest.ninebotFamilyMatchesCarWithin`：分辨率、帧率、码率、画面方式，CarWithin `ProfileTest` 的名称用例，大小写与整体匹配，7 寸不自动连。
-- 手机端编码器自测（JPEG 480×272、H.264 848×480 / 1024×600）：**待做**（手机未连接）。
+- 手机上（无车，2026-12-09，高通 `c2.qti.avc.encoder` 硬件编码器，每项 4 秒，先结束高德再冷启动测）：编码器自测通过。
+  - JPEG 480×272 质量 80：输出 40 帧，全部完整。
+  - H.264 Baseline 848×480 30fps：输出 119 帧，关键帧 8 个，首帧带 SPS / PPS / IDR。
+  - H.264 Baseline 1024×600 25fps：输出 99 帧，关键帧 8 个，首帧带 SPS / PPS / IDR。
 - **没有实车测试**。

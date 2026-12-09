@@ -25,7 +25,7 @@
 
 ## 尚未处理
 
-- 手机端编码器自测：**待做**。
+- 手机上（无车，2026-12-09，高通 `c2.qti.avc.encoder` 硬件编码器，每项 4 秒，先结束高德再冷启动测）：编码器自测通过。H.264 Baseline 1024×600 25fps：输出 99 帧，关键帧 8 个，首帧带 SPS / PPS / IDR。
 - 未在 MotoDeck 上实车测试；只有假仪表回环测试（`NinebotLoopbackTest`）和抓包字节测试（`NinebotFramesTest`）。
 - 车辆蓝牙自动唤醒：未移植。
 - 仪表按键 / 触摸回传：CarWithin 也未实现。

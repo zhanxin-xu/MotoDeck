@@ -59,5 +59,7 @@ CarWithin 的这部分移植自 MOTO-HUB，MotoDeck 再从 CarWithin 的 Android
 - `YunmoFramesTest`（8 项）：CarWithin iOS `MotorcycleProtocolSmoke.swift` 的 Yunmo 用例逐项移植（查询帧字节、解码、杂字节重新同步、坏校验、`0x41` 例外与其余组合、JPEG 外壳各字段、尺寸与越界、确认序号），另加长度上限。
 - `YunmoLoopbackTest`（10 项）：回环假仪表跑完握手（查询字节与夹具相同）+ 推 JPEG + 两张未确认时等确认 + 关连接；不确认时发满 3 次继续；尺寸不符、等不到尺寸；仪表拒绝 / 退出；等确认超时；取消叫醒握手和等确认；缺仪表地址；连不上；仪表不说话读超时。
 - `VehiclesTest.yunmoFamilyMatchesCarWithin`：分辨率、帧率、画面格式、端口、热点网关、名称规则、标「实验」、和凯越其他车型不混。
-- 手机端编码器自测（JPEG 640×480、1024×464）：**待做**。
+- 手机上（无车，2026-12-09，高通 `c2.qti.avc.encoder` 硬件编码器，每项 4 秒，先结束高德再冷启动测）：编码器自测通过。
+  - JPEG 640×480 质量 80：输出 40 帧，全部完整。
+  - JPEG 1024×464 质量 80：输出 40 帧，全部完整。
 - **没有实车测试**。CarWithin README 说一台 625X 实车已确认出画（iOS），Android 版和摩托莫里尼没有实车记录。
