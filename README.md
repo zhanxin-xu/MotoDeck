@@ -16,6 +16,11 @@
 - [车辆适配说明](docs/vehicles/README.md)：每款车用了哪些参数、为什么、来源与验证状态
 - [技术验证程序](poc/README.md)：验证用的守护进程、探针 App 与 M0 验证 App 源码，以及复现步骤
 
+## 交流
+
+- QQ 群：1139587363
+- 问题反馈：[GitHub Issues](https://github.com/zhanxin-xu/MotoDeck/issues)
+
 ## 许可
 
 MotoDeck 按 [GNU Affero General Public License v3.0 only](LICENSE)（AGPL-3.0-only）分发。
