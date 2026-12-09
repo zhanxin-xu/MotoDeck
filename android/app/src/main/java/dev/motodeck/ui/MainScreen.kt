@@ -261,9 +261,6 @@ private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen:
         if (display != null) {
             VdPreview(display, Modifier.fillMaxSize())
             // 关闭虚拟屏（左上）、全屏（右上）、返回键（左下），同一种按钮，离边 8dp
-            OverlayButton(OverlayIcon.CLOSE, onClick = onClose, modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
-            OverlayButton(OverlayIcon.EXPAND, onClick = onFullscreen, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
-            OverlayButton(OverlayIcon.BACK, onClick = { display.back() }, modifier = Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
         val (message, action) = when {
             !running -> "后台服务没有运行" to null
@@ -283,6 +280,15 @@ private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen:
                     Button(onClick = { work { ProjectionService.reopen(ctx) } }) { Text(action) }
                 }
             }
+        }
+    }
+    // 返回 / 全屏 / 关闭放在画面外面：不挡虚拟屏上的应用，不用全屏也能点
+    if (display != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToolButton(OverlayIcon.BACK, "返回", onClick = { display.back() })
+            Spacer(Modifier.weight(1f))
+            ToolButton(OverlayIcon.EXPAND, "全屏", onClick = onFullscreen)
+            ToolButton(OverlayIcon.CLOSE, "关闭", onClick = onClose)
         }
     }
 }

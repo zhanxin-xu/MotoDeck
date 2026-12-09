@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.WindowInsets
@@ -137,16 +138,19 @@ fun FullscreenScreen(onBack: () -> Unit) {
             if (old != null) activity.requestedOrientation = old
         }
     }
-    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black), contentAlignment = Alignment.Center) {
-        val d = display ?: run { Text("没有虚拟屏", color = Moto.TextDim); return@Box }
-        VdPreview(d, Modifier.aspectRatio(d.width.toFloat() / d.height, matchHeightConstraintsFirst = true))
-        // 按钮竖着放在左侧（仪表比手机窄时落在左边黑边里，不挡画面）；避开挖孔
+    // 左边一列放按钮（避开挖孔），右边剩下的地方按比例放画面：按钮在画面外面，不挡应用
+    Row(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+        val d = display
         Column(
-            Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp),
+            Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             OverlayButton(OverlayIcon.COLLAPSE, onClick = onBack)
-            OverlayButton(OverlayIcon.BACK, onClick = { d.back() })
+            if (d != null) OverlayButton(OverlayIcon.BACK, onClick = { d.back() })
+        }
+        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            if (d == null) Text("没有虚拟屏", color = Moto.TextDim)
+            else VdPreview(d, Modifier.aspectRatio(d.width.toFloat() / d.height, matchHeightConstraintsFirst = true))
         }
     }
 }

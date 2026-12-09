@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,13 +81,13 @@ enum class OverlayIcon { EXPAND, COLLAPSE, BACK, CLOSE }
  * [label] 不为空时变成「图标 + 文字」的胶囊（全屏页用）。
  */
 @Composable
-fun OverlayButton(icon: OverlayIcon, onClick: () -> Unit, modifier: Modifier = Modifier, label: String? = null) {
+fun OverlayButton(icon: OverlayIcon, onClick: () -> Unit, modifier: Modifier = Modifier, label: String? = null, size: Dp = 36.dp) {
     Row(
-        modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x99000000)).clickable(onClick = onClick)
-            .padding(horizontal = if (label == null) 0.dp else 12.dp).then(if (label == null) Modifier.width(36.dp) else Modifier),
+        modifier.height(size).clip(RoundedCornerShape(size / 2)).background(Color(0x99000000)).clickable(onClick = onClick)
+            .padding(horizontal = if (label == null) 0.dp else 12.dp).then(if (label == null) Modifier.width(size) else Modifier),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
-        Canvas(Modifier.size(16.dp)) { drawOverlayIcon(icon) }
+        Canvas(Modifier.size(size * 0.42f)) { drawOverlayIcon(icon, Color.White) }
         if (label != null) {
             Spacer(Modifier.width(6.dp))
             Text(label, color = Color.White, fontSize = 13.sp)
@@ -94,10 +95,25 @@ fun OverlayButton(icon: OverlayIcon, onClick: () -> Unit, modifier: Modifier = M
     }
 }
 
-private fun DrawScope.drawOverlayIcon(icon: OverlayIcon) {
+/**
+ * 虚拟屏外面的工具按钮（主界面预览下方一排）：卡片底色、图标 + 文字，高 36dp。
+ * 放在画面外面，不挡虚拟屏上的应用，也不用先全屏才能点。
+ */
+@Composable
+fun ToolButton(icon: OverlayIcon, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(Moto.Card).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(14.dp)) { drawOverlayIcon(icon, Moto.Text) }
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = Moto.Text, fontSize = 13.sp)
+    }
+}
+
+private fun DrawScope.drawOverlayIcon(icon: OverlayIcon, c: Color) {
     val w = size.width
     val sw = 1.8.dp.toPx()
-    val c = Color.White
     val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val k = w * 0.32f // 角的边长
     fun corner(x: Float, y: Float, dx: Float, dy: Float) {

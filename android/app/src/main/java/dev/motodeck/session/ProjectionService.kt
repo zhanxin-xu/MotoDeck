@@ -138,15 +138,13 @@ class ProjectionService : Service() {
 
         /**
          * 没连仪表时虚拟屏用多大（交互设计 5.4）：有当前车辆就按这台车的仪表建（和上车后看到的一样，连上时不用再调整）；
-         * 没有车就按手机横屏的一半分辨率、同一条规则算 dpi（最短边约 600dp）。
-         * 原来固定 1280×720/160dpi（最短边 720dp），全屏看时字只有手机正常字号的一半左右。
+         * 没有车就用仪表常见的 16:9（1280×720），dpi 按同一条规则算（最短边约 600dp，192dpi）。
+         * 原来是 1280×720/160dpi（最短边 720dp），全屏看时字只有手机正常字号的一半左右；
+         * 也试过按手机横屏比例（约 2.18:1），但那不是仪表会有的比例。
          */
-        fun defaultSpec(ctx: Context): DisplaySpec {
+        fun defaultSpec(@Suppress("UNUSED_PARAMETER") ctx: Context): DisplaySpec {
             dev.motodeck.garage.Garage.current?.profile?.let { return it.virtualDisplay }
-            val m = ctx.resources.displayMetrics
-            val long = maxOf(m.widthPixels, m.heightPixels) / 2 / 2 * 2
-            val short = minOf(m.widthPixels, m.heightPixels) / 2 / 2 * 2
-            return DisplaySpec.forCluster(long, short, null)
+            return DisplaySpec.forCluster(1280, 720, null)
         }
 
         private val _current = MutableStateFlow<DisplaySession?>(null)
