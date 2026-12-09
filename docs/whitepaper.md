@@ -420,7 +420,7 @@ CarWithin 里其他用 PXC 的车（台铃、极核、本田、春风、升仕�
 | 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测：1280×704 虚拟屏 → 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |
 | 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、调试界面「仪表」一栏 | 编译通过，待实车 |
 
-HyperOS 的蓝牙扫描另有一层系统自己的拦截：目前测到锁屏状态下扫描被拒（日志 `MIUI PERMISSION DENIED`），原因可能是锁屏，也可能是用 `pm grant` 给的权限不被它认，尚未在解锁状态下区分。详见 [验证记录](validation/m2-cluster-port.md)。
+HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck 发起的扫描会被拒（日志 `MIUI PERMISSION DENIED`），解锁后正常。用户在解锁状态下点扫描不受影响；以后做锁屏自动重连时要考虑这一点。详见 [验证记录](validation/m2-cluster-port.md)。
 
 ## 14. 风险与限制
 
