@@ -21,13 +21,11 @@ import dev.motodeck.ui.resolveComponent
 class DebugCommandReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         AppLog.i("[debug] ${intent.action} ${intent.extras?.keySet()?.associateWith { intent.extras?.get(it) } ?: ""}")
-        val pending = goAsync()
+        // 不用 goAsync()：占着这条广播不放，会让守护进程送来的 Binder 广播在同一进程的队列里排队等它结束
+        // （实测拉起时 Binder 晚到 7.8 秒，QUEUE_CONGESTION）。测试时 App 在前台，进程不会被回收。
+        val app = context.applicationContext
         Thread({
-            try {
-                runCatching { handle(context.applicationContext, intent) }.onFailure { AppLog.e("[debug] 失败", it) }
-            } finally {
-                pending.finish()
-            }
+            runCatching { handle(app, intent) }.onFailure { AppLog.e("[debug] 失败", it) }
         }, "debug-cmd").start()
     }
 

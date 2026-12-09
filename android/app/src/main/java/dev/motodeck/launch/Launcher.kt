@@ -79,7 +79,8 @@ object Launcher {
             val info = DaemonClient.hello()
             if (!DaemonClient.isCurrent(info)) return fail("守护进程版本不一致")
             ok = true
-            WifiState.networkKey(ctx)?.let { AutoLaunch.rememberNetwork(ctx, it) }
+            val key = WifiState.networkKey(ctx)
+            if (interactive) AutoLaunch.onManualLaunchOk(ctx, key) else key?.let { AutoLaunch.rememberNetwork(ctx, it) }
             return Result.Ok("守护进程已启动（${SystemClock.elapsedRealtime() - t0}ms）").also { AppLog.i("✅ ${it.message}") }
         } catch (e: Throwable) {
             AppLog.e("❌ 拉起失败", e)

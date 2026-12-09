@@ -36,9 +36,10 @@ object WifiState {
         val bssid = (cm.getNetworkCapabilities(network)?.transportInfo as? WifiInfo)?.bssid
         if (!bssid.isNullOrEmpty() && bssid != REDACTED_BSSID) return "bssid:$bssid"
         val lp = cm.getLinkProperties(network) ?: return null
-        val gw = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway != null }?.gateway?.hostAddress
+        // 固定取 IPv4 默认网关与网段；路由表里 IPv4/IPv6 的先后顺序不固定，混用会让标识变来变去
+        val gw = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress
         val addr = lp.linkAddresses.firstOrNull { it.address is Inet4Address }
         if (gw == null || addr == null) return null
-        return "gw:$gw/${addr.prefixLength}"
+        return "gw4:$gw/${addr.prefixLength}"
     }
 }

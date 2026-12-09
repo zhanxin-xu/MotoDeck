@@ -57,6 +57,12 @@ object AutoLaunch {
         AppLog.i("记住可自动拉起的网络 $key")
     }
 
+    /** 用户手动启动成功：撤销本次开机的「手动停止过」，并记住这个网络。 */
+    fun onManualLaunchOk(ctx: Context, networkKey: String?) {
+        prefs(ctx).edit().remove(KEY_STOPPED_BOOT).apply()
+        networkKey?.let { rememberNetwork(ctx, it) }
+    }
+
     fun markUserStopped(ctx: Context) {
         prefs(ctx).edit().putInt(KEY_STOPPED_BOOT, bootCount(ctx)).apply()
     }
@@ -77,6 +83,7 @@ object AutoLaunch {
     }
 
     /** 任务执行体，在后台线程调用。返回 true 表示不需要再等。 */
+    @Synchronized
     fun runOnce(ctx: Context, network: Network?): Boolean {
         val p = prefs(ctx)
         val boot = bootCount(ctx)
