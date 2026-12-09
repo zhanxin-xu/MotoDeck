@@ -43,6 +43,8 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
     var displayId = -1
         private set
 
+    val spec: dev.motodeck.cluster.vehicle.DisplaySpec get() = dev.motodeck.cluster.vehicle.DisplaySpec(width, height, dpi)
+
     private val _preview = MutableStateFlow<Bitmap?>(null)
     val preview: StateFlow<Bitmap?> = _preview.asStateFlow()
     private val _stats = MutableStateFlow(Stats(0, 0f))
@@ -159,6 +161,20 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
             } finally {
                 copy.recycle()
             }
+        }
+    }
+
+    /** 虚拟屏上的「返回」。 */
+    fun back() {
+        val id = displayId
+        if (id < 0) return
+        injectExecutor.execute {
+            val t = SystemClock.uptimeMillis()
+            runCatching {
+                val d = DaemonClient.require()
+                d.injectKey(id, android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK, 0))
+                d.injectKey(id, android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK, 0))
+            }.onFailure { AppLog.e("返回键注入失败", it) }
         }
     }
 
