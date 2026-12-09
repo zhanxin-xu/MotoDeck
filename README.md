@@ -6,12 +6,13 @@
 - 利用系统自带的 `app_process` 拉起一个 shell 身份的守护进程，由它创建受信任虚拟屏、启动 App、注入触控
 - 手机锁屏息屏时持续出画面
 
-> 状态：技术验证与 M0（本机自连拉起）完成（小米 17 Pro / Android 17 / HyperOS 4），尚未开始工程实现。
+> 状态：M1 工程骨架完成（小米 17 Pro / Android 17 / HyperOS 4）：可在 App 内把任意 App 投到虚拟屏并预览、点击，开机后连上 Wi‑Fi 自动拉起守护进程。下一步 M2 接入仪表。
 
 ## 文档
 
 - [技术方案白皮书](docs/whitepaper.md)：背景、架构、通信、生命周期、安全设计、兼容性、验证结果与路线图
 - [验证记录](docs/validation/README.md)：每次真机验证的设备、版本与逐项结果
+- [Android 工程](android/README.md)：App、守护进程与 Binder 接口
 - [技术验证程序](poc/README.md)：验证用的守护进程、探针 App 与 M0 验证 App 源码，以及复现步骤
 
 ## 许可
