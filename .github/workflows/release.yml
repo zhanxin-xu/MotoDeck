@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# 打包签名：推 v* 标签时测试、打正式签名的包，建「草稿 + 预发布」，人工确认后再公开；
+# 打包签名：推 v* 标签时测试、打正式签名的包，建草稿（正式版本，不标预发布），人工确认后再公开；
 # 手动运行（workflow_dispatch）只测试、打包，安装包作为构件下载，不建发布。
 # 签名密钥只在仓库 Secrets 里：MOTODECK_KEYSTORE_B64（release.jks 的 base64）、MOTODECK_KEYSTORE_PASSWORD、MOTODECK_KEY_PASSWORD。
 name: 打包发布
@@ -84,6 +84,6 @@ jobs:
         run: |
           NOTES="docs/releases/$GITHUB_REF_NAME.md"
           if [ ! -f "$NOTES" ]; then echo "::error::缺少发布说明 $NOTES"; exit 1; fi
-          gh release create "$GITHUB_REF_NAME" --draft --prerelease \
+          gh release create "$GITHUB_REF_NAME" --draft \
             --title "MotoDeck ${{ steps.apk.outputs.version }}" --notes-file "$NOTES" \
             "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256"

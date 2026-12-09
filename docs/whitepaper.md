@@ -497,7 +497,7 @@ HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck �
 
 ## 附：发布与签名
 
-- 正式版（`dev.motodeck`）由 GitHub Actions（`.github/workflows/release.yml`）在推 `v*` 标签时打包：先跑单元测试，再用正式密钥签名，校验签名证书 SHA-256 与固定值一致、标签与 `versionName` 一致，然后建「草稿 + 预发布」，人工看过再公开。发布说明放在 `docs/releases/<标签>.md`。
+- 正式版（`dev.motodeck`）由 GitHub Actions（`.github/workflows/release.yml`）在推 `v*` 标签时打包：先跑单元测试，再用正式密钥签名，校验签名证书 SHA-256 与固定值一致、标签与 `versionName` 一致，然后建草稿，人工看过再公开。从 0.1.0-preview.2 起按正式版本发布（不标预发布），公开后即为仓库首页的最新版本。发布说明放在 `docs/releases/<标签>.md`。
 - 正式密钥只存在维护者本机（仓库外，`~/.motodeck/`）、离线备份和仓库 Secrets 里，从不提交。换打包机器不影响签名：签名只取决于这把密钥。证书 SHA-256：`6963f62e99811a0d97393877e0aaf862fa715794f522ef79ba6e5ad73bf512f9`。
 - debug 版（`dev.motodeck.debug`，名称「MotoDeck Debug」）用各自机器的 debug 密钥，带 adb 测试入口，可与正式版同时安装；正式版不含测试入口、不可调试。
 
