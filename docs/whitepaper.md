@@ -395,7 +395,7 @@ flowchart LR
 | 连接 | `dev.motodeck.cluster.link` | 找到仪表并建立网络，交出 `ClusterRoute`（本机接口、本机地址、仪表地址） |
 | 协议族 | `dev.motodeck.cluster.protocol` | 握手、媒体协商、保活、按仪表节奏发帧；接口 `ClusterProtocol` |
 | 编码 | `dev.motodeck.cluster.video` | 按仪表协商的尺寸建 H.264 编码器，按帧率重复送最新一帧（仪表逐帧拉取，画面不变时也要有帧） |
-| 编排 | `dev.motodeck.cluster.ClusterSession` | 建虚拟屏（等于仪表分辨率，见下）→ 连接 → 协议 → 编码循环；仪表协商的尺寸与配置不同时就地调整虚拟屏；任一环节失败整体结束并释放热点 |
+| 编排 | `dev.motodeck.cluster.ClusterSession` + `session.ProjectionService` | 虚拟屏与仪表会话生命周期分开：`ensureDisplay` 没有就建、有就调整到仪表分辨率（见下）→ 连接 → 协议 → 编码循环；仪表协商的尺寸与配置不同时就地调整虚拟屏；仪表会话任一环节失败只结束会话并释放热点，虚拟屏和应用保留，直到「关闭虚拟屏」、停止后台服务或守护进程退出。虚拟屏存在期间前台服务常驻一条低优先级通知（交互设计 5.5） |
 
 第一版画面走 `ImageReader` → Bitmap → GL → 编码器（第 5 节），不做零拷贝。
 

@@ -9,6 +9,7 @@ import dev.motodeck.auto.AutoLaunch
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.link.EasyConnBleLink
 import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.launch.AppLog
 import dev.motodeck.launch.Launcher
@@ -61,11 +62,16 @@ class DebugCommandReceiver : BroadcastReceiver() {
                     Launcher.debugShellSuffix = ""
                 }
             }
-            "STOP" -> { ProjectionService.stop(ctx); Launcher.stop(ctx) }
+            "STOP" -> { ProjectionService.closeDisplay(ctx); Launcher.stop(ctx) }
             "HELLO" -> if (DaemonClient.await(3000)) DaemonClient.hello() else AppLog.i("[debug] 守护进程未运行")
-            "PROJECT" -> ProjectionService.start(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap") ?: return,
-                i.getBooleanExtra("landscape", true), i.getIntExtra("width", 1280), i.getIntExtra("height", 720), i.getIntExtra("dpi", 160))
-            "UNPROJECT" -> ProjectionService.stop(ctx)
+            // PROJECT：没有虚拟屏就按尺寸建，有就就地调整；再打开应用。OPEN：只在现有虚拟屏上切应用
+            "PROJECT" -> {
+                val spec = DisplaySpec(i.getIntExtra("width", 1280), i.getIntExtra("height", 720), i.getIntExtra("dpi", 160))
+                ProjectionService.ensureDisplay(ctx, spec)
+                ProjectionService.openApp(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap") ?: return, i.getBooleanExtra("landscape", true))
+            }
+            "OPEN" -> ProjectionService.openApp(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: return) ?: return, i.getBooleanExtra("landscape", true))
+            "UNPROJECT" -> ProjectionService.closeDisplay(ctx)
             "RESIZE" -> ProjectionService.current.value?.resize(i.getIntExtra("width", 640), i.getIntExtra("height", 352), i.getIntExtra("dpi", 93))
                 ?: AppLog.i("[debug] 没有虚拟屏")
             "TAP" -> ProjectionService.current.value?.tap(i.getFloatExtra("x", 640f), i.getFloatExtra("y", 360f))
@@ -81,13 +87,13 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 val device = (if (address == null) clusterScan(ctx, 8).firstOrNull() else lastScan.firstOrNull { it.address == address }
                     ?: EasyConnBleLink.Device(address, i.getStringExtra("name") ?: address))
                     ?: return AppLog.i("[debug] 没找到仪表")
-                ProjectionService.startCluster(ctx, vehicle, device,
-                    resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap") ?: return, i.getBooleanExtra("landscape", true))
+                ProjectionService.attachCluster(ctx, vehicle, device,
+                    resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap"), i.getBooleanExtra("landscape", true))
             }
-            "CLUSTER_STOP" -> ProjectionService.stop(ctx)
+            "CLUSTER_STOP" -> ProjectionService.detachCluster()
             "CLUSTER_STATUS" -> AppLog.i("[debug] 仪表：" + (ProjectionService.cluster.value?.state?.value ?: "无会话"))
             "P2P_SELFTEST" -> P2pSelfTest.run(ctx, i.getLongExtra("holdMs", 8000))
-            "ENCODER_SELFTEST" -> EncoderSelfTest.run(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap", i.getIntExtra("seconds", 4))
+            "ENCODER_SELFTEST" -> EncoderSelfTest.run(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap", i.getIntExtra("seconds", 4), i.getBooleanExtra("existing", false))
             // IME_POLICY --ei policy 1：0 输入法在虚拟屏，1 在手机主屏，2 不显示
             "IME_POLICY" -> ProjectionService.current.value?.let { s ->
                 dev.motodeck.client.DaemonClient.require().setImePolicy(s.displayId, i.getIntExtra("policy", 1))

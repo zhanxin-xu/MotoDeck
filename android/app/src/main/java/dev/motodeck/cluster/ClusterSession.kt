@@ -27,7 +27,7 @@ import java.util.UUID
 
 /**
  * 一次"把虚拟屏投到仪表"（白皮书 13.5 的编排层）：连接 → 协议握手 → 按帧率编码最新一帧并交给协议发送。
- * 虚拟屏由调用方先建好（[display]），这里只开它的帧拷贝。任一环节失败整体结束，并释放蓝牙与 Wi-Fi 直连组。
+ * 虚拟屏由调用方先建好（[display]），会话结束时虚拟屏和上面的应用保留。任一环节失败整体结束，并释放蓝牙与 Wi-Fi 直连组。
  */
 class ClusterSession(
     context: Context,
@@ -48,7 +48,6 @@ class ClusterSession(
     fun start() {
         val spec = vehicle.link as? LinkSpec.EasyConnBle ?: return finish("${vehicle.title} 的连接方式尚未支持")
         if (spec.namePrefixes.isEmpty()) return finish("车辆配置缺少蓝牙名前缀")
-        display.captureFrames = true
         val l = EasyConnBleLink(
             context = app,
             device = device,
@@ -154,7 +153,6 @@ class ClusterSession(
 
     /** 关蓝牙并移除 Wi-Fi 直连组（CarWithin #276：停播时释放热点）。 */
     private fun release() {
-        display.captureFrames = false
         link?.close()
         link = null
     }

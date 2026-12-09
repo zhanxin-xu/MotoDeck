@@ -114,7 +114,7 @@ private fun Screen(log: String) {
                 AppLog.i("已开始配对：请到「开发者选项 → 无线调试 → 使用配对码配对设备」，然后在通知里输入配对码")
             }) { Text("配对") }
             Button(onClick = { work { Launcher.launch(ctx, interactive = true) } }) { Text("启动守护进程") }
-            OutlinedButton(onClick = { work { ProjectionService.stop(ctx); Launcher.stop(ctx) } }) { Text("停止") }
+            OutlinedButton(onClick = { work { ProjectionService.closeDisplay(ctx); Launcher.stop(ctx) } }) { Text("停止") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = auto, onCheckedChange = { auto = it; AutoLaunch.setEnabled(ctx, it) })
@@ -130,13 +130,13 @@ private fun Screen(log: String) {
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = landscape, onCheckedChange = { landscape = it })
-            Text("横屏铺满（1280×720 / 160dpi）", fontSize = 14.sp)
+            Text("横屏铺满（兼容开关，已开着则跳过）", fontSize = 14.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = daemon != null && session == null, onClick = {
-                work { ProjectionService.start(ctx, resolveComponent(ctx, component) ?: return@work, landscape) }
-            }) { Text("开始投屏") }
-            OutlinedButton(enabled = session != null, onClick = { work { ProjectionService.stop(ctx) } }) { Text("结束投屏") }
+            Button(enabled = daemon != null, onClick = {
+                work { ProjectionService.openApp(ctx, resolveComponent(ctx, component) ?: return@work, landscape) }
+            }) { Text(if (session == null) "建虚拟屏并打开" else "在虚拟屏上打开") }
+            OutlinedButton(enabled = session != null, onClick = { work { ProjectionService.closeDisplay(ctx) } }) { Text("关闭虚拟屏") }
         }
         ClusterCard(component, landscape, daemon != null)
         session?.let { Preview(it) }
@@ -173,11 +173,13 @@ private fun ClusterCard(component: String, landscape: Boolean, daemonReady: Bool
         OutlinedButton(enabled = cluster == null && !scan.scanning, onClick = { scanner.start() }) { Text("扫描仪表蓝牙") }
         Text(scan.status, fontSize = 12.sp)
     }
-    if (cluster == null) {
+    if (cluster != null) {
+        OutlinedButton(onClick = { work { ProjectionService.detachCluster() } }) { Text("断开仪表（虚拟屏保留）") }
+    } else {
         for (device in scan.devices) {
             Button(enabled = daemonReady, onClick = {
                 scanner.stop()
-                work { ProjectionService.startCluster(ctx, vehicle, device, resolveComponent(ctx, component) ?: return@work, landscape) }
+                work { ProjectionService.attachCluster(ctx, vehicle, device, resolveComponent(ctx, component), landscape) }
             }) { Text("连接 ${device.name} 并投屏") }
         }
     }

@@ -29,13 +29,13 @@ adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motode
 |---|---|
 | `PAIR_START`、`PAIR_CODE --es code 123456` | 开始配对、交配对码 |
 | `LAUNCH`、`STOP`、`HELLO` | 自连拉起、停止并恢复开关、握手 |
-| `PROJECT --es app <包名> --ez landscape true [--ei width 1280 --ei height 720 --ei dpi 160]`、`UNPROJECT` | 建虚拟屏投 App、结束 |
+| `PROJECT --es app <包名> --ez landscape true [--ei width 1280 --ei height 720 --ei dpi 160]`、`OPEN --es app <包名>`、`UNPROJECT` | 没有虚拟屏就建、有就调整尺寸，再打开 App；`OPEN` 只在现有虚拟屏上切应用；`UNPROJECT` 关闭虚拟屏 |
 | `RESIZE --ei width 640 --ei height 352 --ei dpi 93` | 就地调整当前虚拟屏尺寸（不重建） |
 | `TAP --ef x 640 --ef y 360`、`STATS` | 注入点击、帧统计 |
 | `AUTO_ENABLE --ez on true`、`AUTO_SCHEDULE`、`AUTO_RUN` | 开关自动拉起、排任务（模拟开机）、立即执行检查 |
 | `CLUSTER_SCAN --ei seconds 8 [--ez all true]` | 扫描仪表蓝牙（`all` 列出所有有名字的设备）；HyperOS 锁屏时扫描会被拒 |
-| `CLUSTER_CONNECT [--es address AA:BB:..] [--es app <包名>]`、`CLUSTER_STATUS`、`CLUSTER_STOP` | 按车辆配置建虚拟屏、连接仪表并投屏；不给地址时先扫描取第一个 |
-| `ENCODER_SELFTEST [--es app <包名>] [--ei seconds 4]` | 不接仪表，按车辆配置建虚拟屏并编码几秒，码流写到 `files/encoder-selftest.h264` |
+| `CLUSTER_CONNECT [--es address AA:BB:..] [--es app <包名>]`、`CLUSTER_STATUS`、`CLUSTER_STOP` | 虚拟屏没有就按车辆配置建、有就调整到仪表分辨率，连接仪表并投屏；不给地址时先扫描取第一个。`CLUSTER_STOP` 只断开仪表，虚拟屏保留 |
+| `ENCODER_SELFTEST [--es app <包名>] [--ei seconds 4] [--ez existing true]` | 不接仪表，按车辆配置建虚拟屏并编码几秒，码流写到 `files/encoder-selftest.h264`；`existing` 用现有虚拟屏、结束后不关 |
 | `IME_POLICY --ei policy 1` | 当前虚拟屏的输入法显示位置：0 虚拟屏，1 手机主屏（默认），2 不显示 |
 | `P2P_SELFTEST --el holdMs 8000` | 不接仪表，单独验证建 5GHz Wi-Fi 直连组、在组地址监听 10920~10922、释放组 |
 

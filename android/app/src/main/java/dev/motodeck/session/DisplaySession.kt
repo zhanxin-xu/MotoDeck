@@ -51,8 +51,11 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
     /** 预览限速，避免每帧都拷贝位图。 */
     @Volatile var previewEnabled = true
 
-    /** 打开后每帧都拷进 [withLatestFrame] 可读的位图，供仪表编码器使用。 */
-    @Volatile var captureFrames = false
+    /**
+     * 打开后每帧都拷进 [withLatestFrame] 可读的位图，供仪表编码器使用。默认开着：
+     * 画面静止时虚拟屏不再出帧，先在手机上设好导航、过一会儿才连仪表时，要靠这里留着的最后一帧。
+     */
+    @Volatile var captureFrames = true
     private val frameLock = Any()
     private var frameBitmap: Bitmap? = null
     private var frameVersion = 0L
@@ -62,14 +65,20 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
         frameBitmap?.let { block(it, frameVersion) }
     }
 
-    fun start(component: String, landscape: Boolean) {
+    /** 建屏（只建一次，之后用 [resize] 调尺寸、用 [launch] 切应用）。 */
+    fun create() {
         reader.setOnImageAvailableListener({ r -> onFrame(r) }, Handler(thread.looper))
-        val d = DaemonClient.require()
-        val pkg = component.substringBefore('/')
-        // 横屏铺满的兼容开关打开后长期保持，结束投屏时不恢复（恢复会结束该应用，白皮书 6.2）
-        if (landscape) d.setLandscapeCompat(pkg, true)
-        displayId = d.createDisplay("main", width, height, dpi, reader.surface)
+        displayId = DaemonClient.require().createDisplay("main", width, height, dpi, reader.surface)
         AppLog.i("虚拟屏 $displayId 已建（${width}x$height/$dpi）")
+    }
+
+    /**
+     * 在这块屏上打开（或切到）一个应用。[landscape] 为真时先打开横屏铺满的兼容开关：
+     * 已开着就跳过；第一次打开会让系统结束该应用一次，之后长期保持，结束投屏时不恢复（白皮书 6.2）。
+     */
+    fun launch(component: String, landscape: Boolean) {
+        val d = DaemonClient.require()
+        if (landscape) d.setLandscapeCompat(component.substringBefore('/'), true)
         AppLog.i("启动 $component：" + d.startActivity(displayId, component))
     }
 

@@ -14,13 +14,18 @@ import java.io.File
 /**
  * 仅 debug：不接仪表，按 450RR 配置建虚拟屏、跑 App，把最新一帧按帧率送进编码器若干秒，
  * 检查输出里有 SPS/PPS/IDR，并把码流写到 files/encoder-selftest.h264 供电脑上 ffprobe。
+ * [existing] 为真时不建屏、不开应用、结束后也不关屏：模拟"先在手机上设好导航、画面静止后才连仪表"。
  */
 object EncoderSelfTest {
-    fun run(ctx: Context, app: String, seconds: Int) {
+    fun run(ctx: Context, app: String, seconds: Int, existing: Boolean = false) {
         val vehicle = Vehicles.KOVE_450RR_MAN_ISLAND_1
         val vd = vehicle.virtualDisplay
-        ProjectionService.start(ctx, resolveComponent(ctx, app) ?: return, true, vd.width, vd.height, vd.dpi, captureFrames = true)
-        val display = ProjectionService.current.value ?: return AppLog.i("[enc] 虚拟屏没建起来")
+        if (!existing) {
+            ProjectionService.ensureDisplay(ctx, vd)
+            ProjectionService.openApp(ctx, resolveComponent(ctx, app) ?: return, true)
+        }
+        val display = ProjectionService.current.value ?: return AppLog.i("[enc] 没有虚拟屏")
+        AppLog.i("[enc] 虚拟屏 ${display.width}x${display.height}，已有帧：${display.withLatestFrame { _, v -> v } ?: "无"}")
         val out = File(ctx.filesDir, "encoder-selftest.h264")
         var frames = 0
         var keyFrames = 0
@@ -61,7 +66,7 @@ object EncoderSelfTest {
             }
             AppLog.i("[enc] 结束：提交 $submitted 次，输出 $frames 帧（关键帧 $keyFrames），SPS=$sawSps PPS=$sawPps IDR=$sawIdr，${out.length()} 字节 → ${out.path}")
         } finally {
-            ProjectionService.stop(ctx)
+            if (!existing) ProjectionService.closeDisplay(ctx)
         }
     }
 }
