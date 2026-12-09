@@ -230,10 +230,23 @@ class ThinkerRideProtocolTest {
         assertTrue(ble.closed.await(1, TimeUnit.SECONDS))
         val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
         assertTrue(error.cause is IOException)
+        // Linux 上另一线程阻塞在 accept() 时，Java 会推迟到该线程醒来才真正释放端口（几毫秒），
+        // 所以允许短暂重试；要求的是监听最终都被释放（CI 上曾因立刻绑定失败）
         for (port in intArrayOf(params.controlPort, params.mirrorPort, params.videoPort)) {
-            ServerSocket().use { bound ->
-                bound.reuseAddress = true
-                bound.bind(InetSocketAddress(local, port))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            var lastError: IOException? = null
+            while (true) {
+                try {
+                    ServerSocket().use { bound ->
+                        bound.reuseAddress = true
+                        bound.bind(InetSocketAddress(local, port))
+                    }
+                    break
+                } catch (e: IOException) {
+                    lastError = e
+                    if (System.nanoTime() > deadline) throw AssertionError("端口 $port 关闭 2 秒后仍未释放", lastError)
+                    Thread.sleep(20)
+                }
             }
         }
     }
