@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import dev.motodeck.auto.AutoLaunch
 import dev.motodeck.client.DaemonClient
+import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.link.EasyConnBleLink
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.DisplaySpec
@@ -24,7 +25,7 @@ import dev.motodeck.ui.resolveComponent
  */
 class DebugCommandReceiver : BroadcastReceiver() {
     companion object {
-        @Volatile private var lastScan: List<EasyConnBleLink.Device> = emptyList()
+        @Volatile private var lastScan: List<ClusterDevice> = emptyList()
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -37,10 +38,10 @@ class DebugCommandReceiver : BroadcastReceiver() {
         }, "debug-cmd").start()
     }
 
-    private fun clusterScan(ctx: Context, seconds: Int, all: Boolean = false): List<EasyConnBleLink.Device> {
+    private fun clusterScan(ctx: Context, seconds: Int, all: Boolean = false): List<ClusterDevice> {
         val spec = Vehicles.KOVE_450RR_MAN_ISLAND_1.link as LinkSpec.EasyConnBle
         val scanner = EasyConnBleLink.Scanner(ctx, spec)
-        scanner.start(includeAllNamed = all)
+        scanner.start(showAll = all)
         Thread.sleep(seconds * 1000L)
         val found = scanner.state.value.devices
         scanner.stop()
@@ -80,7 +81,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "ONBOARDING_DONE" -> dev.motodeck.ui.Onboarding.set(ctx, dev.motodeck.ui.Onboarding.Step.DONE)
             // 车辆：GARAGE_ADD --es address AA:BB.. --es name KY..（不连接，直接保存，测界面用）；GARAGE_CLEAR 删除全部
             "GARAGE_ADD" -> dev.motodeck.garage.Garage.addOrSwitch(i.getStringExtra("vehicle") ?: Vehicles.KOVE_450RR_MAN_ISLAND_1.id,
-                EasyConnBleLink.Device(i.getStringExtra("address") ?: "00:11:22:33:44:55", i.getStringExtra("name") ?: "KYTEST"))
+                ClusterDevice(i.getStringExtra("address") ?: "00:11:22:33:44:55", i.getStringExtra("name") ?: "KYTEST"))
             "GARAGE_CLEAR" -> dev.motodeck.garage.Garage.vehicles.value.forEach { dev.motodeck.garage.Garage.delete(it.id) }
             // 模拟投屏中仪表断开（everStreamed=true），检查「仪表已断开 / 重新连接」
             "FAKE_DISCONNECT" -> ProjectionService.debugSetLastEnd(ProjectionService.Companion.LastEnd(Vehicles.KOVE_450RR_MAN_ISLAND_1,
@@ -99,7 +100,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 val vehicle = Vehicles.byId(i.getStringExtra("vehicle")) ?: Vehicles.KOVE_450RR_MAN_ISLAND_1
                 val address = i.getStringExtra("address")
                 val device = (if (address == null) clusterScan(ctx, 8).firstOrNull() else lastScan.firstOrNull { it.address == address }
-                    ?: EasyConnBleLink.Device(address, i.getStringExtra("name") ?: address))
+                    ?: ClusterDevice(address, i.getStringExtra("name") ?: address))
                     ?: return AppLog.i("[debug] 没找到仪表")
                 ProjectionService.attachCluster(ctx, vehicle, device,
                     resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap"), i.getBooleanExtra("landscape", true))
@@ -107,7 +108,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "CLUSTER_STOP" -> ProjectionService.detachCluster()
             "CLUSTER_STATUS" -> AppLog.i("[debug] 仪表：" + (ProjectionService.cluster.value?.state?.value ?: "无会话"))
             "P2P_SELFTEST" -> P2pSelfTest.run(ctx, i.getLongExtra("holdMs", 8000))
-            "ENCODER_SELFTEST" -> EncoderSelfTest.run(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap", i.getIntExtra("seconds", 4), i.getBooleanExtra("existing", false))
+            "ENCODER_SELFTEST" -> EncoderSelfTest.run(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap", i.getIntExtra("seconds", 4), i.getBooleanExtra("existing", false), i.getStringExtra("vehicle"))
             // IME_POLICY --ei policy 1：0 输入法在虚拟屏，1 在手机主屏，2 不显示
             "IME_POLICY" -> ProjectionService.current.value?.let { s ->
                 dev.motodeck.client.DaemonClient.require().setImePolicy(s.displayId, i.getIntExtra("policy", 1))

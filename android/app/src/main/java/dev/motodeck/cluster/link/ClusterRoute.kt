@@ -3,10 +3,21 @@
 package dev.motodeck.cluster.link
 
 import java.net.Inet4Address
+import java.net.Socket
 
 /**
- * 连接层的产物：手机和仪表之间已经通了的一条 IPv4 链路。
- * 协议层只按 [local] 绑定、连 [remote]，不调用 `Network.bindSocket()`：
- * Android 16+ 把手机自建的 Wi-Fi 直连组接口标为本地网络，普通 App 绑定会 EPERM，内核路由本身已能直达。
+ * 连接层的产物：手机和仪表之间已经通了的一条 IPv4 链路。协议层按 [local] 绑定、连 [remote]。
+ *
+ * [bind] 是否需要由连接方式决定：
+ * - Wi‑Fi 直连（不论手机建组还是加入仪表的组）：不绑定 `Network`。直连组接口走系统的本地网络路由表，
+ *   内核路由本身已能直达；Android 16+ 上普通 App 对手机自建组的接口调 `Network.bindSocket()` 还会 EPERM。
+ * - 连仪表热点：仪表热点不能上网，系统一般不把它当默认网络，主动连出的 socket 必须绑定到这个 Wi‑Fi 网络。
  */
-data class ClusterRoute(val iface: String, val local: Inet4Address, val remote: Inet4Address, val label: String)
+data class ClusterRoute(
+    val iface: String,
+    val local: Inet4Address,
+    val remote: Inet4Address,
+    val label: String,
+    /** 主动连出的 socket 在 bind / connect 前调用；null 表示不需要。 */
+    val bind: ((Socket) -> Unit)? = null,
+)

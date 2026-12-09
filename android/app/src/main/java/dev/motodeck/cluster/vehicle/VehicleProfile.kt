@@ -114,6 +114,28 @@ sealed interface LinkSpec {
     ) : LinkSpec {
         override val label get() = "蓝牙 + Wi‑Fi 直连"
     }
+
+    /**
+     * 仪表自己开 Wi‑Fi（亿连 Wi‑Fi 族，CarWithin 的 P2P / AP 方式），手机去连它：
+     * 默认是加入仪表的 Wi‑Fi 直连组（扫描 → 选仪表 → 系统弹窗确认）；[hotspot] 非空时也可以先在系统 Wi‑Fi 里连上仪表热点再连接。
+     */
+    data class ClusterWifi(
+        /** 仪表 Wi‑Fi 直连设备名的规则（不区分大小写）；null 表示没有可靠规则，扫描时列出附近全部设备让用户选。 */
+        val namePattern: Regex?,
+        val hotspot: Hotspot? = null,
+        override val prepareHint: String = "在仪表上打开手机投屏（亿连）页面",
+    ) : LinkSpec {
+        override val label get() = if (hotspot != null) "Wi‑Fi 直连 / 热点" else "Wi‑Fi 直连"
+
+        fun matchesName(name: String?): Boolean = name != null && namePattern?.containsMatchIn(name) == true
+
+        data class Hotspot(
+            /** 仪表热点的网关地址；null 表示不固定，只要求手机当前只连着一个 Wi‑Fi。 */
+            val gateway: String? = null,
+            /** 仪表热点名长什么样，只用于连接页提示（MotoDeck 不读 SSID）。 */
+            val ssidHint: String? = null,
+        )
+    }
 }
 
 /** 用哪个协议族、带什么参数。 */

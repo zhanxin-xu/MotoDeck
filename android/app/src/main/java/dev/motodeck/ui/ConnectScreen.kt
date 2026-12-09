@@ -2,6 +2,8 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.ui
 
+import android.content.Intent
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,7 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.motodeck.cluster.ClusterSession
-import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.link.ClusterDevice
+import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
@@ -49,14 +52,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 private sealed interface Step {
     data object Scanning : Step
-    data class Connecting(val device: EasyConnBleLink.Device) : Step
-    data class Failed(val reason: String) : Step
+    data class Connecting(val device: ClusterDevice) : Step
+    data class Failed(val reason: String, val device: ClusterDevice) : Step
 }
 
 /**
  * 连接仪表（交互设计 7.3）：外框（顶部栏、成功 / 失败 / 取消、保存绑定）由 App 统一，
- * 中间内容按连接方式决定。目前只有亿连蓝牙配网：已绑定时按地址直连不扫描；添加和重新绑定时扫描，
- * 附近只有一块符合的仪表就直接连，不让用户选。
+ * 中间内容按连接方式决定（亿连蓝牙配网扫蓝牙；仪表 Wi‑Fi 扫直连设备，支持热点的车型另有「用热点连接」）。
+ * 已绑定时按记住的仪表直连不扫描；添加和重新绑定时扫描，附近只有一块按名称规则认出的仪表就直接连，不让用户选。
  */
 @Composable
 fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
@@ -72,10 +75,14 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
             Text("这台车的车型已不受支持")
             Link("返回", onClick = onBack)
         }
-    val spec = profile.link as LinkSpec.EasyConnBle
-    val scanner = remember { EasyConnBleLink.Scanner(ctx.applicationContext, spec) }
+    val spec = profile.link
+    val wifi = spec as? LinkSpec.ClusterWifi
+    // 没有可靠名称规则的车型只能列出附近全部设备，由用户自己选
+    val mustShowAll = wifi != null && wifi.namePattern == null
+    var showAll by remember { mutableStateOf(mustShowAll) }
+    val scanner = remember { ClusterLinks.scanner(ctx.applicationContext, spec) }
     val scan by scanner.state.collectAsState()
-    var granted by remember { mutableStateOf(EasyConnBleLink.hasPermissions(ctx, scan = true)) }
+    var granted by remember { mutableStateOf(ClusterLinks.hasPermissions(ctx, spec)) }
     var step by remember { mutableStateOf<Step>(Step.Scanning) }
     val streamed = remember { MutableStateFlow(false) }
     val succeeded by streamed.collectAsState()
@@ -85,7 +92,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
     // 进页面前留下的结束记录不算这次的失败
     val staleEnd = remember { ProjectionService.lastEnd.value }
 
-    fun connect(device: EasyConnBleLink.Device) {
+    fun connect(device: ClusterDevice) {
         scanner.stop()
         step = Step.Connecting(device)
         streamed.value = false
@@ -93,19 +100,19 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
     }
 
     fun begin() {
-        if (mode is ConnectMode.Bound && saved != null) connect(saved.device) else { step = Step.Scanning; scanner.start() }
+        if (mode is ConnectMode.Bound && saved != null) connect(saved.device) else { step = Step.Scanning; scanner.start(showAll) }
     }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        granted = EasyConnBleLink.hasPermissions(ctx, scan = true)
+        granted = ClusterLinks.hasPermissions(ctx, spec)
         if (granted) begin()
     }
-    LaunchedEffect(Unit) { if (granted) begin() else ask.launch(EasyConnBleLink.permissions(scan = true)) }
+    LaunchedEffect(Unit) { if (granted) begin() else ask.launch(ClusterLinks.permissions(spec)) }
     DisposableEffect(Unit) { onDispose { scanner.stop() } }
 
     // 附近只有一块符合的仪表时直接连（体验约定 2）
     LaunchedEffect(scan.scanning, scan.devices.size) {
-        if (step == Step.Scanning && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
+        if (step == Step.Scanning && !showAll && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
     }
     // 成功：添加车辆时这时才保存；重新绑定时替换；回主界面
     LaunchedEffect(succeeded) {
@@ -126,7 +133,8 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
     LaunchedEffect(lastEnd) {
         val e = lastEnd ?: return@LaunchedEffect
         if (e === staleEnd) return@LaunchedEffect
-        if (step is Step.Connecting && !e.end.everStreamed) step = Step.Failed(failureText(e.end, saved?.name))
+        val s = step
+        if (s is Step.Connecting && !e.end.everStreamed) step = Step.Failed(failureText(e.end, saved?.name), s.device)
     }
 
     val cancel = {
@@ -149,15 +157,18 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
             fontSize = if (mode is ConnectMode.Bound) 14.sp else 16.sp, color = Moto.Text,
         )
         if (!granted) {
-            Text("需要「附近设备」权限来找仪表的蓝牙、建立直连网络。", fontSize = 13.sp, color = Moto.TextDim)
-            Button(onClick = { ask.launch(EasyConnBleLink.permissions(scan = true)) }) { Text("授权") }
+            Text(if (wifi != null) "需要「附近设备」权限来找仪表、建立 Wi‑Fi 直连。" else "需要「附近设备」权限来找仪表的蓝牙、建立直连网络。", fontSize = 13.sp, color = Moto.TextDim)
+            Button(onClick = { ask.launch(ClusterLinks.permissions(spec)) }) { Text("授权") }
             return@Column
         }
         when (val s = step) {
             Step.Scanning -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (scan.scanning) scan.status else "", Modifier.weight(1f), fontSize = 13.sp, color = Moto.TextDim)
-                    Link("重新扫描", Modifier.padding(start = 12.dp), enabled = !scan.scanning) { scanner.start() }
+                    Link("重新扫描", Modifier.padding(start = 12.dp), enabled = !scan.scanning) { scanner.start(showAll) }
+                }
+                if (wifi != null && !mustShowAll) {
+                    Link(if (showAll) "只显示认得的仪表" else "找不到？显示附近全部设备") { showAll = !showAll; scanner.start(showAll) }
                 }
                 if (scan.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (scan.devices.size > 1) Text("附近有 ${scan.devices.size} 块仪表，选你的那一块：", fontSize = 14.sp)
@@ -172,7 +183,12 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
                         Text("连接 ›", color = Moto.Accent)
                     }
                 }
-                if (!scan.scanning && scan.devices.isEmpty()) Text("没找到仪表。请确认仪表停在 WIFI连接 页面、手机蓝牙已打开，然后重新扫描。", fontSize = 14.sp, color = Moto.Yellow)
+                if (!scan.scanning && scan.devices.isEmpty()) Text(
+                    if (wifi != null) "没找到仪表。请确认已${spec.prepareHint}、手机 Wi‑Fi 已打开，然后重新扫描。"
+                    else "没找到仪表。请确认仪表停在 WIFI连接 页面、手机蓝牙已打开，然后重新扫描。",
+                    fontSize = 14.sp, color = Moto.Yellow,
+                )
+                wifi?.hotspot?.let { hotspot -> HotspotOption(hotspot) { connect(ClusterDevice.hotspot(profile.id)) } }
             }
             is Step.Connecting -> {
                 Text("仪表：${s.device.name}", fontSize = 14.sp, color = Moto.TextDim)
@@ -181,6 +197,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
             }
             is Step.Failed -> {
                 Text(s.reason, fontSize = 15.sp, color = Moto.Red)
+                if (s.device.isHotspot) WifiSettingsLink()
                 Button(onClick = { begin() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
             }
         }
@@ -188,10 +205,38 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
     }
 }
 
+/** 仪表也能开热点的车型：用户在系统 Wi‑Fi 里连上后点这里，不扫描直接连。 */
+@Composable
+private fun HotspotOption(hotspot: LinkSpec.ClusterWifi.Hotspot, onConnect: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("也可以用仪表热点", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(
+            "先在系统 Wi‑Fi 里连上仪表的热点" + (hotspot.ssidHint?.let { "（名称类似 $it）" } ?: "") + "，再回来点「用热点连接」。",
+            fontSize = 13.sp, color = Moto.TextDim,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            WifiSettingsLink()
+            Spacer(Modifier.weight(1f))
+            Link("用热点连接 ›", onClick = onConnect)
+        }
+    }
+}
+
+@Composable
+private fun WifiSettingsLink() {
+    val ctx = LocalContext.current
+    Link("打开 Wi‑Fi 设置") { ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
 /** 失败原因说成「在仪表上做什么」（体验约定 3）；技术细节在日志里。 */
 private fun failureText(end: ClusterSession.End, vehicleName: String?): String {
     val r = end.reason
     return when {
+        // 亿连 Wi‑Fi 族的连接层报错已经写明该做什么
+        "仪表热点" in r || "Wi‑Fi 直连" in r || "直连组" in r -> "$r。"
         "蓝牙已断开" in r || "连接异常" in r || "超时" in r ->
             (vehicleName?.let { "没连上「$it」的仪表。" } ?: "没连上仪表。") + "请确认仪表已打开、停在 WIFI连接 页面，然后重试。"
         "权限" in r -> "缺少蓝牙或附近设备权限：$r"

@@ -3,7 +3,7 @@
 package dev.motodeck.garage
 
 import android.content.Context
-import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.dock.QuickApps
 import dev.motodeck.launch.AppLog
@@ -19,7 +19,7 @@ object ClusterConnect {
     }
 
     /** 添加车辆或重新绑定：用扫描选中的仪表连接，出画面后由调用方保存。在后台线程调用。 */
-    fun attach(ctx: Context, profile: VehicleProfile, device: EasyConnBleLink.Device, onStreaming: () -> Unit) {
+    fun attach(ctx: Context, profile: VehicleProfile, device: ClusterDevice, onStreaming: () -> Unit) {
         val default = QuickApps.default
         val component = default?.let { QuickApps.launchComponent(ctx, it.pkg) }
         val compat = default?.let { QuickApps.wantsCompat(it.pkg, profile.virtualDisplay) } ?: false

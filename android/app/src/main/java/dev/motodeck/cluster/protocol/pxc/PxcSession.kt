@@ -57,6 +57,8 @@ class PxcSession(
     @Volatile private var video: Socket? = null
     @Volatile private var reverseControl: Socket? = null
     @Volatile private var instrumentIdentity: String? = null
+    /** 本次身份交换签出的 HUID，[PxcVariant.verifyMediaIdentityEcho] 时媒体协商要回显它。 */
+    @Volatile private var signedIdentity: ByteArray? = null
     @Volatile private var mediaWidth = 0
     @Volatile private var mediaHeight = 0
     private var switchFrontPending = false
@@ -99,6 +101,10 @@ class PxcSession(
                 break
             } catch (e: IOException) {
                 log("PXC：${variant.wakePort} 第 $attempt 次连接失败：${e.message}")
+                if (variant.wakeOptionalOnceIdentified && identified.count == 0L) {
+                    log("PXC：仪表已自行连上并报了身份，不再唤醒")
+                    break
+                }
                 if (attempt >= variant.wakeAttempts || closed) throw e
                 Thread.sleep(variant.wakeRetryDelayMs)
                 attempt++
@@ -124,6 +130,7 @@ class PxcSession(
 
     private fun outbound(port: Int): Socket {
         val s = track(Socket())
+        route.bind?.invoke(s)
         s.bind(InetSocketAddress(route.local, 0))
         s.connect(InetSocketAddress(route.remote, port), 3000)
         s.soTimeout = 3000
@@ -166,9 +173,14 @@ class PxcSession(
 
     private fun control(socket: Socket) {
         socket.soTimeout = 0
+        var keepaliveStarted = false
         while (!closed) {
             val request = PxcFraming.read(socket.getInputStream(), true)
             val command = request.command
+            if (variant.controlKeepaliveMs > 0 && !keepaliveStarted && (command == 0x10000 || command == 0x20000)) {
+                keepaliveStarted = true
+                threads.execute { controlKeepalive(socket) }
+            }
             var response: String? = null
             when (command) {
                 0x10000, 0x10690 -> log("PXC：控制通道收到 0x" + Integer.toHexString(command))
@@ -187,8 +199,12 @@ class PxcSession(
                     if (command != 0x10040) log("PXC：控制通道收到 0x" + Integer.toHexString(command))
                     else if (!logged10040) { logged10040 = true; log("PXC：收到 0x10040") }
                 }
-                // 春风 800MT-X、升仕 150D 专用的时间同步和通知，尚未移植，不回
-                0x10600, 0x10200 -> continue
+                0x10600 -> {
+                    if (!variant.replyBinaryTimeSync) continue
+                    sendControlBytes(socket, command + 1, request.id, PxcReplies.binaryTimeSync(request.payload))
+                    continue
+                }
+                0x10200 -> if (!variant.ackNotification10200) continue
                 0x10450 -> {
                     if (!variant.timeSyncWithDateTime) continue
                     log("PXC：收到时间同步 0x10450")
@@ -233,8 +249,9 @@ class PxcSession(
         }
         log("PXC：P2C 通道就绪（0x20000）")
         if (variant.sendDisplayOnReverseReady) {
-            sendControl(socket, 0x20020, 0, display())
-            log("PXC → 已发 0x20020 显示参数")
+            if (variant.announceDisplayMode) sendControl(socket, 0x202d0, 4, null)
+            sendControl(socket, 0x20020, if (variant.announceDisplayMode) 8 else 0, display())
+            log(if (variant.announceDisplayMode) "PXC → 已发 0x202d0 + 0x20020 显示参数" else "PXC → 已发 0x20020 显示参数")
         }
         if (serialResult != null) {
             sendControl(socket, 0x201c0, 0, serialResult)
@@ -256,6 +273,7 @@ class PxcSession(
         val rsa = Cipher.getInstance("RSA/ECB/PKCS1Padding")
         rsa.init(Cipher.ENCRYPT_MODE, identity.keys.private)
         val signed = rsa.doFinal(huid.toByteArray(Charsets.UTF_8))
+        signedIdentity = signed
         val reply = JSONObject().put("pxcVersion", "1.0.2").put("phoneUUID", identity.phoneId)
             .put("phoneBrand", phone.brand).put("phoneModel", phone.model).put("phoneOs", "Android")
             .put("phoneOsVersion", phone.osRelease).put("package", variant.hostPackage)
@@ -263,9 +281,10 @@ class PxcSession(
             .put("pubkey", Base64.getEncoder().encodeToString(identity.keys.public.encoded))
             .put("encryptedHUID", Base64.getEncoder().encodeToString(signed))
             .put("bluetoothName", variant.identityBluetoothName).put("supportH264IFrame", true)
-            .put("supportFunction", if (variant.echoSupportFunction) info.optInt("supportFunction") else 0)
+            .put("supportFunction", if (variant.echoSupportFunction) info.optInt("supportFunction") else variant.supportFunctionValue)
             .put("appVersionFingerPrint", variant.identityFingerprint)
         variant.supportFunctionEx?.let { reply.put("supportFunctionEx", it) }
+        variant.supportSyncCorrectTime?.let { reply.put("supportSyncCorrectTime", it) }
         sendControl(socket, request.command + 1, request.id, reply.toString())
         instrumentIdentity = huid
         identified.countDown()
@@ -274,7 +293,7 @@ class PxcSession(
 
     private fun onSerialCheck(socket: Socket, request: PxcFraming.Message) {
         if (identified.count != 0L) throw IOException("仪表未完成身份交换就请求授权")
-        sendControl(socket, request.command + 1, request.id, null)
+        if (variant.ackSerialCheck) sendControl(socket, request.command + 1, request.id, null)
         val sn = json(request).optString("sn")
         val status = JSONObject().put("isOk", true).put("errCode", 0).put("errMsg", "")
             .put("id", sn).put("client_set", variant.serialClientSet).toString()
@@ -292,7 +311,7 @@ class PxcSession(
             }
         } else {
             sendControl(socket, 0x201c0, 0, status)
-            log("PXC：已回 0x103e0 + 0x201c0")
+            log(if (variant.ackSerialCheck) "PXC：已回 0x103e1 + 0x201c0" else "PXC：已发 0x201c0（不回 0x103e1）")
         }
     }
 
@@ -310,6 +329,21 @@ class PxcSession(
         }
     }
 
+    /** 每条控制连接各自的主动心跳，id 从 1 递增（[PxcVariant.controlKeepaliveMs]）。 */
+    private fun controlKeepalive(socket: Socket) {
+        try {
+            var id = 1
+            while (!closed && !socket.isClosed) {
+                Thread.sleep(variant.controlKeepaliveMs)
+                if (!closed && !socket.isClosed) sendControl(socket, 0x70000000, id++, null)
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (e: IOException) {
+            if (!closed && !socket.isClosed) fail(e)
+        }
+    }
+
     // ---------------- 媒体通道 ----------------
 
     private fun media(socket: Socket) {
@@ -318,7 +352,8 @@ class PxcSession(
             val request = PxcFraming.readAuxiliary(socket.getInputStream())
             val response: ByteArray = when (request.command) {
                 16 -> {
-                    val reply = mediaConfigReply(request.payload, variant.mediaReplyEncoder, variant.keepMediaReplyTrailingByte)
+                    if (variant.verifyMediaIdentityEcho) PxcReplies.checkIdentityEcho(request.payload, signedIdentity)
+                    val reply = PxcReplies.mediaConfig(request.payload, variant.mediaReplyEncoder, variant.mediaReplyLength, variant.mediaGeometry)
                     val size = ByteBuffer.wrap(reply).order(ByteOrder.LITTLE_ENDIAN)
                     val width = size.getShort(4).toInt() and 0xFFFF
                     val height = size.getShort(6).toInt() and 0xFFFF
@@ -374,6 +409,7 @@ class PxcSession(
         val request = PxcFraming.readAuxiliary(s.getInputStream())
         if (request.command != 114 || request.payload.isNotEmpty()) throw IOException("仪表拉帧请求格式不符")
         val out = s.getOutputStream()
+        if (framesSent == 0 && variant.firstFramePrefixBytes > 0) out.write(ByteArray(variant.firstFramePrefixBytes))
         out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(frame.size).array())
         out.write(frame)
         out.flush()
@@ -409,6 +445,13 @@ class PxcSession(
         }
     }
 
+    private fun sendControlBytes(s: Socket, command: Int, id: Int, payload: ByteArray) {
+        synchronized(s) {
+            s.getOutputStream().write(PxcFraming.messageBytes(command, id, payload))
+            s.getOutputStream().flush()
+        }
+    }
+
     /** 显示参数（mode 2）：竖屏尺寸、旋转 0。CarWithin 实测用的是手机真实屏幕尺寸，保持一致。 */
     private fun display(): String {
         val w = minOf(phone.screenWidth, phone.screenHeight)
@@ -440,27 +483,5 @@ class PxcSession(
     companion object {
         /** 亿连仪表发来但不应回 `cmd+1` 的请求（CarWithin 实测排除列表）。 */
         private val UNANSWERED_REQUESTS = setOf(0x40010, 0x30020, 0x30030, 0x30040, 0x102b0)
-
-        /**
-         * 媒体协商回包。基础是 9 字节：encoder、按偶数对齐的宽高、请求第 30 字节；
-         * [encoder] 非空时改写 encoder，并在 [keepTrailingByte] 为否或第 9 字节为 0 时截成 8 字节。
-         */
-        fun mediaConfigReply(payload: ByteArray, encoder: Int?, keepTrailingByte: Boolean): ByteArray {
-            if (payload.size < 4) throw IOException("媒体配置过短")
-            val data = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
-            val width = data.short.toInt() and 0xFFFF
-            val height = data.short.toInt() and 0xFFFF
-            if (width !in 240..1920 || height !in 240..1080) throw IOException("仪表报的画面尺寸无效：${width}×$height")
-            val requested = if (payload.size >= 12) data.getInt(8) else 2
-            var reply = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
-                .putInt(if (requested == 0) 2 else requested)
-                .putShort((width and 1.inv()).toShort()).putShort(((height + 1) and 1.inv()).toShort())
-                .put(if (payload.size >= 30) payload[29] else 0).array()
-            if (encoder != null) {
-                ByteBuffer.wrap(reply).order(ByteOrder.LITTLE_ENDIAN).putInt(0, encoder)
-                if (!keepTrailingByte || reply[8].toInt() == 0) reply = reply.copyOf(8)
-            }
-            return reply
-        }
     }
 }

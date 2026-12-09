@@ -17,8 +17,32 @@
 | `link.prepareHint` | 连接方式（`LinkSpec`） | 连接页、仪表已断开时告诉用户在仪表上做什么 | 同上 |
 | `layoutDpi` | `VehicleProfile` | 见上：自动 dpi 不合适时手动指定 | 自动算 |
 
-用户保存的车辆（`garage/Garage.kt`）只存名称、车型 id、绑定的仪表（蓝牙地址 + 名称）和用户在「显示大小」里调的 dpi；其余都从车型配置读，车型配置更新后已保存的车跟着变。
+用户保存的车辆（`garage/Garage.kt`）只存名称、车型 id、绑定的仪表（蓝牙地址或 Wi‑Fi 直连设备地址 + 名称；热点方式是按车型的固定值）和用户在「显示大小」里调的 dpi；其余都从车型配置读，车型配置更新后已保存的车跟着变。
+
+亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）共用的连接方式、协议方言和逐项来源见 [easyconn-family.md](easyconn-family.md)。
 
 | 车型 | 协议族 | 连接方式 | 状态 |
 |---|---|---|---|
 | [凯越 450RR 曼岛一代](kove-450rr-man-island-1.md) | PXC | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 已移植，待实车测试 |
+| [本田 NS150LA（新大洲本田）](honda-ns150la.md) | PXC（SUNDIRO_HONDA_LA） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [本田 NWG150](honda-nwg150.md) | PXC（SUNDIRO_HONDA_LA） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [本田 NS150GX（25 款）](honda-ns150gx-2025.md) | PXC（SUNDIRO_HONDA_GX） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [本田 NS125LA（TFT 仪表）](honda-ns125la.md) | PXC（EASYRIDE_TFT） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [赛科龙 RT150E](zongshen-rt150e.md) | PXC（EASYRIDE_TFT） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [春风 5 寸仪表车型](cfmoto-5in.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [春风 6.2 寸仪表车型](cfmoto-6-2in.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [春风 700MT-ADV](cfmoto-700mt-adv.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [春风 800MT](cfmoto-800mt.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [春风 675SRR](cfmoto-675srr.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [春风 500SR](cfmoto-500sr.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [春风 800MT-X](cfmoto-800mt-x.md) | PXC（CFMOTO_MTX） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [贝纳利 TRK 502 / 702 / 702X](benelli-trk.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [贝纳利 552X（24 款）](benelli-552x-2024.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [无极 DS800X](voge-ds800x.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [无极 SR150C](voge-sr150c.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [升仕 368E](zontes-368e.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [升仕 368G](zontes-368g.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [升仕 703RR](zontes-703rr.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [升仕 150D](zontes-150d.md) | PXC（ZONTES_150D） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [钱江 SRT550](qj-srt550.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [凯越 450RR 高性能版](kove-450rr-hp.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |

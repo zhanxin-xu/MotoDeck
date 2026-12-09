@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import dev.motodeck.auto.AutoLaunch
+import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.link.EasyConnBleLink
 import dev.motodeck.launch.AppLog
 import dev.motodeck.launch.DebugToggles
@@ -104,7 +105,9 @@ object RunChecks {
                 add(Item(Id.MIUI_AUTOSTART, Group.OUTDOOR, "小米：允许自启动", "开机自动启动需要", confirmed(ctx, Id.MIUI_AUTOSTART), manual = true, action = "去设置"))
             }
             add(Item(Id.NEARBY, Group.CLUSTER, "附近设备权限", "找仪表的蓝牙、建立直连网络。连接仪表时再申请",
-                EasyConnBleLink.hasPermissions(ctx, scan = true)))
+                // 按当前车辆的连接方式查；还没车时按蓝牙配网（要求最多）
+                dev.motodeck.garage.Garage.current?.profile?.link?.let { ClusterLinks.hasPermissions(ctx, it) }
+                    ?: EasyConnBleLink.hasPermissions(ctx, scan = true)))
         }
     }
 

@@ -13,7 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.ClusterSession
-import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.launch.AppLog
@@ -212,7 +212,7 @@ class ProjectionService : Service() {
          */
         @Synchronized
         fun attachCluster(
-            ctx: Context, vehicle: VehicleProfile, device: EasyConnBleLink.Device, defaultApp: String?, landscape: Boolean,
+            ctx: Context, vehicle: VehicleProfile, device: ClusterDevice, defaultApp: String?, landscape: Boolean,
             onStreaming: () -> Unit = {},
         ) {
             detachCluster()

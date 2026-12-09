@@ -8,13 +8,14 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.Display
 import dev.motodeck.cluster.link.ClusterRoute
-import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.link.ClusterDevice
+import dev.motodeck.cluster.link.ClusterLink
+import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.protocol.ClusterProtocol
 import dev.motodeck.cluster.protocol.pxc.PhoneInfo
 import dev.motodeck.cluster.protocol.pxc.PrefsPxcIdentityStore
 import dev.motodeck.cluster.protocol.pxc.PxcSession
 import dev.motodeck.cluster.vehicle.DisplaySpec
-import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.video.H264Encoder
@@ -30,12 +31,12 @@ import java.util.UUID
  * 虚拟屏由调用方先建好（[display]），会话结束时虚拟屏和上面的应用保留。
  *
  * 断开分两级（交互设计 7.3）：画面推送断了、连接层还在时，按车辆配置的退避自动重新握手（E14a，待实车验证仪表是否接受）；
- * 连接层断了（如熄火、直连组掉线）就结束会话，并释放蓝牙与 Wi-Fi 直连组，由上层提示「重新连接」（E14b）。
+ * 连接层断了（如熄火、直连组 / 热点掉线）就结束会话并释放连接层，由上层提示「重新连接」（E14b）。
  */
 class ClusterSession(
     context: Context,
     val vehicle: VehicleProfile,
-    val device: EasyConnBleLink.Device,
+    val device: ClusterDevice,
     private val display: DisplaySession,
     /** 第一次出画面（握手成功）时调用一次：连接页据此判定「成功」。 */
     private val onStreaming: () -> Unit,
@@ -58,21 +59,19 @@ class ClusterSession(
     @Volatile private var stopped = false
     @Volatile private var linkUp = false
     @Volatile private var everStreamed = false
-    @Volatile private var link: EasyConnBleLink? = null
+    @Volatile private var link: ClusterLink? = null
     @Volatile private var protocol: ClusterProtocol? = null
     @Volatile private var worker: Thread? = null
 
     fun start() {
-        val spec = vehicle.link as? LinkSpec.EasyConnBle ?: return finish("${vehicle.title} 的连接方式尚未支持")
-        if (spec.namePrefixes.isEmpty()) return finish("车辆配置缺少蓝牙名前缀")
-        val l = EasyConnBleLink(
-            context = app,
-            device = device,
-            phoneId = blePhoneId(),
-            onStatus = { message, _ -> status(message) },
-            onLog = { AppLog.i(it) },
-            onRoute = { route -> onRoute(route) },
-            onFailed = { reason -> linkUp = false; finish(reason, linkLost = true) },
+        val l = ClusterLinks.open(
+            app, vehicle.link, device, ::blePhoneId,
+            ClusterLink.Callbacks(
+                onStatus = { message -> status(message) },
+                onLog = { AppLog.i(it) },
+                onRoute = { route -> onRoute(route) },
+                onFailed = { reason -> linkUp = false; finish(reason, linkLost = true) },
+            ),
         )
         link = l
         l.start()
@@ -189,7 +188,7 @@ class ClusterSession(
         if (first) onFinished(End(reason, everStreamed, linkLost))
     }
 
-    /** 关蓝牙并移除 Wi-Fi 直连组（CarWithin #276：停播时释放热点）。 */
+    /** 释放连接层：关蓝牙、移除或退出 Wi‑Fi 直连组、停止监听仪表热点（CarWithin #276：停播时释放热点）。 */
     private fun release() {
         link?.close()
         link = null

@@ -12,13 +12,13 @@ import dev.motodeck.ui.resolveComponent
 import java.io.File
 
 /**
- * 仅 debug：不接仪表，按 450RR 配置建虚拟屏、跑 App，把最新一帧按帧率送进编码器若干秒，
+ * 仅 debug：不接仪表，按车型配置（默认 450RR，`--es vehicle <id>` 指定）建虚拟屏、跑 App，把最新一帧按帧率送进编码器若干秒，
  * 检查输出里有 SPS/PPS/IDR，并把码流写到 files/encoder-selftest.h264 供电脑上 ffprobe。
  * [existing] 为真时不建屏、不开应用、结束后也不关屏：模拟"先在手机上设好导航、画面静止后才连仪表"。
  */
 object EncoderSelfTest {
-    fun run(ctx: Context, app: String, seconds: Int, existing: Boolean = false) {
-        val vehicle = Vehicles.KOVE_450RR_MAN_ISLAND_1
+    fun run(ctx: Context, app: String, seconds: Int, existing: Boolean = false, vehicleId: String? = null) {
+        val vehicle = Vehicles.byId(vehicleId) ?: Vehicles.KOVE_450RR_MAN_ISLAND_1
         val vd = vehicle.virtualDisplay
         if (!existing) {
             ProjectionService.ensureDisplay(ctx, vd)

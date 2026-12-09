@@ -136,13 +136,13 @@ class PxcSessionLoopbackTest {
             ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putShort(641).putShort(351).putInt(0).putInt(0)
             it[29] = 7
         }
-        val kept = PxcSession.mediaConfigReply(payload, 3, true)
+        val kept = PxcReplies.mediaConfig(payload, 3, PxcVariant.MediaReplyLength.NINE_IF_SET, PxcVariant.MediaGeometry.EVEN_UP_TO_1080)
         assertEquals(9, kept.size)
         val b = ByteBuffer.wrap(kept).order(ByteOrder.LITTLE_ENDIAN)
         assertEquals(3, b.getInt(0)); assertEquals(640, b.getShort(4).toInt()); assertEquals(352, b.getShort(6).toInt()); assertEquals(7, kept[8].toInt())
-        assertEquals(8, PxcSession.mediaConfigReply(payload, 3, false).size)
+        assertEquals(8, PxcReplies.mediaConfig(payload, 3, PxcVariant.MediaReplyLength.EIGHT, PxcVariant.MediaGeometry.EVEN_UP_TO_1080).size)
         // 不改写 encoder 时保留 9 字节，encoder 0 视为 2
-        val untouched = PxcSession.mediaConfigReply(payload, null, false)
+        val untouched = PxcReplies.mediaConfig(payload, null, PxcVariant.MediaReplyLength.NINE, PxcVariant.MediaGeometry.EVEN_UP_TO_1080)
         assertEquals(9, untouched.size); assertEquals(2, ByteBuffer.wrap(untouched).order(ByteOrder.LITTLE_ENDIAN).getInt(0))
     }
 }

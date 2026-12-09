@@ -53,28 +53,25 @@ import java.util.UUID
 @SuppressLint("MissingPermission")
 class EasyConnBleLink(
     private val context: Context,
-    private val device: Device,
+    private val device: ClusterDevice,
     private val phoneId: String,
     private val onStatus: (String, Boolean) -> Unit,
     private val onLog: (String) -> Unit,
     private val onRoute: (ClusterRoute) -> Unit,
     private val onFailed: (String) -> Unit,
-) {
-    data class Device(val address: String, val name: String)
-    data class ScanState(val devices: List<Device> = emptyList(), val status: String = "", val scanning: Boolean = false)
-
-    class Scanner(private val context: Context, private val spec: LinkSpec.EasyConnBle) {
+) : ClusterLink {
+    class Scanner(private val context: Context, private val spec: LinkSpec.EasyConnBle) : ClusterScanner {
         private val main = Handler(Looper.getMainLooper())
         private val mutableState = MutableStateFlow(ScanState())
-        val state = mutableState.asStateFlow()
+        override val state = mutableState.asStateFlow()
         private var scanner: BluetoothLeScanner? = null
         private var callback: ScanCallback? = null
         private var showAll = false
         private val timeout = Runnable { stop() }
 
-        fun start(includeAllNamed: Boolean = false) {
+        override fun start(showAll: Boolean) {
             stop()
-            showAll = includeAllNamed
+            this.showAll = showAll
             mutableState.value = ScanState()
             if (!hasPermissions(context, scan = true)) {
                 stop("请允许蓝牙与附近设备权限")
@@ -94,7 +91,7 @@ class EasyConnBleLink(
                         val matchesName = spec.namePrefixes.any { name.startsWith(it, ignoreCase = true) } ||
                             spec.nameKeywords.any { name.contains(it, ignoreCase = true) }
                         if (!hasEasyConnUuid && !matchesName && !(showAll && name.isNotEmpty())) return
-                        val found = Device(bleDevice.address, name.ifEmpty { "EasyConn (${bleDevice.address.takeLast(5)})" })
+                        val found = ClusterDevice(bleDevice.address, name.ifEmpty { "EasyConn (${bleDevice.address.takeLast(5)})" })
                         main.post {
                             if (callback !== this) return@post
                             val current = mutableState.value
@@ -124,7 +121,9 @@ class EasyConnBleLink(
             }
         }
 
-        fun stop(status: String? = null) {
+        override fun stop() = stop(null)
+
+        fun stop(status: String?) {
             main.removeCallbacks(timeout)
             callback?.let { cb -> runCatching { scanner?.stopScan(cb) } }
             callback = null
@@ -199,7 +198,7 @@ class EasyConnBleLink(
         }
     }
 
-    fun start() {
+    override fun start() {
         main.post {
             if (closed) return@post
             if (!hasPermissions(context, scan = false)) {
@@ -632,7 +631,7 @@ class EasyConnBleLink(
         onFailed(reason)
     }
 
-    fun close() {
+    override fun close() {
         if (Looper.myLooper() == Looper.getMainLooper()) cleanup()
         else main.post(::cleanup)
     }

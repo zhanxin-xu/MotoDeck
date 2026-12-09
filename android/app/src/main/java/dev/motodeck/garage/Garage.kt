@@ -3,7 +3,7 @@
 package dev.motodeck.garage
 
 import android.content.Context
-import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,9 +21,9 @@ data class SavedVehicle(
     val id: String,
     val name: String,
     val modelId: String,
-    /** 仪表标识：亿连方案是仪表的蓝牙地址，下次按地址直连、不扫描（参照 CarWithin）。 */
+    /** 仪表标识（见 [ClusterDevice]）：蓝牙地址、Wi‑Fi 直连设备地址，或热点方式的固定值；下次按它直连、不扫描（参照 CarWithin）。 */
     val deviceAddress: String,
-    /** 仪表显示名，例如蓝牙名 KY12AB34。 */
+    /** 仪表显示名，例如蓝牙名 KY12AB34、直连设备名 DIRECT-go-SDH-xxxx。 */
     val deviceName: String,
     /** 「显示大小」：手动 dpi，null 表示按仪表自动算。 */
     val layoutDpi: Int? = null,
@@ -34,7 +34,7 @@ data class SavedVehicle(
     /** 连接用的车辆配置：车型配置 + 这台车的显示大小。 */
     val profile: VehicleProfile? get() = model?.let { m -> layoutDpi?.let { m.copy(layoutDpi = it) } ?: m }
 
-    val device get() = EasyConnBleLink.Device(deviceAddress, deviceName)
+    val device get() = ClusterDevice(deviceAddress, deviceName)
 }
 
 /** 我的车辆（交互设计 7.2）。存在 SharedPreferences 里，量很小。 */
@@ -89,7 +89,7 @@ object Garage {
      * 添加车辆时第一次连接成功：新建并设为当前车辆。名称默认等于车型名，同车型已有时加序号。
      * 这块仪表已经属于另一台车时不新建，切到那台车（交互设计 4.7）；返回 true 表示是已有的车。
      */
-    fun addOrSwitch(modelId: String, device: EasyConnBleLink.Device): Pair<SavedVehicle, Boolean> {
+    fun addOrSwitch(modelId: String, device: ClusterDevice): Pair<SavedVehicle, Boolean> {
         byDevice(device.address)?.let { existing ->
             val v = existing.copy(lastConnected = System.currentTimeMillis())
             save(_vehicles.value.map { if (it.id == v.id) v else it }, v.id)
@@ -112,7 +112,7 @@ object Garage {
     fun touch(id: String) = byId(id)?.let { update(it.copy(lastConnected = System.currentTimeMillis())) }
 
     /** 重新绑定成功才替换仪表。 */
-    fun rebind(id: String, device: EasyConnBleLink.Device) =
+    fun rebind(id: String, device: ClusterDevice) =
         byId(id)?.let { update(it.copy(deviceAddress = device.address, deviceName = device.name, lastConnected = System.currentTimeMillis())) }
 
     fun select(id: String) = save(_vehicles.value, id)

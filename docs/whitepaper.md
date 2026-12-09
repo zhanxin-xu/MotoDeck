@@ -445,8 +445,9 @@ flowchart LR
 | 协议族 | 连接方式 | 车型（配置） | 状态 |
 |---|---|---|---|
 | PXC（亿连 / CarbitLink 的 RV 投屏，TCP） | 亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组 | [凯越 450RR 曼岛一代](vehicles/kove-450rr-man-island-1.md) | 已移植，待实车测试 |
+| PXC，亿连 Wi‑Fi 族的 6 种方言（[说明](vehicles/easyconn-family.md)） | 手机加入仪表的 Wi‑Fi 直连组；部分车型也可连仪表热点 | 本田 / 新大洲本田 4 款、赛科龙 RT150E、春风 7 款、贝纳利 2 款、无极 2 款、升仕 4 款、钱江 SRT550、凯越 450RR 高性能版，共 22 款（[车型表](vehicles/README.md)） | 已移植，待实车测试（实验） |
 
-CarWithin 里其他用 PXC 的车（台铃、极核、本田、春风、升仕等）以及九号、Yunmo、凯越 TCP、手趣、ThinkerRide 协议族**尚未移植**；按原则移植时，先把它们的差异整理成 PXC 参数，参数表达不了的再单独写适配。
+亿连 Wi‑Fi 族与 CarWithin 的差异都在方言参数和连接方式里，没有按车型名写的分支（见 [easyconn-family.md](vehicles/easyconn-family.md)）。CarWithin 里台铃、极核这一支 PXC，以及九号、Yunmo、凯越 TCP、手趣、ThinkerRide 协议族**尚未移植**；按原则移植时，先把它们的差异整理成 PXC 参数，参数表达不了的再单独写适配。
 
 ### 实现状态
 
@@ -456,6 +457,9 @@ CarWithin 里其他用 PXC 的车（台铃、极核、本田、春风、升仕�
 | 亿连蓝牙配网 + 建 5GHz Wi-Fi 直连组 | `link/EasyConnBleLink.kt` | 手机自测：建组（`p2p0` 192.168.49.1，5200MHz）、在组地址上监听三个端口、组内地址按 App uid 走 `p2p0`、释放组 ✅（VPN 连着时未测）；蓝牙扫描见下 |
 | PXC 帧格式 | `protocol/pxc/PxcFraming.kt` | 单元测试：分片、心跳字节、仪表标记位、坏长度、半个帧头 |
 | PXC 会话 | `protocol/pxc/PxcSession.kt` | 单元测试：本机回环上的假仪表按实车时序跑完唤醒、身份（验签）、授权、显示参数、媒体协商、开流、时间同步、拉帧、两次 SWITCH_FRONT、P2C 心跳 |
+| 亿连 Wi‑Fi 族方言 | `vehicle/EasyConnDialects.kt`、`protocol/pxc/PxcReplies.kt` | 单元测试：每种方言一个假仪表回环用例（`PxcDialectLoopbackTest`）；CarWithin 的媒体协商、二进制时间同步、升仕 150D 回显用例按原期望字节移植（`PxcRepliesTest`）；450RR 的全部参数取值钉住不变（`VehiclesTest`） |
+| 加入仪表直连组、连仪表热点 | `link/WifiDirectClientLink.kt`、`link/ClusterHotspotLink.kt` | 只编译通过，未连过真仪表 |
+| 编码（新画布） | 同上 | 手机自测：448×736、480×720、1600×700、896×768 硬件编码，首帧含 SPS/PPS/IDR ✅ |
 | 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测（当时虚拟屏为 1280×704，现已改为原生 640×352）：→ 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |
 | 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、`ui/`（主界面、连接页、车辆） | 不连仪表的部分手机自测通过（验证记录 #12~#40）；出画面、重新握手、熄火后重新连接待实车 |
 | 保存的车辆 | `garage/Garage.kt`、`garage/ClusterConnect.kt` | 车辆 = 车型 + 绑定的仪表 + 显示大小；第一次连接出画面才保存；已绑定时按蓝牙地址直连不扫描。手机自测 ✅ |

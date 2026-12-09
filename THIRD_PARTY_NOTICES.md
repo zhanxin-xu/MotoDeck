@@ -16,7 +16,7 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 - 来源：<https://github.com/xmz28/CarWithin>，main `4e2ebf2` 合并 #271（`d97caf2`）、#276（`9d56b2a`）、#277（`9a969cb`）、#278（`319903f`）、#279（`1e99445`）、#280（`ef0da94`）后的状态
 - 版权：Copyright © 2026 xmz28 and CarWithin contributors
 - 许可：AGPL-3.0-only，与 MotoDeck 相同，见 [LICENSE](LICENSE)
-- 用途：M2 凯越 450RR 曼岛一代（亿连蓝牙配网 + PXC RV 投屏）这一条路径。每个文件头部注明"部分代码来自 CarWithin"及对应上游文件：
+- 用途：M2 凯越 450RR 曼岛一代（亿连蓝牙配网 + PXC RV 投屏）这一条路径，以及亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）。每个文件头部注明"部分代码来自 CarWithin"及对应上游文件：
 
 | MotoDeck 文件（`android/app/src/main/java/dev/motodeck/cluster/`） | 上游文件 | 改动 |
 |---|---|---|
@@ -26,7 +26,11 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `protocol/pxc/PxcSession.kt`、`PxcIdentity.kt` | `TailingConnection.java` 的亿连路径 | 按车型的判断改成 `PxcVariant` 参数；身份存储、手机信息改为注入，便于单元测试 |
 | `video/GpuEncoderSurface.java` | `GpuEncoderSurface.java` | 只改了包名 |
 | `video/H264Encoder.kt`、`video/Avc.kt` | `MirrorSession.java`、`StreamProfile.avcLevel()` | 只取编码器配置与输出处理 |
-| `vehicle/Vehicles.kt` | `StreamProfile`、`InstrumentModel`、`TailingConnection` 中的 450RR 参数 | 改写成车辆配置 |
+| `vehicle/Vehicles.kt` | `StreamProfile`、`InstrumentModel`、`TailingConnection` 中的 450RR 与亿连 Wi‑Fi 族车型参数 | 改写成车辆配置 |
+| `vehicle/EasyConnDialects.kt` | `TailingConnection` 亿连路径里按 `Transport` / `hondaWake()` 等的判断 | 展开成每种方言一份 `PxcVariant` |
+| `protocol/pxc/PxcReplies.kt` | `TailingConnection.easyConnCaptureReply()`、`zontes150DCaptureReply()`、`easyConnTimeSyncReply()` | 按车型的判断改成参数，时间由调用方传入 |
+| `link/WifiDirectClientLink.kt` | `P2pController.java`、`Target.java` | 一个实例只连一块仪表，交出 `ClusterRoute`；扫描拆成独立的 Scanner |
+| `link/ClusterHotspotLink.kt` | `ProjectionService.connectInstrumentAp()` | 不读 SSID；主动连出的 socket 绑定到热点网络，监听断开 |
 
 CarWithin 自身收录的其他上游（下表）这次都没有引入。
 
