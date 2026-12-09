@@ -289,14 +289,31 @@ M1 实测（[验证记录](validation/m1-skeleton.md)）：
 | 虚拟屏独立焦点 | Android 14 |
 | `UNIVERSAL_RESIZABLE_BY_DEFAULT` 按包覆盖 | Android 16 |
 
-计划最低支持 Android 13，Android 14+ 为完整体验。
+计划最低支持 Android 13，Android 14+ 为完整体验。M1 工程当前 `minSdk` 为 34（App 校验守护进程用的 `getSentFromUid()` 需要 API 34），支持 13 要改用 10.2 里的 ContentProvider 方案。
 
-厂商差异（待逐一验证）：
+### 厂商差异
 
-- 小米 HyperOS：需要开"USB 调试（安全设置）"；通过 adb 安装需要在手机上确认。
-- OPPO / 一加 ColorOS：可能需要开"禁止权限监控"。
-- vivo、荣耀、三星：待验证。
-- 华为纯血鸿蒙：不是 Android，不支持。
+「实测」指在小米 17 Pro（HyperOS 4）上验证过；「资料」来自 [Shizuku 手册](https://shizuku.rikka.app/guide/setup/)与社区报告（Shizuku 的无线调试配对、启动方式与本方案相同，踩过的坑基本通用），未经本项目实测。
+
+| 系统 | 需要用户做的设置 | 不做的后果 | 来源 |
+|---|---|---|---|
+| 小米 / 红米 / POCO（MIUI、HyperOS） | 通知样式改为「原生样式」 | 配对通知里没有输入框，填不了配对码 | 实测；Shizuku 手册 |
+| 同上 | 开发者选项里打开「USB 调试（安全设置）」 | shell 不能授权、不能注入输入：App 给自己授 `WRITE_SECURE_SETTINGS`、往虚拟屏点击都会失败 | Shizuku 手册；测试机已开（`persist.security.adbinput=1`），未测关闭的情况 |
+| 同上 | 给 MotoDeck 开「自启动」 | 收不到开机广播，开机自动拉起不触发 | 实测开启时可用，未测不开 |
+| 同上 | 用电脑 adb 安装需打开「USB 安装」（要登录小米账号）；用安装包安装不需要 | — | 实测 |
+| OPPO / 一加 / realme（ColorOS） | 开发者选项里关闭「权限监控」 | shell 的权限操作被拦截 | Shizuku 手册 |
+| 同上 | — | 有 ColorOS 14 报告：配对成功，但 Shizuku 服务起不来，原因不明 | [Shizuku issue #2241](https://github.com/RikkaApps/Shizuku/issues/2241) |
+| vivo / iQOO（OriginOS） | 未知 | 没查到任何报告 | — |
+| 华为 / 荣耀 | 旧版鸿蒙开发者选项里可能没有无线调试，本方案整体不可用；纯血鸿蒙不是 Android，不支持 | — | [Shizuku 讨论区 #431](https://github.com/RikkaApps/Shizuku/discussions/431) |
+| 三星（One UI） | 未知 | 没查到相关报告 | — |
+
+所有系统通用：
+
+- **通知权限**：Android 13 起需要用户允许，否则没有配对通知。
+- **允许后台运行**：配对时用户停在设置页，App 在后台用 mDNS 找配对端口。很多厂商会给后台 App 断网，结果一直找不到配对端口（Shizuku 手册有同样的提示）。OPPO、vivo 的后台管理一向比较严，最可能出问题。
+- **自启动 / 关联启动**：各家名称不同，开机自动拉起都需要。
+
+上架给别人用之前，至少要在一台 OPPO 和一台 vivo 上把「配对 → 拉起 → 投屏 → 重启自动拉起」完整测一遍。
 
 目前**只在小米 17 Pro 一台设备上完成了验证**。
 
