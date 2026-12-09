@@ -29,7 +29,7 @@
 
 | 车型 | 协议族 | 连接方式 | 状态 |
 |---|---|---|---|
-| [凯越 450RR 曼岛一代（亿连仪表）](kove-450rr-man-island-1.md) | PXC | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 已移植，待实车测试 |
+| [凯越 450RR 曼岛一代（亿连仪表）](kove-450rr-man-island-1.md) | PXC | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实车测试通过（2026-12-09） |
 | [本田 NS150LA（新大洲本田）](honda-ns150la.md) | PXC（SUNDIRO_HONDA_LA） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [本田 NWG150](honda-nwg150.md) | PXC（SUNDIRO_HONDA_LA） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [本田 NS150GX（25 款）](honda-ns150gx-2025.md) | PXC（SUNDIRO_HONDA_GX） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |

@@ -3,7 +3,7 @@
 - 车辆配置：`Vehicles.KOVE_450RR_MAN_ISLAND_1`
 - 协议族：PXC（亿连 CarbitLink 的 RV 投屏，TCP）；连接方式：亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组
 - 来源：CarWithin（xmz28，AGPL-3.0）上游 `4e2ebf2` + #271~#280 合并后的 `EasyConnBleProtocol.kt`、`EasyConnBleLink.kt`、`TailingConnection.java` 中 `easyConnBle()` 路径、`StreamProfile.kove450RREasyConn()`；实车排查过程见 CarWithin `docs/凯越450RR曼岛一代-适配与试错记录.md`（作者在小米 17 Pro 上实车验证通过）
-- MotoDeck 状态：**已移植，待实车测试**。协议收发字节按 CarWithin 实车通过的版本逐项保留，未做改动
+- MotoDeck 状态：**实车测试通过（2026-12-09，用户在自己的车上测）**，详见下方「实车测试」。协议收发字节按 CarWithin 实车通过的版本逐项保留，未做改动。车型列表里的「实验」标记暂未去掉
 
 ## 仪表与连接
 
@@ -43,7 +43,21 @@
 | `keepMediaReplyTrailingByte` | 是 | `(!hondaTft()&&!easyConnBle())||response[8]==0` | 第 9 字节非 0 时保留 9 字节回包 |
 | `switchFrontAfterMediaConfig` / `switchFrontAfterFirstFrame` | 是 / 是 | `0x10` 回包后、首帧后发 `0x201d0` | 实车需要两次 `SWITCH_FRONT`（适配记录第 3 条） |
 
+## 实车测试
+
+2026-12-09 晚，用户在自己的 450RR 曼岛一代上实测，反馈「实测通过」。日志取自手机上 App 的 `files/motodeck.log`（经 Tailscale 远程 adb 读取），手机为小米 17 Pro，仪表蓝牙名 `KY055D46`，仪表识别为 `CARBITJ60666F37376`。
+
+| 时间 | 过程 | 结果 |
+|---|---|---|
+| 21:23:34 | 蓝牙握手 → `0x50` 第 1 次 `-1`、第 2 次 `2` → 建 5GHz 组 → `0x53` 回报仪表 IP → 10930 唤醒一次成功 → 媒体协商 640×352、`encoder=3` → `0x70` 开流 | 约 9 秒出首帧（首帧带 SPS），投约 7 秒后「投屏已结束」（像是手动停止，未确认） |
+| 21:24:30 | 同上 | 约 10 秒出画面，稳定投屏约 70 秒，平均约 20 帧/秒（配置 30fps，仪表逐帧拉取）；仪表约每 15 秒发一次 `0x10430`，P2C 心跳正常 |
+
+- 第二次在 21:25:51 结束：蓝牙断开（`status=8`）与画面读取超时同时发生，之后 10930 一直连不上（部分为 `EHOSTUNREACH`），按 1/2/4/8/8 秒退避重新握手 5 次后放弃，虚拟屏保留。像是仪表断电（熄火），**未与用户确认**。
+- 因此「仪表断开后能否重新握手」仍未验证：这次重试时仪表已不可达。
+- 高德在 640×352 / 78dpi 虚拟屏上横屏布局，用户未反馈画面问题。
+
 ## 尚未处理
 
 - 仪表按键 / 触摸回传：CarWithin 也未实现，M3 再看。
-- 未在 MotoDeck 上实车测试。
+- 投屏中途仪表断开后的重新握手（见上方「实车测试」）。
+- `identityBluetoothName` 改成 `MotoDeck` 是否被仪表接受，未测。
