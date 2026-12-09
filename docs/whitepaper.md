@@ -183,10 +183,13 @@ sequenceDiagram
 
 ```sh
 APK=$(pm path <包名> | cut -d: -f2 | tr -d '\r')
-CLASSPATH=$APK setsid app_process /system/bin <包名>.daemon.DaemonMain </dev/null >/dev/null 2>&1 &
+CLASSPATH=$APK setsid app_process /system/bin --nice-name=motodeck_daemon <包名>.daemon.DaemonMain <App uid> </dev/null >daemon.log 2>&1 &
+# 必须在同一条命令里等守护进程出现再返回：sh 退出后 adbd 会清理进程组，
+# 后台子进程若还没执行到 setsid() 会被连带杀掉（M0 实测踩坑）
+for i in $(seq 1 50); do pidof motodeck_daemon && break; sleep 0.1; done
 ```
 
-首次使用需要做一次配对：在系统"无线调试"里用配对码把 MotoDeck 内置 ADB 客户端的密钥加入信任列表，之后长期有效。配对实现（SPAKE2 + TLS）可参考 Shizuku 或 libadb-android（均为 Apache-2.0）。**这一环节尚未验证。**
+首次使用需要做一次配对：在系统"无线调试"里用配对码把 MotoDeck 内置 ADB 客户端的密钥加入信任列表，之后长期有效。配对实现（SPAKE2 + TLS）可参考 Shizuku 或 libadb-android（均为 Apache-2.0）。M0 已验证：配对、自连、拉起与开关恢复全部可行，重启后配对和授权都保留（[验证记录](validation/m0-selflaunch.md)）。
 
 ### 8.2 存活条件（实测）
 
@@ -221,9 +224,38 @@ CLASSPATH=$APK setsid app_process /system/bin <包名>.daemon.DaemonMain </dev/n
 
 ### 8.4 Wi-Fi 依赖
 
-无线调试只在手机连着 Wi-Fi 时才监听端口，所以拉起守护进程时需要 Wi-Fi。验证中 mDNS 同时在 WLAN 地址和 Wi-Fi 直连地址 `192.168.49.1` 上发现了无线调试服务。如果只连着仪表的 Wi-Fi 直连时也能自连拉起，路上就不依赖普通 Wi-Fi 了。**这一点尚未验证。**
+无线调试只在手机连着 Wi-Fi 时才能打开：没连 Wi-Fi 时，无论 App 写设置还是用户手动打开，系统都会拒绝（`AdbDebuggingManager: Not connected to any wireless network. Not enabling adbwifi.`，已验证）；Wi-Fi 断开或切换网络时，系统也会关闭无线调试。所以**只有拉起守护进程的那一刻需要 Wi-Fi**；拉起后只要 USB 调试开着，Wi-Fi 怎么变都不影响守护进程（8.2）。Shizuku 的免 Root 启动有完全相同的限制。验证中 mDNS 同时在 WLAN 地址和 Wi-Fi 直连地址 `192.168.49.1` 上发现了无线调试服务。如果只连着仪表的 Wi-Fi 直连时也能自连拉起，路上就不依赖普通 Wi-Fi 了。**这一点尚未验证。**
 
 另外，系统打开无线调试前会检查当前 Wi-Fi 是否是**受信任网络**（以前在这个网络上开过无线调试或勾选过「始终允许」）。在受信任网络上，App 写 `adb_wifi_enabled=1` 立即生效，重启后也一样（已验证）。在新网络上是否需要用户确认尚未验证。如果需要，应在家里或常用 Wi-Fi 上先拉起守护进程再出门，或在首次连接仪表网络时引导用户确认一次。
+
+### 8.5 自动拉起（用户已确认，M1 实现）
+
+借鉴 Shizuku 的开机自启：**开机后第一次连上 Wi-Fi 时，App 在后台自动拉起守护进程**，之后 Wi-Fi 怎么变都不影响。日常不需要手动拉起，出门前在家里或公司连着 Wi-Fi 时就已经就绪。
+
+```mermaid
+flowchart LR
+    B[开机 BOOT_COMPLETED] --> W{已连 Wi-Fi?}
+    W -- 否 --> C[注册 Wi-Fi 网络回调<br/>PendingIntent 形式，不常驻]
+    C -- 连上 Wi-Fi --> T
+    W -- 是 --> T{该网络以前<br/>拉起成功过?}
+    T -- 是 --> L[按 8.1 / 8.3 拉起并恢复开关]
+    T -- 否 --> N[不自动拉起<br/>通知提示手动拉起一次]
+    L --> X[注销回调，本次开机不再触发]
+```
+
+规则：
+
+1. **默认关闭，由用户在设置里打开**；关闭后不注册任何回调。
+2. **每次开机最多自动成功一次**。用户手动停止守护进程后，本次开机内不再自动拉起，不和用户抢。
+3. **只在拉起成功过的网络上自动拉起**：App 自己记录拉起成功时的 Wi-Fi（按 BSSID）。系统会对未受信任的网络弹出确认框（8.4），后台自动触发会让用户莫名看到弹窗，所以新网络一律只发通知，由用户手动拉起一次。
+4. 开关处理与手动拉起完全一致（8.3）：先记账、失败也恢复。
+5. 不用常驻前台服务等网络：用 `ConnectivityManager.registerNetworkCallback(request, PendingIntent)`，网络满足条件时由系统唤醒 App。
+
+待验证：
+
+- HyperOS 需要在安全中心给 App 开「自启动」，否则收不到 `BOOT_COMPLETED`，也可能收不到网络回调。
+- Android 15 起对 `BOOT_COMPLETED` 中启动前台服务有类型限制，拉起过程放在哪种组件里执行需要实测。
+- 开机后过早写 `adb_wifi_enabled`（系统服务尚未就绪、用户尚未解锁）是否会失败。
 
 ## 9. 后台与冻结
 
@@ -295,7 +327,7 @@ CLASSPATH=$APK setsid app_process /system/bin <包名>.daemon.DaemonMain </dev/n
 | 阶段 | 内容 | 完成标准 |
 |---|---|---|
 | M0 | 本机配对与自连拉起 | 不接电脑，从 App 内拉起守护进程，并按 8.3 恢复开关。✅ 2026-12-09 完成（[记录](validation/m0-selflaunch.md)） |
-| M1 | 项目骨架 | 守护进程入口、Binder 接口、版本握手、调用方校验、前台服务 |
+| M1 | 项目骨架 | 守护进程入口、Binder 接口、版本握手、调用方校验、前台服务；开机后首次连上 Wi-Fi 自动拉起（8.5）；拉起前检查 Wi-Fi、识别新网络确认弹窗 |
 | M2 | 出图 | 从 CarWithin 引入仪表协议与传输；实现虚拟屏 `FrameSource`；先接通一款仪表 |
 | M3 | 交互 | 触控和按键映射、输入法、预览窗口点击透传 |
 | M4 | 适配 | 各仪表分辨率与 dpi 策略、横屏兼容开关管理、Wi-Fi 直连自连与新网络信任、多机型验证 |
