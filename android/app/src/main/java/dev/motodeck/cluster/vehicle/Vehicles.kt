@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 //
-// 车辆参数来自 CarWithin（xmz28，AGPL-3.0）上游 4e2ebf2 + #271~#280 的 StreamProfile、
+// 车辆参数来自 CarWithin（xmz28，AGPL-3.0）上游 4e2ebf2 + #271~#280（450R 24 款另据 #298）的 StreamProfile、
 // InstrumentModel、TailingConnection 与 DeviceCatalog，取值理由见各车的适配说明。
 package dev.motodeck.cluster.vehicle
 
@@ -46,6 +46,18 @@ object Vehicles {
         ),
         status = VehicleProfile.Status.PORTED_UNTESTED,
         doc = "docs/vehicles/kove-450rr-man-island-1.md",
+    )
+
+    /**
+     * 24 款 450R 的亿连仪表版：与 450RR 曼岛一代同一套亿连蓝牙 + PXC，配置完全相同，只是车名不同。
+     * 来源 CarWithin PR #298（车友用 CarWithin 实车通过，仪表蓝牙名 KY3589E4）。
+     * 不是 450R 思骑仪表版（[KOVE_450R]）。见 docs/vehicles/kove-450r-2024.md
+     */
+    val KOVE_450R_2024 = KOVE_450RR_MAN_ISLAND_1.copy(
+        id = "kove-450r-2024",
+        model = "450R 24 款（亿连仪表）",
+        status = VehicleProfile.Status.PORTED_UNTESTED,
+        doc = "docs/vehicles/kove-450r-2024.md",
     )
 
     // ---------------- 亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi，见 docs/vehicles/easyconn-family.md） ----------------
@@ -320,7 +332,7 @@ object Vehicles {
     )
 
     val all: List<VehicleProfile> = listOf(
-        KOVE_450RR_MAN_ISLAND_1,
+        KOVE_450RR_MAN_ISLAND_1, KOVE_450R_2024,
         HONDA_NS150LA, HONDA_NWG150, HONDA_NS150GX, HONDA_NS125LA, ZONGSHEN_RT150E,
         CFMOTO_5, CFMOTO_62, CFMOTO_700MT, CFMOTO_800MT, CFMOTO_675SRR, CFMOTO_500SR, CFMOTO_800MTX,
         BENELLI_TRK, BENELLI_552X_2024, VOGE_DS800X, VOGE_SR150C,

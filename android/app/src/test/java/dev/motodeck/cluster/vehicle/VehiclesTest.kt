@@ -349,4 +349,19 @@ class VehiclesTest {
         assertTrue(Vehicles.KOVE_800X.protocol is ProtocolSpec.ThinkerRide)
         assertEquals(Vehicles.all.size, Vehicles.all.map { it.title }.toSet().size)
     }
+
+    /** CarWithin PR #298：450R 24 款（亿连仪表）与 450RR 曼岛一代同协议同参数，只是车名和文档不同。 */
+    @Test
+    fun kove450r2024SharesMan1Config() {
+        val a = Vehicles.KOVE_450RR_MAN_ISLAND_1
+        val b = Vehicles.KOVE_450R_2024
+        assertEquals(a.video, b.video)
+        assertEquals(a.link, b.link)
+        assertEquals(a.protocol, b.protocol)
+        assertEquals(a.reconnect, b.reconnect)
+        assertEquals("450R 24 款（亿连仪表）", b.model)
+        assertTrue((b.link as LinkSpec.EasyConnBle).namePrefixes.any { "KY3589E4".startsWith(it) })
+        assertFalse(b.title == Vehicles.KOVE_450R.title)
+        assertTrue(b.experimental)
+    }
 }
