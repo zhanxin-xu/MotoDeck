@@ -76,7 +76,7 @@ object Launcher {
             }
             // 以收到守护进程 Binder 为准，不依赖 shell 输出读完：开机后高负载时实测出现过命令已执行完、
             // libadb 却一直收不到流结束而永久阻塞，导致后面的开关恢复没有执行
-            val out = shellWithTimeout(adb, Protocol.launchCommand(ctx.applicationInfo.uid) + debugShellSuffix, 10_000) { DaemonClient.get() != null }
+            val out = shellWithTimeout(adb, Protocol.launchCommand(ctx.applicationInfo.uid, ctx.packageName) + debugShellSuffix, 10_000) { DaemonClient.get() != null }
             AppLog.i("拉起：$out")
             if (!DaemonClient.await(8000)) return fail("8 秒内没收到守护进程 Binder（$out）")
             val info = DaemonClient.hello()

@@ -307,7 +307,7 @@ M1 实测（[验证记录](validation/m1-skeleton.md)）：
 
 守护进程以 shell 身份运行，能注入输入、启动 App。设计不当就是一个任何 App 都能利用的提权通道，因此：
 
-1. **守护进程校验调用方**：每次 `onTransact` 都校验 `Binder.getCallingUid()` 等于 MotoDeck 的 uid（拉起时作为参数传入，守护进程启动时通过 `PackageManager.getPackagesForUid` 核对它属于 `dev.motodeck`，不属于就退出）。签名核对尚未实现：同一包名在系统里只能装一个，且只有本 App 能执行拉起命令，暂不构成缺口。
+1. **守护进程校验调用方**：每次 `onTransact` 都校验 `Binder.getCallingUid()` 等于 MotoDeck 的 uid（拉起时作为参数传入，守护进程启动时通过 `PackageManager.getPackagesForUid` 核对它属于 `dev.motodeck`，不属于就退出）。debug 版包名为 `dev.motodeck.debug`，拉起时把包名一并传入，守护进程只接受这两个包名；两个版本可同时安装，守护进程的进程名、目录、pid 文件按包名分开（正式版 `motodeckd`、`/data/local/tmp/motodeck`，debug 版 `motodeckd-debug`、`/data/local/tmp/motodeck-debug`），互不结束对方。签名核对尚未实现：同一包名在系统里只能装一个，且只有本 App 能执行拉起命令，暂不构成缺口。
 2. **App 校验守护进程**：Binder 接收器校验发送方 uid 为 2000（API 34+ 用 `BroadcastReceiver.getSentFromUid()`；更低版本改用 ContentProvider `call()` 搭配 `Binder.getCallingUid()`）。
 3. **最小接口面**：不提供执行任意命令的接口；`startActivity`、注入只允许作用于 MotoDeck 建的虚拟屏；兼容开关只能动 `UNIVERSAL_RESIZABLE_BY_DEFAULT`；组件名、包名用正则校验，`am` 以参数数组执行，不经过 shell 解析。
 4. **版本握手**：App 升级后，守护进程仍运行旧代码，`HELLO` 发现版本不一致时由 App 关闭旧进程并重新拉起。
@@ -494,3 +494,10 @@ HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck �
 - M2 起引入了 CarWithin（Copyright © 2026 xmz28，AGPL-3.0-only）中凯越 450RR 曼岛一代这条路径的连接、协议与编码代码，在 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 逐个文件登记来源；之后引入更多文件时同样登记。
 - 守护进程的上下文初始化方式参考了 scrcpy（Apache-2.0）。
 - MotoDeck 与 CarWithin、scrcpy、Shizuku 及各手机、车辆厂商均无官方关联。
+
+## 附：发布与签名
+
+- 正式版（`dev.motodeck`）由 GitHub Actions（`.github/workflows/release.yml`）在推 `v*` 标签时打包：先跑单元测试，再用正式密钥签名，校验签名证书 SHA-256 与固定值一致、标签与 `versionName` 一致，然后建「草稿 + 预发布」，人工看过再公开。发布说明放在 `docs/releases/<标签>.md`。
+- 正式密钥只存在维护者本机（仓库外，`~/.motodeck/`）、离线备份和仓库 Secrets 里，从不提交。换打包机器不影响签名：签名只取决于这把密钥。证书 SHA-256：`6963f62e99811a0d97393877e0aaf862fa715794f522ef79ba6e5ad73bf512f9`。
+- debug 版（`dev.motodeck.debug`，名称「MotoDeck Debug」）用各自机器的 debug 密钥，带 adb 测试入口，可与正式版同时安装；正式版不含测试入口、不可调试。
+

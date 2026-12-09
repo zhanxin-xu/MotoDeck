@@ -1,7 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+/**
+ * 正式签名（白皮书「发布」）：CI 从环境变量 MOTODECK_KEYSTORE（.jks 路径）、MOTODECK_KEYSTORE_PASSWORD、
+ * MOTODECK_KEY_ALIAS、MOTODECK_KEY_PASSWORD 读；本机从 ~/.motodeck/keystore.properties 读。
+ * 两者都没有时 release 包不签名。密钥只放仓库外，任何时候都不提交。
+ */
+val releaseSigning: Map<String, String>? = run {
+    val env = System.getenv()
+    if (!env["MOTODECK_KEYSTORE"].isNullOrBlank()) {
+        mapOf(
+            "storeFile" to env.getValue("MOTODECK_KEYSTORE"),
+            "storePassword" to env["MOTODECK_KEYSTORE_PASSWORD"].orEmpty(),
+            "keyAlias" to (env["MOTODECK_KEY_ALIAS"] ?: "motodeck"),
+            "keyPassword" to env["MOTODECK_KEY_PASSWORD"].orEmpty(),
+        )
+    } else {
+        val f = File(System.getProperty("user.home"), ".motodeck/keystore.properties")
+        if (!f.isFile) null else Properties().apply { f.inputStream().use { load(it) } }
+            .let { p -> p.stringPropertyNames().associateWith { p.getProperty(it) } }
+    }
 }
 
 android {
@@ -13,12 +36,32 @@ android {
         // getSentFromUid()（校验守护进程身份）需要 API 34；Android 13 的 ContentProvider 方案以后再补
         minSdk = 34
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-m1"
+        versionCode = 2
+        versionName = "0.1.0-preview.1"
+        manifestPlaceholders["appLabel"] = "MotoDeck"
+    }
+    signingConfigs {
+        releaseSigning?.let { s ->
+            create("release") {
+                storeFile = file(s.getValue("storeFile"))
+                storePassword = s.getValue("storePassword")
+                keyAlias = s.getValue("keyAlias")
+                keyPassword = s.getValue("keyPassword")
+            }
+        }
     }
     buildTypes {
+        // debug 版换包名，可与正式版同时安装（守护进程按包名分开，见 Protocol）
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appLabel"] = "MotoDeck Debug"
+        }
         // 守护进程按类名从 APK 加载，混淆时必须 keep，M1 先不开
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

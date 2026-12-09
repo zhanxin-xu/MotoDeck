@@ -7,17 +7,33 @@ public final class Protocol {
     /** IMotoDeckDaemon 有任何变化都要递增。 */
     public static final int VERSION = 4;
 
+    /** 正式版包名。debug 版是 {@link #DEBUG_PACKAGE}，两者可同时安装，各自一个守护进程。 */
     public static final String APP_PACKAGE = "dev.motodeck";
+    public static final String DEBUG_PACKAGE = APP_PACKAGE + ".debug";
     public static final String BINDER_RECEIVER = "dev.motodeck.client.DaemonBinderReceiver";
     public static final String ACTION_BINDER = "dev.motodeck.action.DAEMON_BINDER";
     public static final String EXTRA_BUNDLE = "b";
     public static final String EXTRA_BINDER = "binder";
 
     public static final String DAEMON_CLASS = "dev.motodeck.daemon.DaemonMain";
-    public static final String NICE_NAME = "motodeckd";
-    public static final String DIR = "/data/local/tmp/motodeck";
-    public static final String LOG = DIR + "/motodeckd.log";
-    public static final String PID_FILE = DIR + "/motodeckd.pid";
+
+    /** 只接受 MotoDeck 自己的两个包名：守护进程以 shell 身份运行，不能替任意应用干活。 */
+    public static boolean isAppPackage(String pkg) {
+        return APP_PACKAGE.equals(pkg) || DEBUG_PACKAGE.equals(pkg);
+    }
+
+    /** 正式版为空，debug 版为 "-debug"：进程名、目录、pid 文件都带上它，两个版本的守护进程互不结束对方。 */
+    private static String suffix(String pkg) {
+        if (!isAppPackage(pkg)) throw new IllegalArgumentException("not MotoDeck: " + pkg);
+        return APP_PACKAGE.equals(pkg) ? "" : "-" + pkg.substring(APP_PACKAGE.length() + 1);
+    }
+
+    /** 正式版 motodeckd，debug 版 motodeckd-debug。 */
+    public static String niceName(String pkg) { return "motodeckd" + suffix(pkg); }
+    /** 正式版 /data/local/tmp/motodeck，debug 版 /data/local/tmp/motodeck-debug。 */
+    public static String dir(String pkg) { return "/data/local/tmp/motodeck" + suffix(pkg); }
+    public static String log(String pkg) { return dir(pkg) + "/" + niceName(pkg) + ".log"; }
+    public static String pidFile(String pkg) { return dir(pkg) + "/" + niceName(pkg) + ".pid"; }
 
     public static final String KEY_PROTOCOL = "protocol";
     public static final String KEY_PID = "pid";
@@ -33,13 +49,15 @@ public final class Protocol {
      * 必须在同一条命令里等守护进程出现再返回：sh 退出后 adbd 清理进程组，
      * 后台子进程若还没执行到 setsid() 会被连带杀掉（M0 实测）。
      */
-    public static String launchCommand(int appUid) {
-        return "mkdir -p " + DIR
-                + "; APK=$(pm path " + APP_PACKAGE + " | head -n1 | cut -d: -f2 | tr -d '\\r')"
-                + "; CLASSPATH=\"$APK\" setsid app_process /system/bin --nice-name=" + NICE_NAME
-                + " " + DAEMON_CLASS + " " + appUid
-                + " </dev/null >" + LOG + " 2>&1 &"
-                + " for i in $(seq 1 50); do P=$(pidof " + NICE_NAME + ") && break; sleep 0.1; done;"
-                + " if [ -n \"$P\" ]; then echo \"launched pid=$P\"; else echo NOT_RUNNING; tail -n 30 " + LOG + "; fi";
+    public static String launchCommand(int appUid, String appPackage) {
+        String name = niceName(appPackage);
+        String log = log(appPackage);
+        return "mkdir -p " + dir(appPackage)
+                + "; APK=$(pm path " + appPackage + " | head -n1 | cut -d: -f2 | tr -d '\\r')"
+                + "; CLASSPATH=\"$APK\" setsid app_process /system/bin --nice-name=" + name
+                + " " + DAEMON_CLASS + " " + appUid + " " + appPackage
+                + " </dev/null >" + log + " 2>&1 &"
+                + " for i in $(seq 1 50); do P=$(pidof " + name + ") && break; sleep 0.1; done;"
+                + " if [ -n \"$P\" ]; then echo \"launched pid=$P\"; else echo NOT_RUNNING; tail -n 30 " + log + "; fi";
     }
 }

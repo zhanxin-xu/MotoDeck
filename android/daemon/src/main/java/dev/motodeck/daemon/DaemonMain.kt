@@ -17,22 +17,28 @@ import kotlin.system.exitProcess
 
 /**
  * 守护进程入口。由 App 经 adb 执行（见 Protocol.launchCommand）：
- * CLASSPATH=<apk> setsid app_process /system/bin --nice-name=motodeckd dev.motodeck.daemon.DaemonMain <App uid>
+ * CLASSPATH=<apk> setsid app_process /system/bin --nice-name=motodeckd dev.motodeck.daemon.DaemonMain <App uid> <App 包名>
+ * 包名缺省为正式版；debug 版（dev.motodeck.debug）的进程名、目录带 "-debug"，两个版本可同时运行。
  */
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi")
 object DaemonMain {
     /** 本进程加载的 APK。App 升级或卸载后这个文件会消失，守护进程随之退出。 */
     val apkPath: String = System.getProperty("java.class.path").orEmpty()
 
+    /** 服务的 App：正式版或 debug 版。 */
+    lateinit var appPackage: String
+        private set
     private lateinit var context: Context
     private lateinit var service: DaemonService
 
     @JvmStatic
     fun main(args: Array<String>) {
         val appUid = args.firstOrNull()?.toIntOrNull() ?: run {
-            Dlog.i("用法：DaemonMain <App uid>"); exitProcess(2)
+            Dlog.i("用法：DaemonMain <App uid> [App 包名]"); exitProcess(2)
         }
-        Dlog.i("守护进程启动 pid=${Process.myPid()} uid=${Process.myUid()} appUid=$appUid protocol=${Protocol.VERSION} apk=$apkPath")
+        appPackage = args.getOrNull(1) ?: Protocol.APP_PACKAGE
+        if (!Protocol.isAppPackage(appPackage)) { Dlog.i("不是 MotoDeck 的包名：$appPackage，退出"); exitProcess(2) }
+        Dlog.i("守护进程启动 pid=${Process.myPid()} uid=${Process.myUid()} app=$appPackage appUid=$appUid protocol=${Protocol.VERSION} apk=$apkPath")
         checkAppUid(appUid)
         replacePrevious()
 
@@ -50,21 +56,21 @@ object DaemonMain {
         val pm = Class.forName("android.app.ActivityThread").getMethod("getPackageManager").invoke(null)!!
         @Suppress("UNCHECKED_CAST")
         val pkgs = pm.javaClass.getMethod("getPackagesForUid", Int::class.javaPrimitiveType).invoke(pm, uid) as Array<String>?
-        if (pkgs == null || Protocol.APP_PACKAGE !in pkgs) {
-            Dlog.i("uid $uid 不属于 ${Protocol.APP_PACKAGE}（${pkgs?.joinToString()}），退出")
+        if (pkgs == null || appPackage !in pkgs) {
+            Dlog.i("uid $uid 不属于 $appPackage（${pkgs?.joinToString()}），退出")
             exitProcess(3)
         }
     }
 
     /** 同一时间只保留一个守护进程：结束 pid 文件里记录的旧进程。 */
     private fun replacePrevious() {
-        val pidFile = File(Protocol.PID_FILE)
+        val pidFile = File(Protocol.pidFile(appPackage))
         runCatching {
             pidFile.parentFile?.mkdirs()
             val old = pidFile.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull()
             if (old != null && old != Process.myPid()) {
                 val cmd = File("/proc/$old/cmdline")
-                if (cmd.exists() && cmd.readText().startsWith(Protocol.NICE_NAME)) {
+                if (cmd.exists() && cmd.readText().substringBefore('\u0000') == Protocol.niceName(appPackage)) {
                     Process.killProcess(old)
                     Dlog.i("结束旧守护进程 pid=$old")
                 }
@@ -102,14 +108,14 @@ object DaemonMain {
             if (name.isEmpty() || !name[0].isDigit()) continue
             val cmdline = runCatching { File(p, "cmdline").readBytes() }.getOrNull() ?: continue
             val end = cmdline.indexOf(0).let { if (it < 0) cmdline.size else it }
-            if (String(cmdline, 0, end) == Protocol.APP_PACKAGE) return name.toInt()
+            if (String(cmdline, 0, end) == appPackage) return name.toInt()
         }
         return -1
     }
 
     private fun sendBinder(): Boolean = runCatching {
         val intent = Intent(Protocol.ACTION_BINDER)
-            .setComponent(ComponentName(Protocol.APP_PACKAGE, Protocol.BINDER_RECEIVER))
+            .setComponent(ComponentName(appPackage, Protocol.BINDER_RECEIVER))
             .addFlags(Intent.FLAG_RECEIVER_FOREGROUND or 0x01000000 /* FLAG_RECEIVER_INCLUDE_BACKGROUND */)
             .putExtra(Protocol.EXTRA_BUNDLE, Bundle().apply { putBinder(Protocol.EXTRA_BINDER, service) })
         // 让 App 能用 getSentFromUid() 校验发送方是 shell

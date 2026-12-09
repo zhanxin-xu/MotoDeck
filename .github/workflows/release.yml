@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# 打包签名：推 v* 标签时测试、打正式签名的包，建「草稿 + 预发布」，人工确认后再公开；
+# 手动运行（workflow_dispatch）只测试、打包，安装包作为构件下载，不建发布。
+# 签名密钥只在仓库 Secrets 里：MOTODECK_KEYSTORE_B64（release.jks 的 base64）、MOTODECK_KEYSTORE_PASSWORD、MOTODECK_KEY_PASSWORD。
+name: 打包发布
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # 正式签名证书的 SHA-256。不一致说明用错了密钥，直接失败：保证每个版本都能覆盖升级。
+  CERT_SHA256: 6963f62e99811a0d97393877e0aaf862fa715794f522ef79ba6e5ad73bf512f9
+  BUILD_TOOLS: 37.0.0
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/*.versions.toml
+            android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 安装 Android SDK 组件
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.0" "build-tools;${BUILD_TOOLS}" > /dev/null
+
+      - name: 还原签名密钥
+        env:
+          KEYSTORE_B64: ${{ secrets.MOTODECK_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::缺少 MOTODECK_KEYSTORE_B64"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "MOTODECK_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: 单元测试并打包
+        working-directory: android
+        env:
+          MOTODECK_KEYSTORE_PASSWORD: ${{ secrets.MOTODECK_KEYSTORE_PASSWORD }}
+          MOTODECK_KEY_PASSWORD: ${{ secrets.MOTODECK_KEY_PASSWORD }}
+          MOTODECK_KEY_ALIAS: motodeck
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: 校验签名与版本号
+        id: apk
+        run: |
+          BT="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          CERT=$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)
+          if [ "$CERT" != "$CERT_SHA256" ]; then echo "::error::签名证书不对：$CERT"; exit 1; fi
+          VERSION=$("$BT/aapt2" dump badging "$APK" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::标签 $GITHUB_REF_NAME 与 versionName $VERSION 不一致"; exit 1
+          fi
+          OUT="MotoDeck-$VERSION.apk"
+          cp "$APK" "$OUT"
+          sha256sum "$OUT" > "$OUT.sha256"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MotoDeck-${{ steps.apk.outputs.version }}
+          path: |
+            ${{ steps.apk.outputs.file }}
+            ${{ steps.apk.outputs.file }}.sha256
+          if-no-files-found: error
+
+      - name: 建草稿发布
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="docs/releases/$GITHUB_REF_NAME.md"
+          if [ ! -f "$NOTES" ]; then echo "::error::缺少发布说明 $NOTES"; exit 1; fi
+          gh release create "$GITHUB_REF_NAME" --draft --prerelease \
+            --title "MotoDeck ${{ steps.apk.outputs.version }}" --notes-file "$NOTES" \
+            "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256"
