@@ -2,6 +2,8 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,6 +105,9 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
         Section("关于")
         val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
         Text("MotoDeck $version\n开源许可：AGPL-3.0-only\n部分代码来自 CarWithin（xmz28，AGPL-3.0）", fontSize = 13.sp, color = Moto.TextDim)
+        Entry("源代码", REPO_URL.removePrefix("https://")) {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
         Spacer(Modifier.height(16.dp))
     }
     if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
@@ -117,6 +122,8 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
         dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("取消") } },
     )
 }
+
+private const val REPO_URL = "https://github.com/zhanxin-xu/MotoDeck"
 
 /** 记住的网络标识转成人能看懂的一行：没有定位权限读不到 Wi‑Fi 名称，只能显示网关或 BSSID。 */
 private fun networkLabel(key: String) = when {
