@@ -22,12 +22,15 @@ fun interface PxcIdentityStore {
     fun load(keyBits: Int): PxcIdentity
 }
 
-/** 存在 App 私有 SharedPreferences 里，按密钥位数各存一份。 */
-class PrefsPxcIdentityStore(context: Context) : PxcIdentityStore {
+/**
+ * 存在 App 私有 SharedPreferences 里，按密钥位数各存一份。
+ * [name] 区分协议族：首驱和 CarWithin 一样用自己的一份（`shouqu_identity`），不和 PXC 共用。
+ */
+class PrefsPxcIdentityStore(context: Context, private val name: String = "pxc_identity") : PxcIdentityStore {
     private val app = context.applicationContext
 
     override fun load(keyBits: Int): PxcIdentity = synchronized(PrefsPxcIdentityStore::class.java) {
-        val prefs = app.getSharedPreferences("pxc_identity_$keyBits", Context.MODE_PRIVATE)
+        val prefs = app.getSharedPreferences("${name}_$keyBits", Context.MODE_PRIVATE)
         val pub = prefs.getString("public", null)
         val priv = prefs.getString("private", null)
         val keys = if (pub != null && priv != null) {

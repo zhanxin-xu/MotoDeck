@@ -24,7 +24,7 @@ interface FrameEncoder : AutoCloseable {
     companion object {
         fun create(width: Int, height: Int, spec: VideoSpec, log: (String) -> Unit): FrameEncoder = when (spec.codec) {
             VideoSpec.Codec.H264 -> H264Encoder(width, height, spec, log)
-            VideoSpec.Codec.JPEG -> JpegEncoder(width, height, spec.jpegQuality, log)
+            VideoSpec.Codec.JPEG -> JpegEncoder(width, height, spec.jpegQuality, log, spec.jpegMaxBytes)
         }
     }
 }

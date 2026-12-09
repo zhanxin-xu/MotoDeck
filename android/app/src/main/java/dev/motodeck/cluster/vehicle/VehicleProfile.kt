@@ -4,6 +4,7 @@ package dev.motodeck.cluster.vehicle
 
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
+import dev.motodeck.cluster.protocol.shouqu.ShouquParams
 import dev.motodeck.cluster.protocol.ninebot.NinebotParams
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideParams
 
@@ -68,6 +69,11 @@ data class VideoSpec(
     val codec: Codec = Codec.H264,
     /** JPEG 质量（30~95），只在 [codec] 为 JPEG 时用。 */
     val jpegQuality: Int = 80,
+    /**
+     * JPEG 一帧的上限（字节）；超过时依次降到质量 50 / 35 / 20 重压，还超过就丢掉这一帧（CarWithin 首驱的做法）。
+     * null 表示不限。
+     */
+    val jpegMaxBytes: Int? = null,
 ) {
     enum class H264Profile { BASELINE, MAIN }
 
@@ -184,4 +190,7 @@ sealed interface ProtocolSpec {
 
     /** 九号（4.3 / 5 / 7 寸）：手机加入仪表的 Wi‑Fi 直连组后往仪表推 UDP。 */
     data class Ninebot(val params: NinebotParams) : ProtocolSpec
+
+    /** 首驱（JPEG 拉帧 / SQ H.264 拉帧 / H.264 推流），见 docs/vehicles/shouqu-family.md。 */
+    data class Shouqu(val params: ShouquParams) : ProtocolSpec
 }

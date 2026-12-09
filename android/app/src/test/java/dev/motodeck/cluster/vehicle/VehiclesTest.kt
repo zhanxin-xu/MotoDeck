@@ -93,6 +93,7 @@ class VehiclesTest {
                 "honda-ns150la", "honda-nwg150", "honda-ns150gx-2025", "honda-ns125la", "zongshen-rt150e",
                 "cfmoto-5in", "cfmoto-6-2in", "cfmoto-700mt-adv", "cfmoto-800mt", "cfmoto-675srr", "cfmoto-500sr", "cfmoto-800mt-x",
                 "zontes-150d",
+                "shouqu-4-3in", "shouqu-5in", "shouqu-5in-jpeg", "shouqu-6-2in",
             ),
             withHotspot,
         )
@@ -242,5 +243,34 @@ class VehiclesTest {
         // 7 寸规则太宽，不自动连
         assertFalse(n7.autoConnect)
         assertTrue(n43.autoConnect && n5.autoConnect)
+    }
+    /** 首驱四款（CarWithin InstrumentOutput / StreamProfile / DeviceCatalog.shouquCandidate）。 */
+    @Test
+    fun shouquFamilyMatchesCarWithin() {
+        val family = Vehicles.all.filter { it.protocol is ProtocolSpec.Shouqu }
+        assertEquals(listOf(Vehicles.SHOUQU_43, Vehicles.SHOUQU_5, Vehicles.SHOUQU_5_JPEG, Vehicles.SHOUQU_62), family)
+        val jpeg = VideoSpec.Codec.JPEG
+        assertEquals(VideoSpec(480, 208, 5, 1_500_000, codec = jpeg, jpegQuality = 65, jpegMaxBytes = 40 * 1024), Vehicles.SHOUQU_43.video)
+        assertEquals(VideoSpec(800, 432, 20, 320_000), Vehicles.SHOUQU_5.video)
+        assertEquals(VideoSpec(800, 480, 5, 1_500_000, codec = jpeg, jpegQuality = 65, jpegMaxBytes = 40 * 1024), Vehicles.SHOUQU_5_JPEG.video)
+        assertEquals(VideoSpec(1024, 512, 20, 2_000_000), Vehicles.SHOUQU_62.video)
+        fun params(v: VehicleProfile) = (v.protocol as ProtocolSpec.Shouqu).params
+        assertEquals(listOf("JPEG_PULL", "H264_PULL", "JPEG_PULL", "H264_PUSH"), family.map { params(it).mode.name })
+        assertEquals(listOf(208..208, 432..432, 400..480, 480..576), family.map { params(it).heights })
+        assertEquals("只有 4.3 寸核对回显身份", listOf(true, false, false, false), family.map { params(it).verifyViewIdentity })
+        for (v in family) {
+            assertEquals(v.title, 1, v.reconnect.maxAttempts)
+            assertNull(v.title, wifi(v).hotspot?.gateway)
+            assertTrue(v.title, wifi(v).matchesName("WJMT_1234"))
+            assertTrue(v.title, wifi(v).matchesName("direct-wjmt_ab"))
+            assertFalse(v.title, wifi(v).matchesName("WJMT_"))
+            assertFalse(v.title, wifi(v).matchesName("XWJMT_1"))
+        }
+        // 只有 5 寸 H.264 还认 SQ_ 加十六进制
+        assertTrue(wifi(Vehicles.SHOUQU_5).matchesName("SQ_A1B2"))
+        assertTrue(wifi(Vehicles.SHOUQU_5).matchesName("DIRECT-sq_a1b2c3"))
+        assertFalse(wifi(Vehicles.SHOUQU_5).matchesName("SQ_A1G2"))
+        assertFalse(wifi(Vehicles.SHOUQU_5).matchesName("SQ_A1B"))
+        assertFalse(wifi(Vehicles.SHOUQU_43).matchesName("SQ_A1B2"))
     }
 }

@@ -6,6 +6,7 @@
 package dev.motodeck.cluster.vehicle
 
 import dev.motodeck.cluster.protocol.ninebot.NinebotParams
+import dev.motodeck.cluster.protocol.shouqu.ShouquParams
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 
@@ -199,6 +200,56 @@ object Vehicles {
         NinebotParams.Mode.H264_KCP, 7f,
     )
 
+    /**
+     * 首驱（CarWithin 4e2ebf2 `SHOUQU_43` / `SHOUQU_FIVE` / `SHOUQU_FIVE_JPEG` / `SHOUQU_62`，全部「实验」）：
+     * 手机连仪表热点或加入仪表的 Wi‑Fi 直连（CarWithin `usesNamedAp`，名称 `WJMT_…`，5 寸 H.264 还认 `SQ_` 加十六进制），
+     * 向仪表 10930 发投屏请求，仪表再回连手机。四款只差画面方式和允许的尺寸，见 docs/vehicles/shouqu-family.md。
+     * 5 寸 H.264 和 5 寸 JPEG 是同一块仪表的两个实验档，CarWithin 两个都保留，这里也都列出。
+     */
+    private const val SHOUQU_HINT = "在仪表上打开手机投屏页面"
+    private const val SHOUQU_PEER = "(?:DIRECT-)?WJMT_.+"
+    private val SHOUQU_LINK = LinkSpec.ClusterWifi(
+        Regex("(?i)^$SHOUQU_PEER$"), LinkSpec.ClusterWifi.Hotspot(ssidHint = "WJMT_xxxx"), prepareHint = SHOUQU_HINT,
+    )
+
+    private fun shouqu(id: String, model: String, video: VideoSpec, link: LinkSpec.ClusterWifi, params: ShouquParams, screenInch: Float) =
+        VehicleProfile(
+            id = id, brand = "首驱", model = model, video = video, link = link,
+            protocol = ProtocolSpec.Shouqu(params),
+            status = VehicleProfile.Status.PORTED_UNTESTED,
+            doc = "docs/vehicles/$id.md", screenInch = screenInch,
+            // 一次握手最长要等约 40 秒（投屏请求 4 次 + 回连 20 秒）；默认 5 次重试要好几分钟才报失败，只重试 1 次
+            reconnect = RetrySpec(maxAttempts = 1),
+        )
+
+    /** CarWithin `shouqu43()` / `shouqu5Jpeg()`：JPEG 质量 65，一帧不超过 40KB。 */
+    private fun shouquJpeg(width: Int, height: Int) =
+        VideoSpec(width, height, 5, 1_500_000, codec = VideoSpec.Codec.JPEG, jpegQuality = 65, jpegMaxBytes = 40 * 1024)
+
+    val SHOUQU_43 = shouqu(
+        "shouqu-4-3in", "4.3 寸仪表车型", shouquJpeg(480, 208), SHOUQU_LINK,
+        ShouquParams(ShouquParams.Mode.JPEG_PULL, heights = 208..208, verifyViewIdentity = true), 4.3f,
+    )
+    val SHOUQU_5 = shouqu(
+        // CarWithin `shouquSq(800,432)`：宽 800 时码率只有 320kbps
+        "shouqu-5in", "5 寸仪表车型（H.264）", VideoSpec(800, 432, 20, 320_000),
+        SHOUQU_LINK.copy(
+            namePattern = Regex("(?i)^(?:$SHOUQU_PEER|(?:DIRECT-)?SQ_[0-9A-F]{4,16})$"),
+            hotspot = LinkSpec.ClusterWifi.Hotspot(ssidHint = "WJMT_xxxx 或 SQ_xxxx"),
+        ),
+        ShouquParams(ShouquParams.Mode.H264_PULL, heights = 432..432), 5f,
+    )
+    val SHOUQU_5_JPEG = shouqu(
+        // 仪表上报的高在 400~480 之间都接受，以上报为准
+        "shouqu-5in-jpeg", "5 寸仪表车型（JPEG）", shouquJpeg(800, 480), SHOUQU_LINK,
+        ShouquParams(ShouquParams.Mode.JPEG_PULL, heights = 400..480), 5f,
+    )
+    val SHOUQU_62 = shouqu(
+        // 仪表报 1024×512 或 1024×544 都见过；CarWithin 接受 480~576，以上报为准
+        "shouqu-6-2in", "6.2 寸仪表车型", VideoSpec(1024, 512, 20, 2_000_000), SHOUQU_LINK,
+        ShouquParams(ShouquParams.Mode.H264_PUSH, heights = 480..576), 6.2f,
+    )
+
     val all: List<VehicleProfile> = listOf(
         KOVE_450RR_MAN_ISLAND_1,
         HONDA_NS150LA, HONDA_NWG150, HONDA_NS150GX, HONDA_NS125LA, ZONGSHEN_RT150E,
@@ -210,6 +261,7 @@ object Vehicles {
         QJ_SAI450,
         KOVE_450R, KOVE_450_RALLY, KOVE_800X,
         NINEBOT_43, NINEBOT_5, NINEBOT_7,
+        SHOUQU_43, SHOUQU_5, SHOUQU_5_JPEG, SHOUQU_62,
     )
 
     fun byId(id: String?): VehicleProfile? = all.firstOrNull { it.id == id }

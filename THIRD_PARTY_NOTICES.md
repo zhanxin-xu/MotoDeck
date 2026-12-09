@@ -16,7 +16,7 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 - 来源：<https://github.com/xmz28/CarWithin>，main `4e2ebf2` 合并 #271（`d97caf2`）、#276（`9d56b2a`）、#277（`9a969cb`）、#278（`319903f`）、#279（`1e99445`）、#280（`ef0da94`）后的状态
 - 版权：Copyright © 2026 xmz28 and CarWithin contributors
 - 许可：AGPL-3.0-only，与 MotoDeck 相同，见 [LICENSE](LICENSE)
-- 用途：M2 凯越 450RR 曼岛一代（亿连蓝牙配网 + PXC RV 投屏）这一条路径，亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型），台铃 / 极核（PXC 厂商自家 App 分支），ThinkerRide（凯越 450R / 450 Rally / 800X），以及九号（4.3 / 5 / 7 寸）。每个文件头部注明"部分代码来自 CarWithin"及对应上游文件：
+- 用途：M2 凯越 450RR 曼岛一代（亿连蓝牙配网 + PXC RV 投屏）这一条路径，亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型），台铃 / 极核（PXC 厂商自家 App 分支），ThinkerRide（凯越 450R / 450 Rally / 800X），九号（4.3 / 5 / 7 寸），以及首驱（4.3 / 5 / 6.2 寸）。每个文件头部注明"部分代码来自 CarWithin"及对应上游文件：
 
 | MotoDeck 文件（`android/app/src/main/java/dev/motodeck/cluster/`） | 上游文件 | 改动 |
 |---|---|---|
@@ -43,6 +43,11 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `protocol/ninebot/NinebotSession.kt` | `MirrorSession.java` 的九号部分（`socket()`、UDP / KCP 分支、`runJpeg()`） | 三种画面方式成为参数；心跳与 KCP 确认放到后台线程 |
 | `protocol/ninebot/Kcp.java` | `Kcp.java`（KCP 的 Java 移植，见下文 KCP） | 只改包名 |
 | `vehicle/Vehicles.kt`（`ninebot()`） | `InstrumentOutput.kt` 的 `NINEBOT_JPEG`、`NINEBOT_FIVE`、`NINEBOT_SEVEN`，`StreamProfile`，`DeviceCatalog` 的九号名称规则 | 改写成车辆配置 |
+| `protocol/shouqu/ShouquFrames.kt` | `ShouquConnection.java` 的控制帧读写（含 SQ 固定 tag）、`pushMediaReply`、`phoneInfo`、视区回包（CarWithin 注明基于其 iOS v1.0.8 的 `ShouquConnection` / `ShouquProtocol`，协议依据是用户提供的「首驱投屏-源码与协议包」，MotoDeck 未引入这份资料） | 只改成 Kotlin |
+| `protocol/shouqu/ShouquSession.kt` | `ShouquConnection.java`，`MirrorSession.java` 的 `runShouqu()` 与 SQ 分支 | 四种仪表成为参数 |
+| `video/JpegEncoder.kt`（一帧上限与降质量重压） | `MirrorSession.runShouqu()` | 改写成编码器参数 |
+| `vehicle/Vehicles.kt`（`shouqu()`） | `InstrumentOutput.kt` 的 `SHOUQU_43`、`SHOUQU_FIVE`、`SHOUQU_FIVE_JPEG`、`SHOUQU_62`，`StreamProfile`，`DeviceCatalog.shouquCandidate` | 改写成车辆配置 |
+| 测试 `ShouquFramesTest.kt`、`ShouquLoopbackTest.kt` 的夹具与假仪表时序 | `Tools/ShouquProtocolSmoke.swift` | 改成 Kotlin / JUnit |
 
 CarWithin 自身收录的上游里，这次引入了 MOTO-HUB 的 ThinkerRide 和 KCP（见下两节）；CarNine、NineCast（九号车辆蓝牙）等其他上游都没有引入。
 

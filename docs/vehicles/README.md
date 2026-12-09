@@ -22,7 +22,8 @@
 亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）共用的连接方式、协议方言和逐项来源见 [easyconn-family.md](easyconn-family.md)；
 台铃 / 极核（PXC 厂商自家 App 分支）见 [pxc-vendor-family.md](pxc-vendor-family.md)；
 凯越 450R / 450 Rally / 800X（ThinkerRide）见 [thinkerride-family.md](thinkerride-family.md)；
-九号 4.3 / 5 / 7 寸见 [ninebot-family.md](ninebot-family.md)。
+九号 4.3 / 5 / 7 寸见 [ninebot-family.md](ninebot-family.md)；
+首驱 4.3 / 5 / 6.2 寸见 [shouqu-family.md](shouqu-family.md)。
 
 | 车型 | 协议族 | 连接方式 | 状态 |
 |---|---|---|---|
@@ -64,3 +65,7 @@
 | [九号 4.3 寸仪表车型](ninebot-4-3in.md) | 九号 UDP（JPEG_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [九号 5 寸仪表车型](ninebot-5in.md) | 九号 UDP（H264_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [九号 7 寸仪表车型](ninebot-7in.md) | 九号 UDP（H264_KCP） | 仪表 Wi‑Fi：Wi‑Fi 直连（不自动连） | 已移植，待实车测试 |
+| [首驱 4.3 寸仪表车型](shouqu-4-3in.md) | 首驱（JPEG 拉帧） | 仪表 Wi‑Fi：直连 / 热点 | 已移植，待实车测试 |
+| [首驱 5 寸仪表车型（H.264）](shouqu-5in.md) | 首驱（SQ H.264 拉帧） | 仪表 Wi‑Fi：直连 / 热点 | 已移植，待实车测试 |
+| [首驱 5 寸仪表车型（JPEG）](shouqu-5in-jpeg.md) | 首驱（JPEG 拉帧） | 仪表 Wi‑Fi：直连 / 热点 | 已移植，待实车测试 |
+| [首驱 6.2 寸仪表车型](shouqu-6-2in.md) | 首驱（H.264 推流） | 仪表 Wi‑Fi：直连 / 热点 | 已移植，待实车测试 |
