@@ -450,8 +450,9 @@ flowchart LR
 | ThinkerRide（TCP 推送 + 蓝牙配对，[说明](vehicles/thinkerride-family.md)） | 手机先连上仪表热点，仪表蓝牙配对后仪表回连 | 凯越 450R（曼岛一代，ThinkerRide 仪表）/ 450 Rally / 800X，共 3 款 | 已移植，待实车测试（实验） |
 | 九号 UDP（类 RTP，7 寸再套 KCP，[说明](vehicles/ninebot-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 九号 4.3 寸（JPEG）/ 5 寸 / 7 寸，共 3 款 | 已移植，待实车测试（实验）；车辆蓝牙唤醒未移植 |
 | Yunmo（TCP 推 JPEG、逐张确认，[说明](vehicles/yunmo-family.md)） | 手机连仪表热点（网关 192.168.4.1）或加入仪表的 Wi‑Fi 直连组 | 凯越 625X、摩托莫里尼 X-Cape 1200，共 2 款 | 已移植，待实车测试（实验） |
+| 凯越 TCP（控制口 + 视频口，H.264 Main，[说明](vehicles/kove-tcp-family.md)） | 手机连仪表热点（网关 192.168.13.1）或加入仪表的 Wi‑Fi 直连组 | 凯越 450RR 曼岛二代、800X 硬汉，共 2 款 | 已移植，待实车测试（实验）；800X 硬汉底部 30 像素留边未移植 |
 
-亿连 Wi‑Fi 族与 CarWithin 的差异都在方言参数和连接方式里，没有按车型名写的分支（见 [easyconn-family.md](vehicles/easyconn-family.md)）。台铃 / 极核这一支 PXC 的控制流程与亿连相反（默认每个请求都回、没见过的命令判失败），所以做成 PXC 的第二个分支：连接骨架共用（`PxcSessionBase`），收发各自实现、参数各自一份（`PxcVendorVariant`），同样没有车型名分支（见 [pxc-vendor-family.md](vehicles/pxc-vendor-family.md)）。画面格式（H.264 / JPEG）也是车辆配置（`VideoSpec.codec`），编排层按它选编码器。ThinkerRide 是另一套协议（手机监听、仪表回连、手机推送，配对走仪表蓝牙，CarWithin 移植自 MOTO-HUB），三款车只差分辨率（见 [thinkerride-family.md](vehicles/thinkerride-family.md)）。九号三种仪表只差画面方式（UDP 直推 H.264、KCP 可靠发送、JPEG），写成一个参数（见 [ninebot-family.md](vehicles/ninebot-family.md)）。Yunmo 两款车只差分辨率（见 [yunmo-family.md](vehicles/yunmo-family.md)）。CarWithin 里凯越 TCP、首驱协议族**尚未移植**。
+亿连 Wi‑Fi 族与 CarWithin 的差异都在方言参数和连接方式里，没有按车型名写的分支（见 [easyconn-family.md](vehicles/easyconn-family.md)）。台铃 / 极核这一支 PXC 的控制流程与亿连相反（默认每个请求都回、没见过的命令判失败），所以做成 PXC 的第二个分支：连接骨架共用（`PxcSessionBase`），收发各自实现、参数各自一份（`PxcVendorVariant`），同样没有车型名分支（见 [pxc-vendor-family.md](vehicles/pxc-vendor-family.md)）。画面格式（H.264 / JPEG）也是车辆配置（`VideoSpec.codec`），编排层按它选编码器。ThinkerRide 是另一套协议（手机监听、仪表回连、手机推送，配对走仪表蓝牙，CarWithin 移植自 MOTO-HUB），三款车只差分辨率（见 [thinkerride-family.md](vehicles/thinkerride-family.md)）。九号三种仪表只差画面方式（UDP 直推 H.264、KCP 可靠发送、JPEG），写成一个参数（见 [ninebot-family.md](vehicles/ninebot-family.md)）。Yunmo 两款车只差分辨率（见 [yunmo-family.md](vehicles/yunmo-family.md)）。凯越 TCP 两款在 CarWithin 里靠一个 `koveHard` 开关区分，拆成独立参数（见 [kove-tcp-family.md](vehicles/kove-tcp-family.md)）。CarWithin 里首驱协议族**尚未移植**。
 
 ### 实现状态
 
@@ -466,6 +467,7 @@ flowchart LR
 | ThinkerRide | `protocol/thinkerride/ThinkerRideFrames.kt`、`ThinkerRideSession.kt`、`ThinkerRideBle.kt` | 单元测试：CarWithin `ThinkerRideProtocolTest` 的字节夹具与回环顺序逐项移植，另加关键帧前丢帧、只认预期地址、蓝牙失败（`ThinkerRideProtocolTest`）；蓝牙半边只编译通过，未连过真仪表 |
 | 九号 | `protocol/ninebot/NinebotFrames.kt`、`NinebotSession.kt`、`Kcp.java` | 单元测试：CarWithin 的抓包字节用例（`ProtocolTest`、`JpegProtocolTest`、`NinebotJpegHeartbeatTest`）逐项移植（`NinebotFramesTest`）；回环假仪表跑三种画面方式、超时与取消（`NinebotLoopbackTest`） |
 | Yunmo | `protocol/yunmo/YunmoFrames.kt`、`YunmoSession.kt` | 单元测试：CarWithin iOS `MotorcycleProtocolSmoke.swift` 的 Yunmo 字节用例逐项移植（`YunmoFramesTest`）；回环假仪表跑握手、推送与确认、超时与取消（`YunmoLoopbackTest`） |
+| 凯越 TCP | `protocol/kovetcp/KoveTcpFrames.kt`、`KoveTcpSession.kt` | 单元测试：CarWithin `ProfileTest`、`BmsMeterProtocolTest` 的凯越用例和 iOS `Kove450RRSmoke.swift` 的字节夹具逐项移植（`KoveTcpFramesTest`）；回环假仪表跑两种参数的握手、推送、尺寸报文、仪表退出、超时与取消（`KoveTcpLoopbackTest`） |
 | 加入仪表直连组、连仪表热点 | `link/WifiDirectClientLink.kt`、`link/ClusterHotspotLink.kt` | 只编译通过，未连过真仪表 |
 | 编码（新画布） | 同上 | 手机自测：448×736、480×720、1600×700、896×768 硬件编码，首帧含 SPS/PPS/IDR ✅ |
 | 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测（当时虚拟屏为 1280×704，现已改为原生 640×352）：→ 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |

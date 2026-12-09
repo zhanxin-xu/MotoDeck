@@ -46,6 +46,9 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `protocol/yunmo/YunmoFrames.kt` | `YunmoConnection.java` 的帧格式（`header()`、`simple()`、`send()`、`read()`）（CarWithin 移植自 MOTO-HUB，见下文） | 只改成 Kotlin、拆成单独文件 |
 | `protocol/yunmo/YunmoSession.kt` | `YunmoConnection.java`、`MirrorSession.runYunmo()` | 端口与等待时长成为参数；停止分成 `cancel()` / `close()` |
 | `vehicle/Vehicles.kt`（`yunmo()`） | `InstrumentOutput.kt` 的 `KOVE_625X`、`MORINI_XCAPE_1200`、`apGateway`，`StreamProfile.yunmo()` | 改写成车辆配置 |
+| `protocol/kovetcp/KoveTcpFrames.kt` | `Kove450RRConnection.java` 的 `packetize()`、`hardVideoPacket()`、`packet()`、`dimensions()`、EY `activate`（`koveHard` 部分经 CarWithin 引入 carwithin-kove，见下文） | 只改成 Kotlin、拆成单独文件 |
+| `protocol/kovetcp/KoveTcpSession.kt` | `Kove450RRConnection.java`、`MirrorSession.java` 的凯越部分（`start()`、`tick()`、`send()`） | `koveHard` 拆成独立参数；尺寸报文由宽高推出；2 秒尺寸报文放到后台线程 |
+| `vehicle/Vehicles.kt`（`koveTcp()`） | `InstrumentOutput.kt` 的 `KOVE_450RR_MAN_ISLAND_2`、`KOVE_800X_HARD`、`apGateway`，`StreamProfile.kove450RR()`、`kove800XHard()` | 改写成车辆配置 |
 
 CarWithin 自身收录的上游里，这次引入了 MOTO-HUB 的 ThinkerRide 和 KCP（见下两节）；CarNine、NineCast（九号车辆蓝牙）等其他上游都没有引入。
 
@@ -56,6 +59,14 @@ CarWithin 自身收录的上游里，这次引入了 MOTO-HUB 的 ThinkerRide �
 - 许可：AGPL-3.0-only，与 MotoDeck 相同，见 [LICENSE](LICENSE)（CarWithin 保存的 `App/MOTO-HUB-LICENSE.txt` 与之逐字相同）
 - 用途：ThinkerRide 协议（上游 `apps/android/app/src/main/java/io/motohub/android/tbox/` 的 `ThinkerRideProtocol.kt`、`ThinkerRideTransport.kt`、`ThinkerRideBleLink.kt`）。CarWithin 先改写成 Swift、再移植到 Android，MotoDeck 从 CarWithin 的 Android 版移植；`protocol/thinkerride/` 下三个文件和对应测试的文件头都保留了 MOTO-HUB 的版权行。
 - 用途：Yunmo 协议（同一目录的 `YunmoProtocol.kt`、`YunmoTransport.kt`）。同样经 CarWithin iOS 1.0.8 的 `YunmoProtocol.swift` / `YunmoConnection.swift` 再到 Android 的 `YunmoConnection.java`；`protocol/yunmo/` 下两个文件和对应测试（`YunmoFramesTest` 的夹具来自 CarWithin iOS 的 `Tools/MotorcycleProtocolSmoke.swift`）的文件头都保留了 MOTO-HUB 的版权行。
+
+### carwithin-kove（经 CarWithin 引入）
+
+- 来源：<https://github.com/xxjtong/carwithin-kove>，`e4c86510ca153a6c58661fb8ad434fca511242ac`（v1.0.7.3）
+- 版权：xxjtong（CarWithin 的贡献者）
+- 许可：AGPL-3.0-only，与 MotoDeck 相同，见 [LICENSE](LICENSE)
+- 用途：凯越 800X 硬汉的 EY/H.264 适配（控制口 EY `activate`、整帧封装、每 30 帧报尺寸）。CarWithin iOS 1.0.9 把它改写成 `Kove800XEYOutput.swift`，Android 版并进 `Kove450RRConnection.java` 的 `koveHard` 分支（CarWithin Android 的 `THIRD_PARTY_NOTICES.md` 登记了这一来源），MotoDeck 从 Android 版移植到 `protocol/kovetcp/` 的两个文件。
+- CarWithin 收录的 KoveMirror（MIT）只用于 800X 2024 旅行版（iOS 的 `Kove24*`），CarWithin Android 版和 MotoDeck 都没有这款车，没有引入。
 
 ### KCP（经 CarWithin 引入）
 

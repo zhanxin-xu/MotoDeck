@@ -20,6 +20,7 @@ import dev.motodeck.cluster.protocol.pxc.PxcVendorSession
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideBle
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideSession
 import dev.motodeck.cluster.protocol.yunmo.YunmoSession
+import dev.motodeck.cluster.protocol.kovetcp.KoveTcpSession
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
@@ -109,6 +110,10 @@ class ClusterSession(
                     { AppLog.i(it) }, { status(it) },
                 )
                 is ProtocolSpec.Yunmo -> YunmoSession(
+                    route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
+                    { AppLog.i(it) }, { status(it) },
+                )
+                is ProtocolSpec.KoveTcp -> KoveTcpSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     { AppLog.i(it) }, { status(it) },
                 )

@@ -23,7 +23,8 @@
 台铃 / 极核（PXC 厂商自家 App 分支）见 [pxc-vendor-family.md](pxc-vendor-family.md)；
 凯越 450R / 450 Rally / 800X（ThinkerRide）见 [thinkerride-family.md](thinkerride-family.md)；
 九号 4.3 / 5 / 7 寸见 [ninebot-family.md](ninebot-family.md)。
-凯越 625X / 摩托莫里尼 X-Cape 1200（Yunmo）见 [yunmo-family.md](yunmo-family.md)。
+凯越 625X / 摩托莫里尼 X-Cape 1200（Yunmo）见 [yunmo-family.md](yunmo-family.md)；
+凯越 450RR 曼岛二代 / 800X 硬汉（凯越 TCP）见 [kove-tcp-family.md](kove-tcp-family.md)。
 
 | 车型 | 协议族 | 连接方式 | 状态 |
 |---|---|---|---|
@@ -67,3 +68,5 @@
 | [九号 7 寸仪表车型](ninebot-7in.md) | 九号 UDP（H264_KCP） | 仪表 Wi‑Fi：Wi‑Fi 直连（不自动连） | 已移植，待实车测试 |
 | [凯越 625X](kove-625x.md) | Yunmo（TCP / JPEG） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [摩托莫里尼 X-Cape 1200](morini-x-cape-1200.md) | Yunmo（TCP / JPEG） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
+| [凯越 450RR 曼岛二代](kove-450rr-man-island-2.md) | 凯越 TCP（逐 NAL，H.264 Main） | 仪表 Wi‑Fi：热点 / Wi‑Fi 直连 | 已移植，待实车测试 |
+| [凯越 800X 硬汉](kove-800x-hard.md) | 凯越 TCP（整帧，H.264 Main） | 仪表 Wi‑Fi：热点 / Wi‑Fi 直连 | 已移植，待实车测试 |

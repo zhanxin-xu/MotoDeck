@@ -94,6 +94,7 @@ class VehiclesTest {
                 "cfmoto-5in", "cfmoto-6-2in", "cfmoto-700mt-adv", "cfmoto-800mt", "cfmoto-675srr", "cfmoto-500sr", "cfmoto-800mt-x",
                 "zontes-150d",
                 "kove-625x", "morini-x-cape-1200",
+                "kove-450rr-man-island-2", "kove-800x-hard",
             ),
             withHotspot,
         )
@@ -268,5 +269,51 @@ class VehiclesTest {
         for (other in Vehicles.all.filter { it.brand == "凯越" && it !== Vehicles.KOVE_625X }) {
             assertFalse(other.title, other.protocol is ProtocolSpec.Yunmo)
         }
+    }
+
+    /** 凯越 TCP 两款（CarWithin InstrumentOutput `KOVE_450RR_MAN_ISLAND_2` / `KOVE_800X_HARD`，`StreamProfile`、`apGateway`、`Kove450RRConnection(koveHard)`）。 */
+    @Test
+    fun koveTcpFamilyMatchesCarWithin() {
+        val family = Vehicles.all.filter { it.protocol is ProtocolSpec.KoveTcp }
+        assertEquals(listOf(Vehicles.KOVE_450RR_MAN_ISLAND_2, Vehicles.KOVE_800X_HARD), family)
+        // CarWithin 对凯越 TCP 用 Main 档（MirrorSession：kove != null → AVCProfileMain）
+        assertEquals(VideoSpec(640, 352, 30, 2_000_000, h264Profile = VideoSpec.H264Profile.MAIN), Vehicles.KOVE_450RR_MAN_ISLAND_2.video)
+        assertEquals(VideoSpec(592, 800, 30, 2_500_000, h264Profile = VideoSpec.H264Profile.MAIN), Vehicles.KOVE_800X_HARD.video)
+        fun params(v: VehicleProfile) = (v.protocol as ProtocolSpec.KoveTcp).params
+        val rr = params(Vehicles.KOVE_450RR_MAN_ISLAND_2)
+        val hard = params(Vehicles.KOVE_800X_HARD)
+        for (p in listOf(rr, hard)) {
+            assertEquals(11113, p.controlPort)
+            assertEquals(11111, p.videoPort)
+        }
+        // 曼岛二代：CarWithin 非 koveHard 分支
+        assertEquals(dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams(), rr)
+        assertFalse(rr.activate)
+        assertEquals(8_000L, rr.negotiateTimeoutMs)
+        assertEquals(dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams.OkCheck.EXACT, rr.okCheck)
+        assertEquals(Vehicles.KOVE_450RR_MAN_ISLAND_2.video.fps, rr.okFps)
+        assertEquals(2000, rr.okTail)
+        assertEquals(dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams.Packing.PER_NAL, rr.packing)
+        assertEquals(2_000L, rr.sizeReportMs)
+        assertNull(rr.sizeReportFrames)
+        // 800X 硬汉：koveHard 分支
+        assertTrue(hard.activate)
+        assertEquals(20_000L, hard.negotiateTimeoutMs)
+        assertEquals(dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams.OkCheck.NONZERO_SIZE, hard.okCheck)
+        assertEquals(dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams.Packing.WHOLE_ACCESS_UNIT, hard.packing)
+        assertNull(hard.sizeReportMs)
+        assertEquals(30, hard.sizeReportFrames)
+        assertEquals(1, Vehicles.KOVE_800X_HARD.reconnect.maxAttempts)
+        for (v in family) {
+            assertNull(v.title, wifi(v).namePattern)
+            assertEquals(v.title, "192.168.13.1", wifi(v).hotspot?.gateway)
+            assertTrue(v.title, v.experimental)
+        }
+        // 不能和同名的其他凯越车型混
+        assertEquals("凯越 450RR 曼岛二代", Vehicles.KOVE_450RR_MAN_ISLAND_2.title)
+        assertEquals("凯越 800X 硬汉", Vehicles.KOVE_800X_HARD.title)
+        assertTrue(Vehicles.KOVE_450RR_MAN_ISLAND_1.protocol is ProtocolSpec.Pxc)
+        assertTrue(Vehicles.KOVE_800X.protocol is ProtocolSpec.ThinkerRide)
+        assertEquals(Vehicles.all.size, Vehicles.all.map { it.title }.toSet().size)
     }
 }

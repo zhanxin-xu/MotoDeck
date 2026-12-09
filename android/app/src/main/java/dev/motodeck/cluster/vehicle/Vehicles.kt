@@ -9,6 +9,7 @@ import dev.motodeck.cluster.protocol.ninebot.NinebotParams
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 import dev.motodeck.cluster.protocol.yunmo.YunmoParams
+import dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams
 
 /** 车型清单。新增车型 = 在这里加一份配置 + 在 docs/vehicles/ 写一份适配说明。 */
 object Vehicles {
@@ -221,6 +222,52 @@ object Vehicles {
     val KOVE_625X = yunmo("kove-625x", "凯越", "625X", 640, 480)
     val MORINI_X_CAPE_1200 = yunmo("morini-x-cape-1200", "摩托莫里尼", "X-Cape 1200", 1024, 464)
 
+    /**
+     * 凯越 TCP（CarWithin 4e2ebf2 `KOVE_450RR_MAN_ISLAND_2` / `KOVE_800X_HARD`，`Kove450RRConnection`，见 docs/vehicles/kove-tcp-family.md）：
+     * 手机连仪表控制口 11113、视频口 11111，等仪表回 OK 后推 H.264（CarWithin 对这两款用 Main 档）。
+     * 连接方式照 CarWithin：任意名字的 Wi‑Fi 直连设备（由用户选），或网关 192.168.13.1 的仪表热点。
+     */
+    private fun koveTcp(
+        id: String, model: String, video: VideoSpec, params: KoveTcpParams, prepareHint: String,
+        reconnect: RetrySpec = RetrySpec(),
+    ) = VehicleProfile(
+        id = id, brand = "凯越", model = model, video = video,
+        link = LinkSpec.ClusterWifi(
+            namePattern = null,
+            hotspot = LinkSpec.ClusterWifi.Hotspot(gateway = "192.168.13.1"),
+            prepareHint = prepareHint,
+        ),
+        protocol = ProtocolSpec.KoveTcp(params),
+        status = VehicleProfile.Status.PORTED_UNTESTED,
+        doc = "docs/vehicles/$id.md",
+        reconnect = reconnect,
+    )
+
+    // 注意：这是曼岛二代（凯越 TCP），不是曼岛一代（亿连蓝牙，[KOVE_450RR_MAN_ISLAND_1]）
+    val KOVE_450RR_MAN_ISLAND_2 = koveTcp(
+        "kove-450rr-man-island-2", "450RR 曼岛二代",
+        VideoSpec(640, 352, 30, 2_000_000, h264Profile = VideoSpec.H264Profile.MAIN),
+        KoveTcpParams(),
+        prepareHint = "先退出凯越官方 App，再在仪表上打开互联页面",
+    )
+    // 注意：这是 800X 硬汉（凯越 TCP），不是 800X（ThinkerRide 仪表，[KOVE_800X]）
+    val KOVE_800X_HARD = koveTcp(
+        "kove-800x-hard", "800X 硬汉",
+        VideoSpec(592, 800, 30, 2_500_000, h264Profile = VideoSpec.H264Profile.MAIN),
+        KoveTcpParams(
+            activate = true,
+            negotiateTimeoutMs = 20_000,
+            okCheck = KoveTcpParams.OkCheck.NONZERO_SIZE,
+            packing = KoveTcpParams.Packing.WHOLE_ACCESS_UNIT,
+            sizeReportMs = null,
+            sizeReportFrames = 30,
+            negotiateHint = "请在仪表上按 ESC 键进入投屏页（最多等 20 秒）",
+        ),
+        prepareHint = "连接后在仪表上按 ESC 键进入投屏页",
+        // 每次握手最多等 20 秒骑手按键；默认 5 次重试要等很久才报失败，只重试 1 次
+        reconnect = RetrySpec(maxAttempts = 1),
+    )
+
     val all: List<VehicleProfile> = listOf(
         KOVE_450RR_MAN_ISLAND_1,
         HONDA_NS150LA, HONDA_NWG150, HONDA_NS150GX, HONDA_NS125LA, ZONGSHEN_RT150E,
@@ -233,6 +280,7 @@ object Vehicles {
         KOVE_450R, KOVE_450_RALLY, KOVE_800X,
         NINEBOT_43, NINEBOT_5, NINEBOT_7,
         KOVE_625X, MORINI_X_CAPE_1200,
+        KOVE_450RR_MAN_ISLAND_2, KOVE_800X_HARD,
     )
 
     fun byId(id: String?): VehicleProfile? = all.firstOrNull { it.id == id }
