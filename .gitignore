@@ -19,3 +19,9 @@ captures/
 
 # macOS
 .DS_Store
+
+# Gradle（android/ 工程）
+android/.gradle/
+android/.kotlin/
+android/build/
+android/*/build/

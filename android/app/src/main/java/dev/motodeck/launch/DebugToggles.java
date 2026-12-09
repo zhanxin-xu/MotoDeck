@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+package dev.motodeck.launch;
+
+import android.Manifest;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.provider.Settings;
+
+/**
+ * 调试开关的"临时打开、用完恢复"。规则（用户已确认）：
+ * - 原本开着的开关一律不动；
+ * - 原本关着的才临时打开，并先记账（commit 落盘）再修改；
+ * - 恢复时只在当前值仍是我们设的 1 时才关回去；期间用户手动改过的，以用户为准；
+ * - App 崩溃或被杀后，下次启动发现账上有未恢复的记录就补恢复。
+ */
+public final class DebugToggles {
+    public static final String USB = Settings.Global.ADB_ENABLED;
+    public static final String WIFI = "adb_wifi_enabled";
+
+    private final Context ctx;
+    private final ContentResolver cr;
+    private final SharedPreferences journal;
+
+    public DebugToggles(Context ctx) {
+        this.ctx = ctx.getApplicationContext();
+        this.cr = this.ctx.getContentResolver();
+        this.journal = this.ctx.getSharedPreferences("toggle_journal", Context.MODE_PRIVATE);
+    }
+
+    public int get(String key) { return Settings.Global.getInt(cr, key, 0); }
+
+    boolean canWrite() {
+        return ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** @return true 表示原本是关的、这次由我们临时打开 */
+    boolean turnOnTemporarily(String key) {
+        if (get(key) == 1) return false;
+        if (!canWrite()) throw new IllegalStateException(label(key) + "是关的，且本 App 还没有 WRITE_SECURE_SETTINGS：首次请手动打开无线调试");
+        if (!journal.edit().putBoolean(key, true).commit()) throw new IllegalStateException("记账失败，不修改开关");
+        Settings.Global.putInt(cr, key, 1);
+        AppLog.i("临时打开 " + label(key) + "（原本是关的，已记账）");
+        return true;
+    }
+
+    /** 只恢复账上记着的开关。 */
+    void restore(String key) {
+        if (!journal.getBoolean(key, false)) return;
+        int now = get(key);
+        if (now == 1) {
+            if (canWrite()) {
+                Settings.Global.putInt(cr, key, 0);
+                AppLog.i("已恢复 " + label(key) + " 为关");
+            } else {
+                AppLog.i("无权限，无法恢复 " + label(key) + "，保留账目");
+                return;
+            }
+        } else {
+            AppLog.i(label(key) + " 已被改成关，以用户为准，不再改动");
+        }
+        journal.edit().remove(key).commit();
+    }
+
+    void restoreAll() {
+        restore(WIFI);
+        restore(USB);
+    }
+
+    boolean pending(String key) { return journal.getBoolean(key, false); }
+
+    boolean hasPending() { return pending(USB) || pending(WIFI); }
+
+    public String describe() {
+        return "USB 调试=" + onOff(get(USB)) + (pending(USB) ? "（临时打开，待恢复）" : "")
+                + "，无线调试=" + onOff(get(WIFI)) + (pending(WIFI) ? "（临时打开，待恢复）" : "")
+                + "，WRITE_SECURE_SETTINGS=" + (canWrite() ? "有" : "无");
+    }
+
+    static String label(String key) { return USB.equals(key) ? "USB 调试" : "无线调试"; }
+
+    private static String onOff(int v) { return v == 1 ? "开" : "关"; }
+}

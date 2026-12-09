@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+package dev.motodeck.launch
+
+import android.content.Context
+import android.os.SystemClock
+import dev.motodeck.auto.AutoLaunch
+import dev.motodeck.client.DaemonClient
+import dev.motodeck.protocol.Protocol
+import io.github.muntashirakon.adb.AdbPairingRequiredException
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+
+/**
+ * 不接电脑拉起守护进程（白皮书 8.1、8.3，M0 已验证）：
+ * 记账并按需临时打开调试开关 → mDNS 找端口 → TLS 自连 127.0.0.1 → app_process → 等 Binder 握手 → 断开 → 恢复开关。
+ */
+object Launcher {
+    sealed class Result(val message: String) {
+        class Ok(message: String) : Result(message)
+        class Failed(message: String) : Result(message)
+    }
+
+    /**
+     * @param interactive 用户手动点的：遇到新网络确认弹窗时多等一会儿让用户点允许；自动拉起时不等。
+     */
+    @Synchronized
+    fun launch(ctx: Context, interactive: Boolean): Result {
+        val t = DebugToggles(ctx)
+        val t0 = SystemClock.elapsedRealtime()
+        AppLog.i("==== 启动守护进程 ==== ${t.describe()}")
+
+        DaemonClient.get()?.let {
+            val info = runCatching { DaemonClient.hello() }.getOrNull()
+            if (info != null && DaemonClient.isCurrent(info)) return Result.Ok("守护进程已在运行").also { AppLog.i(it.message) }
+            AppLog.i("守护进程不是当前版本，先关闭旧进程")
+            runCatching { it.shutdown() }
+            val deadline = SystemClock.elapsedRealtime() + 3000
+            while (DaemonClient.isAlive() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
+        }
+
+        var ok = false
+        try {
+            if (t.get(DebugToggles.WIFI) == 0 && !WifiState.isConnected(ctx)) {
+                return fail("没有连接 Wi-Fi：系统只允许在连着 Wi-Fi 时打开无线调试。请连上 Wi-Fi 后再试")
+            }
+            val wifiTemp = t.turnOnTemporarily(DebugToggles.WIFI)
+            if (wifiTemp && t.get(DebugToggles.USB) == 0) t.turnOnTemporarily(DebugToggles.USB)
+            if (wifiTemp && !waitWirelessDebugging(t, interactive)) {
+                return fail("系统没有打开无线调试。若出现「允许在此网络上使用无线调试」弹窗，请点允许（建议勾选「始终允许」）后重试")
+            }
+
+            val ports = AdbMdns.discoverPorts(ctx, AdbMdns.CONNECT, 12_000)
+            if (ports.isEmpty()) return fail("没找到无线调试端口")
+
+            MotoAdbManager.reset()
+            var adb = MotoAdbManager.get(ctx)
+            var port = -1
+            for (p in ports) {
+                try {
+                    if (adb.connect("127.0.0.1", p) || adb.isConnected) { port = p; break }
+                } catch (e: AdbPairingRequiredException) {
+                    return fail("还没有配对：先在 App 里点「配对」")
+                } catch (e: Exception) {
+                    AppLog.e("127.0.0.1:$p 连接失败", e)
+                    MotoAdbManager.reset(); adb = MotoAdbManager.get(ctx)
+                }
+            }
+            if (port < 0) return fail("所有端口都连不上")
+            AppLog.i("✅ adb 自连成功 127.0.0.1:$port")
+
+            if (!t.canWrite()) {
+                AppLog.i("授予自己 WRITE_SECURE_SETTINGS：" +
+                    shell(adb, "pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS && echo granted").trim())
+            }
+            val out = shell(adb, Protocol.launchCommand(ctx.applicationInfo.uid)).trim()
+            AppLog.i("拉起：$out")
+            if (!DaemonClient.await(8000)) return fail("8 秒内没收到守护进程 Binder（$out）")
+            val info = DaemonClient.hello()
+            if (!DaemonClient.isCurrent(info)) return fail("守护进程版本不一致")
+            ok = true
+            WifiState.networkKey(ctx)?.let { AutoLaunch.rememberNetwork(ctx, it) }
+            return Result.Ok("守护进程已启动（${SystemClock.elapsedRealtime() - t0}ms）").also { AppLog.i("✅ ${it.message}") }
+        } catch (e: Throwable) {
+            AppLog.e("❌ 拉起失败", e)
+            return Result.Failed(e.message ?: e.toString())
+        } finally {
+            runCatching { MotoAdbManager.reset() }
+            if (ok) t.restore(DebugToggles.WIFI) else t.restoreAll()
+            AppLog.i("结束，用时 ${SystemClock.elapsedRealtime() - t0}ms。${t.describe()}，守护进程${if (DaemonClient.isAlive()) "存活" else "未运行"}")
+        }
+    }
+
+    /**
+     * 写 adb_wifi_enabled=1 后，系统会在未受信任的网络上弹确认框并把它改回 0（白皮书 8.4，未实测）。
+     * 交互模式下最多等 60 秒让用户点允许。
+     */
+    private fun waitWirelessDebugging(t: DebugToggles, interactive: Boolean): Boolean {
+        SystemClock.sleep(1500)
+        if (t.get(DebugToggles.WIFI) == 1) return true
+        AppLog.i("无线调试被系统改回关闭：可能正在弹出「允许在此网络上使用无线调试」确认框")
+        if (!interactive) return false
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (t.get(DebugToggles.WIFI) == 1) { AppLog.i("用户已允许，继续"); return true }
+            SystemClock.sleep(500)
+        }
+        return false
+    }
+
+    /** 停止守护进程并恢复账上剩下的开关（USB 调试）。本次开机内不再自动拉起。 */
+    @Synchronized
+    fun stop(ctx: Context) {
+        AutoLaunch.markUserStopped(ctx)
+        DaemonClient.get()?.let {
+            runCatching { it.shutdown() }
+            val deadline = SystemClock.elapsedRealtime() + 3000
+            while (DaemonClient.isAlive() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
+        }
+        AppLog.i("守护进程${if (DaemonClient.isAlive()) "仍在运行" else "已停止"}")
+        DebugToggles(ctx).restoreAll()
+    }
+
+    /** App 启动时：账上有临时打开的开关而守护进程又不在，说明上次中途退出，补恢复。 */
+    fun recoverOnStart(ctx: Context) {
+        val t = DebugToggles(ctx)
+        if (!t.hasPending()) return
+        if (DaemonClient.await(3500)) return
+        AppLog.i("发现上次未恢复的开关，且守护进程不在，补恢复")
+        t.restoreAll()
+    }
+
+    private fun fail(msg: String): Result = Result.Failed(msg).also { AppLog.i("❌ $msg") }
+
+    private fun shell(adb: MotoAdbManager, cmd: String): String {
+        adb.openStream("shell:$cmd").use { s ->
+            val input = s.openInputStream()
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(4096)
+            val deadline = SystemClock.elapsedRealtime() + 15_000
+            try {
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                }
+            } catch (e: IOException) {
+                // libadb：对端关闭后再 read 会抛 "Stream closed."，已读到的就是全部输出
+                if (e.message?.startsWith("Stream closed") != true) throw e
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+    }
+}

@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+package dev.motodeck.daemon
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.os.Binder
+import android.os.Bundle
+import android.os.IBinder
+import android.os.Parcel
+import android.os.Process
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.InputEvent
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Surface
+import dev.motodeck.protocol.IMotoDeckDaemon
+import dev.motodeck.protocol.Protocol
+import java.util.concurrent.TimeUnit
+
+/**
+ * IMotoDeckDaemon 的实现。安全约束（白皮书第 10 节）：
+ * - 每次调用校验调用方 uid 必须是 MotoDeck；
+ * - 显示相关操作只接受本守护进程建的 displayId；
+ * - 启动组件、兼容开关的参数先校验再以参数数组交给 am，不拼 shell 字符串；
+ * - App 进程死亡（clientToken 死亡）时释放它建的屏并恢复兼容开关。
+ */
+@SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi")
+internal class DaemonService(private val appUid: Int, context: Context) : IMotoDeckDaemon.Stub() {
+
+    // DisplayManager 的 Context 构造函数是私有的；用 shell 身份的 FakeContext 建屏才能拿到 TRUSTED 等 flags
+    private val displayManager: DisplayManager =
+        DisplayManager::class.java.getDeclaredConstructor(Context::class.java)
+            .apply { isAccessible = true }.newInstance(context)
+
+    /** 强引用：VirtualDisplay 被 GC 会导致 BufferQueue abandoned、停帧。 */
+    private val displays = LinkedHashMap<Int, VirtualDisplay>()
+    private val compatPackages = LinkedHashSet<String>()
+    private var client: IBinder? = null
+    private var clientDeath: IBinder.DeathRecipient? = null
+    private val startedAt = SystemClock.elapsedRealtime()
+
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        if (code in FIRST_CALL_TRANSACTION..LAST_CALL_TRANSACTION) {
+            val caller = Binder.getCallingUid()
+            if (caller != appUid) {
+                Dlog.i("拒绝 uid=$caller 的调用 code=$code")
+                reply?.writeException(SecurityException("caller $caller not allowed"))
+                return true
+            }
+        }
+        return try {
+            super.onTransact(code, data, reply, flags)
+        } catch (t: RuntimeException) {
+            Dlog.e("调用 code=$code 失败", t)
+            throw t
+        }
+    }
+
+    // ---------------- 握手 ----------------
+
+    @Synchronized
+    override fun hello(protocolVersion: Int, clientToken: IBinder?): Bundle {
+        if (clientToken != null && clientToken != client) {
+            client?.let { old -> clientDeath?.let { runCatching { old.unlinkToDeath(it, 0) } } }
+            val dr = IBinder.DeathRecipient { onClientDied(clientToken) }
+            clientToken.linkToDeath(dr, 0)
+            client = clientToken
+            clientDeath = dr
+        }
+        Dlog.i("HELLO app protocol=$protocolVersion（守护进程 ${Protocol.VERSION}）")
+        return Bundle().apply {
+            putInt(Protocol.KEY_PROTOCOL, Protocol.VERSION)
+            putInt(Protocol.KEY_PID, Process.myPid())
+            putInt(Protocol.KEY_UID, Process.myUid())
+            putString(Protocol.KEY_APK, DaemonMain.apkPath)
+            putLong(Protocol.KEY_UPTIME_MS, SystemClock.elapsedRealtime() - startedAt)
+            putIntArray(Protocol.KEY_DISPLAYS, displays.keys.toIntArray())
+        }
+    }
+
+    private fun onClientDied(token: IBinder) {
+        synchronized(this) {
+            if (client != token) return
+            client = null
+            clientDeath = null
+        }
+        Dlog.i("App 进程已死亡，释放它建的屏并恢复兼容开关")
+        releaseEverything()
+    }
+
+    // ---------------- 虚拟屏 ----------------
+
+    @Synchronized
+    override fun createDisplay(name: String?, width: Int, height: Int, densityDpi: Int, surface: Surface?): Int {
+        require(width in 64..8192 && height in 64..8192 && densityDpi in 60..1000) { "bad size ${width}x$height/$densityDpi" }
+        require(displays.size < MAX_DISPLAYS) { "too many displays" }
+        val vd = displayManager.createVirtualDisplay(
+            "motodeck-" + (name ?: "display").take(32), width, height, densityDpi, surface, DISPLAY_FLAGS
+        )
+        val id = vd.display.displayId
+        displays[id] = vd
+        runCatching { setImePolicyLocal(id) }.onFailure { Dlog.i("setDisplayImePolicy 失败: $it") }
+        Dlog.i("建屏 id=$id ${width}x$height/$densityDpi flags=0x${Integer.toHexString(vd.display.flags)} surface=${surface != null}")
+        return id
+    }
+
+    @Synchronized
+    override fun setDisplaySurface(displayId: Int, surface: Surface?) {
+        own(displayId).surface = surface
+        Dlog.i("屏 $displayId 换 Surface（${if (surface == null) "无" else "有"}）")
+    }
+
+    @Synchronized
+    override fun resizeDisplay(displayId: Int, width: Int, height: Int, densityDpi: Int) {
+        require(width in 64..8192 && height in 64..8192 && densityDpi in 60..1000)
+        own(displayId).resize(width, height, densityDpi)
+        Dlog.i("屏 $displayId 调整为 ${width}x$height/$densityDpi")
+    }
+
+    @Synchronized
+    override fun releaseDisplay(displayId: Int) {
+        own(displayId).release()
+        displays.remove(displayId)
+        Dlog.i("释放屏 $displayId")
+    }
+
+    private fun own(displayId: Int): VirtualDisplay =
+        displays[displayId] ?: throw IllegalArgumentException("display $displayId is not owned by MotoDeck")
+
+    // ---------------- 启动 App / 兼容开关 ----------------
+
+    override fun startActivity(displayId: Int, component: String?): String {
+        synchronized(this) { own(displayId) }
+        require(component != null && COMPONENT.matches(component)) { "bad component $component" }
+        val out = exec("am", "start", "--display", displayId.toString(), "-f", "0x10000000", "-n", component)
+        Dlog.i("启动 $component 到屏 $displayId：$out")
+        return out
+    }
+
+    override fun setLandscapeCompat(packageName: String?, enable: Boolean) {
+        require(packageName != null && PACKAGE.matches(packageName)) { "bad package $packageName" }
+        val out = if (enable) {
+            synchronized(this) { compatPackages += packageName }
+            exec("am", "compat", "enable", COMPAT_CHANGE, packageName)
+        } else {
+            synchronized(this) { compatPackages -= packageName }
+            exec("am", "compat", "reset", COMPAT_CHANGE, packageName)
+        }
+        Dlog.i("兼容开关 $COMPAT_CHANGE $packageName enable=$enable：$out")
+    }
+
+    // ---------------- 输入 ----------------
+
+    override fun injectMotion(displayId: Int, event: MotionEvent?): Boolean {
+        synchronized(this) { own(displayId) }
+        requireNotNull(event)
+        if (event.source == InputDevice.SOURCE_UNKNOWN) event.source = InputDevice.SOURCE_TOUCHSCREEN
+        return Input.inject(event, displayId)
+    }
+
+    override fun injectKey(displayId: Int, event: KeyEvent?): Boolean {
+        synchronized(this) { own(displayId) }
+        return Input.inject(requireNotNull(event), displayId)
+    }
+
+    // ---------------- 生命周期 ----------------
+
+    override fun shutdown() {
+        Dlog.i("收到 SHUTDOWN")
+        releaseEverything()
+        Thread { SystemClock.sleep(100); System.exit(0) }.start()
+    }
+
+    fun releaseEverything() {
+        val vds: List<VirtualDisplay>
+        val pkgs: List<String>
+        synchronized(this) {
+            vds = displays.values.toList(); displays.clear()
+            pkgs = compatPackages.toList(); compatPackages.clear()
+        }
+        vds.forEach { runCatching { it.release() } }
+        pkgs.forEach { runCatching { exec("am", "compat", "reset", COMPAT_CHANGE, it) } }
+        if (vds.isNotEmpty() || pkgs.isNotEmpty()) Dlog.i("已释放 ${vds.size} 块屏，恢复 ${pkgs.size} 个兼容开关")
+    }
+
+    private fun setImePolicyLocal(displayId: Int) {
+        val sm = Class.forName("android.os.ServiceManager")
+        val b = sm.getMethod("getService", String::class.java).invoke(null, "window") as IBinder
+        val wm = Class.forName("android.view.IWindowManager\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, b)
+        wm.javaClass.getMethod("setDisplayImePolicy", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            .invoke(wm, displayId, 0 /* DISPLAY_IME_POLICY_LOCAL */)
+    }
+
+    companion object {
+        private const val MAX_DISPLAYS = 4
+        private const val COMPAT_CHANGE = "UNIVERSAL_RESIZABLE_BY_DEFAULT"
+        private val COMPONENT = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+$")
+        private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
+
+        // 白皮书 6.1。不加 ROTATES_WITH_CONTENT（1 shl 7）
+        const val DISPLAY_FLAGS = (1 /* PUBLIC */) or (1 shl 1 /* PRESENTATION */) or (1 shl 3 /* OWN_CONTENT_ONLY */) or
+            (1 shl 6 /* SUPPORTS_TOUCH */) or (1 shl 8 /* DESTROY_CONTENT_ON_REMOVAL */) or (1 shl 10 /* TRUSTED */) or
+            (1 shl 11 /* OWN_DISPLAY_GROUP */) or (1 shl 12 /* ALWAYS_UNLOCKED */) or
+            (1 shl 13 /* TOUCH_FEEDBACK_DISABLED */) or (1 shl 14 /* OWN_FOCUS */) or (1 shl 15 /* DEVICE_DISPLAY_GROUP */)
+
+        fun exec(vararg cmd: String): String {
+            val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText().trim()
+            if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroy()
+            return out
+        }
+    }
+}
+
+/** 反射调用 InputManagerGlobal.injectInputEvent，并把事件指定到虚拟屏。 */
+@SuppressLint("PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi")
+internal object Input {
+    private val manager: Any by lazy {
+        Class.forName("android.hardware.input.InputManagerGlobal").getMethod("getInstance").invoke(null)!!
+    }
+    private val injectMethod by lazy {
+        manager.javaClass.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
+    }
+    private val setDisplayId by lazy { InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType) }
+
+    fun inject(event: InputEvent, displayId: Int): Boolean {
+        setDisplayId.invoke(event, displayId)
+        return injectMethod.invoke(manager, event, 0 /* INJECT_INPUT_EVENT_MODE_ASYNC */) as Boolean
+    }
+}
