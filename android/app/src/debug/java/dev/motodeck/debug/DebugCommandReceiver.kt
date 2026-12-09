@@ -64,7 +64,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "STOP" -> { ProjectionService.stop(ctx); Launcher.stop(ctx) }
             "HELLO" -> if (DaemonClient.await(3000)) DaemonClient.hello() else AppLog.i("[debug] 守护进程未运行")
             "PROJECT" -> ProjectionService.start(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap") ?: return,
-                i.getBooleanExtra("landscape", true))
+                i.getBooleanExtra("landscape", true), i.getIntExtra("width", 1280), i.getIntExtra("height", 720), i.getIntExtra("dpi", 160))
             "UNPROJECT" -> ProjectionService.stop(ctx)
             "TAP" -> ProjectionService.current.value?.tap(i.getFloatExtra("x", 640f), i.getFloatExtra("y", 360f))
                 ?: AppLog.i("[debug] 没有虚拟屏")
