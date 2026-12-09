@@ -74,7 +74,7 @@ public class PairingService extends Service {
                     if (!ports.isEmpty()) {
                         synchronized (pairingPorts) { pairingPorts.clear(); pairingPorts.addAll(ports); }
                         AppLog.i("找到配对端口 " + ports + "，等待在通知里输入配对码");
-                        notifyInput("已找到配对端口 " + ports.get(0), "在下方输入系统弹窗里的 6 位配对码");
+                        notifyInput("已找到配对端口 " + ports.get(0), "在下方输入系统弹窗里的 6 位配对码（看不到输入框：设置 → 通知与控制中心 → 通知样式 改为「原生样式」）");
                         return;
                     }
                 }

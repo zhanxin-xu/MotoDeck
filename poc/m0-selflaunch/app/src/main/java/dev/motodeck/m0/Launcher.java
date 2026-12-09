@@ -73,12 +73,17 @@ final class Launcher {
                     + "; CLASSPATH=\"$APK\" setsid app_process /system/bin --nice-name=" + DaemonMain.NICE_NAME
                     + " " + DaemonMain.class.getName() + " " + uid
                     + " </dev/null >" + DaemonMain.DIR + "/daemon.log 2>&1 &"
-                    + " echo \"launched apk=$APK\"";
+                    // sh 一退出 adbd 就会清理进程组；后台子进程若还没执行到 setsid() 会被一起杀掉。
+                    // 所以在同一条命令里等到守护进程真正出现再返回。
+                    + " for i in $(seq 1 50); do P=$(pidof " + DaemonMain.NICE_NAME + ") && break; sleep 0.1; done;"
+                    + " if [ -n \"$P\" ]; then echo \"launched pid=$P apk=$APK\"; else echo \"NOT RUNNING apk=$APK\"; cat " + DaemonMain.DIR + "/daemon.log; fi";
             AppLog.i("执行：" + cmd);
             AppLog.i("输出：" + shell(adb, cmd).trim());
 
             if (!DaemonClient.awaitBinder(8000)) {
-                String log = shell(adb, "cat " + DaemonMain.DIR + "/daemon.log 2>&1 | tail -n 20");
+                String log;
+                try { log = shell(adb, "cat " + DaemonMain.DIR + "/daemon.log 2>&1 | tail -n 20"); }
+                catch (Exception e) { log = "（读取失败：" + e + "）"; }
                 throw new IllegalStateException("8 秒内没收到守护进程 Binder。daemon.log：\n" + log);
             }
             AppLog.i("✅ 握手：" + DaemonClient.hello(BuildInfo.VERSION_CODE));
@@ -135,7 +140,12 @@ final class Launcher {
             byte[] buf = new byte[4096];
             long deadline = SystemClock.elapsedRealtime() + 10_000;
             int n;
-            while (SystemClock.elapsedRealtime() < deadline && (n = in.read(buf)) > 0) out.write(buf, 0, n);
+            try {
+                while (SystemClock.elapsedRealtime() < deadline && (n = in.read(buf)) > 0) out.write(buf, 0, n);
+            } catch (java.io.IOException e) {
+                // libadb：对端关闭后再 read 会抛 "Stream closed."，此时已读到的就是全部输出
+                if (!String.valueOf(e.getMessage()).startsWith("Stream closed")) throw e;
+            }
             return out.toString(StandardCharsets.UTF_8.name());
         }
     }
