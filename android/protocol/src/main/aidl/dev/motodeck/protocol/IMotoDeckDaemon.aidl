@@ -40,5 +40,7 @@ interface IMotoDeckDaemon {
     /** 横屏铺满所需的兼容开关（白皮书 6.2）。enable=false 时 reset。 */
     void setLandscapeCompat(String packageName, boolean enable);
 
+    /** 输入法显示在哪：0 = 虚拟屏自己（LOCAL），1 = 手机主屏（FALLBACK_DISPLAY），2 = 不显示（HIDE）。 */
+    void setImePolicy(int displayId, int policy);
     oneway void shutdown();
 }

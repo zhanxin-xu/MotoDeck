@@ -107,7 +107,8 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         )
         val id = vd.display.displayId
         displays[id] = vd
-        runCatching { setImePolicyLocal(id) }.onFailure { Dlog.i("setDisplayImePolicy 失败: $it") }
+        // 输入法默认弹在手机主屏、文字进虚拟屏里的输入框：仪表上不出现键盘，虚拟屏分辨率也不用迁就键盘（白皮书 6.3）
+        runCatching { applyImePolicy(id, 1 /* DISPLAY_IME_POLICY_FALLBACK_DISPLAY */) }.onFailure { Dlog.i("setDisplayImePolicy 失败: $it") }
         Dlog.i("建屏 id=$id ${width}x$height/$densityDpi flags=0x${Integer.toHexString(vd.display.flags)} surface=${surface != null}")
         return id
     }
@@ -191,12 +192,20 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         if (vds.isNotEmpty() || pkgs.isNotEmpty()) Dlog.i("已释放 ${vds.size} 块屏，恢复 ${pkgs.size} 个兼容开关")
     }
 
-    private fun setImePolicyLocal(displayId: Int) {
+    @Synchronized
+    override fun setImePolicy(displayId: Int, policy: Int) {
+        own(displayId)
+        require(policy in 0..2) { "bad ime policy $policy" }
+        applyImePolicy(displayId, policy)
+        Dlog.i("屏 $displayId 输入法策略 = $policy")
+    }
+
+    private fun applyImePolicy(displayId: Int, policy: Int) {
         val sm = Class.forName("android.os.ServiceManager")
         val b = sm.getMethod("getService", String::class.java).invoke(null, "window") as IBinder
         val wm = Class.forName("android.view.IWindowManager\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, b)
         wm.javaClass.getMethod("setDisplayImePolicy", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-            .invoke(wm, displayId, 0 /* DISPLAY_IME_POLICY_LOCAL */)
+            .invoke(wm, displayId, policy)
     }
 
     companion object {

@@ -35,6 +35,7 @@ adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motode
 | `CLUSTER_SCAN --ei seconds 8 [--ez all true]` | 扫描仪表蓝牙（`all` 列出所有有名字的设备）；HyperOS 锁屏时扫描会被拒 |
 | `CLUSTER_CONNECT [--es address AA:BB:..] [--es app <包名>]`、`CLUSTER_STATUS`、`CLUSTER_STOP` | 按车辆配置建虚拟屏、连接仪表并投屏；不给地址时先扫描取第一个 |
 | `ENCODER_SELFTEST [--es app <包名>] [--ei seconds 4]` | 不接仪表，按车辆配置建虚拟屏并编码几秒，码流写到 `files/encoder-selftest.h264` |
+| `IME_POLICY --ei policy 1` | 当前虚拟屏的输入法显示位置：0 虚拟屏，1 手机主屏（默认），2 不显示 |
 | `P2P_SELFTEST --el holdMs 8000` | 不接仪表，单独验证建 5GHz Wi-Fi 直连组、在组地址监听 10920~10922、释放组 |
 
 日志：App 在 `files/motodeck.log`（`adb shell run-as dev.motodeck cat files/motodeck.log`），守护进程在 `/data/local/tmp/motodeck/motodeckd.log`。

@@ -100,6 +100,7 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 | `startActivity` | displayId、组件名 | `am start` 的输出；只能启动到本 App 建的屏上 |
 | `injectMotion` / `injectKey` | displayId、`MotionEvent` / `KeyEvent` | 是否成功；只能注入到本 App 建的屏上 |
 | `setLandscapeCompat` | 包名、开 / 关 | 只操作 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 这一个兼容开关（6.2），关 = reset 回默认 |
+| `setImePolicy` | 屏 id、策略（0 虚拟屏 / 1 手机主屏 / 2 不显示） | 输入法显示在哪（6.3）；建屏时默认 1。协议版本 2 起提供 |
 | `shutdown` | — | 释放所有屏、reset 兼容开关后退出（oneway） |
 
 接口只暴露上面这些固定能力，**不提供执行任意 shell 命令的接口**。
@@ -146,8 +147,9 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
 
 ### 6.3 输入法
 
-- 守护进程对虚拟屏调用 `IWindowManager.setDisplayImePolicy(displayId, DISPLAY_IME_POLICY_LOCAL)`，输入法就显示在虚拟屏上。
-- 解锁状态下实测：微信输入法显示在虚拟屏上，注入点击可以打字。160dpi 横屏下会进入全屏 extract 模式。
+- 守护进程建屏时调用 `IWindowManager.setDisplayImePolicy(displayId, DISPLAY_IME_POLICY_FALLBACK_DISPLAY)`：在虚拟屏里点输入框，**键盘弹在手机主屏上，打的字进虚拟屏里的输入框**。仪表上不出现键盘，虚拟屏分辨率也不必为了给键盘留地方而调高。接口 `setImePolicy` 可切换为 `LOCAL`（键盘在虚拟屏上）或 `HIDE`。
+- 实测（2026-12-09，解锁状态，高德搜索框）：`FALLBACK_DISPLAY` 下输入法窗口在主屏（display 0）可见，在手机键盘上拼音选词后文字出现在虚拟屏的搜索框里；对照 `LOCAL`，键盘出现在虚拟屏上（即 CarWithin 等方案里键盘占掉小屏的问题）。
+- 早先 `LOCAL` 下：微信输入法显示在虚拟屏上，注入点击可以打字，160dpi 横屏下会进入全屏 extract 模式。
 - 锁屏状态下高德的弹键盘请求被取消（`onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES`），**原因未确认**，需要单独验证。
 
 ## 7. 输入
