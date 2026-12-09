@@ -18,7 +18,7 @@ object Vehicles {
     val KOVE_450RR_MAN_ISLAND_1 = VehicleProfile(
         id = "kove-450rr-man-island-1",
         brand = "凯越",
-        model = "450RR 曼岛一代",
+        model = "450RR 曼岛一代（亿连仪表）",
         video = VideoSpec(width = 640, height = 352, fps = 30, bitrate = 4_194_304),
         link = LinkSpec.EasyConnBle(namePrefixes = listOf("KY")),
         protocol = ProtocolSpec.Pxc(
@@ -155,10 +155,10 @@ object Vehicles {
         reconnect = RetrySpec(maxAttempts = 0),
     )
 
-    // 注意：这是 450R（ThinkerRide 仪表），不是 450RR 曼岛一代（亿连蓝牙，[KOVE_450RR_MAN_ISLAND_1]）
-    val KOVE_450R = thinkerRide("kove-450r-thinkerride", "450R（ThinkerRide 仪表）", 1280, 640)
+    // 注意：这是 450R（思骑 / ThinkerRide 仪表），不是 450RR 曼岛一代（亿连蓝牙，[KOVE_450RR_MAN_ISLAND_1]）
+    val KOVE_450R = thinkerRide("kove-450r-thinkerride", "450R（思骑仪表）", 1280, 640)
     val KOVE_450_RALLY = thinkerRide("kove-450-rally", "450 Rally", 1280, 640)
-    val KOVE_800X = thinkerRide("kove-800x-thinkerride", "800X（ThinkerRide 仪表）", 600, 1024)
+    val KOVE_800X = thinkerRide("kove-800x-thinkerride", "800X（思骑仪表）", 600, 1024)
 
     /**
      * 九号（CarWithin 4e2ebf2 `NINEBOT_JPEG` / `NINEBOT_FIVE` / `NINEBOT_SEVEN`）：手机加入仪表的 Wi‑Fi 直连组，往仪表推 UDP。
@@ -301,7 +301,7 @@ object Vehicles {
         KoveTcpParams(),
         prepareHint = "先退出凯越官方 App，再在仪表上打开互联页面",
     )
-    // 注意：这是 800X 硬汉（凯越 TCP），不是 800X（ThinkerRide 仪表，[KOVE_800X]）
+    // 注意：这是 800X 硬汉（凯越 TCP），不是 800X（思骑仪表，[KOVE_800X]）
     val KOVE_800X_HARD = koveTcp(
         "kove-800x-hard", "800X 硬汉",
         VideoSpec(592, 800, 30, 2_500_000, h264Profile = VideoSpec.H264Profile.MAIN),

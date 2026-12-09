@@ -1,4 +1,6 @@
-# ThinkerRide 族（凯越 450R / 450 Rally / 800X）
+# 思骑（ThinkerRide）族（凯越 450R / 450 Rally / 800X）
+
+思骑是 ThinkerRide 的中文名；界面上的车型名用「思骑仪表」，代码和协议说明里仍写 ThinkerRide。
 
 这几款凯越的仪表用的是 ThinkerRide 方案，和亿连 / PXC 没有关系：**手机监听、仪表回连、手机推送 H.264**，配对和"开始镜像"走仪表的蓝牙。
 CarWithin 的这部分移植自 MOTO-HUB，MotoDeck 再从 CarWithin 移植：协议代码里没有车型名，三款车只差分辨率。

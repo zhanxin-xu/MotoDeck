@@ -1,6 +1,6 @@
 # 亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）
 
-这一族车的仪表跑亿连（CarbitLink）的 RV 投屏，和 [凯越 450RR 曼岛一代](kove-450rr-man-island-1.md) 是同一个 PXC 协议族；区别是**仪表自己开 Wi‑Fi**，手机去连它，不用蓝牙配网。本页写这一族共用的连接方式和协议方言，各车的适配说明只写自己的取值和差异。
+这一族车的仪表跑亿连（CarbitLink）的 RV 投屏，和 [凯越 450RR 曼岛一代（亿连仪表）](kove-450rr-man-island-1.md) 是同一个 PXC 协议族；区别是**仪表自己开 Wi‑Fi**，手机去连它，不用蓝牙配网。本页写这一族共用的连接方式和协议方言，各车的适配说明只写自己的取值和差异。
 
 - 来源：CarWithin（xmz28，AGPL-3.0）上游 `4e2ebf2` + #271~#280 合并后的 `InstrumentOutput.kt`（`InstrumentModel`）、`StreamProfile.java`、`TailingConnection.java` 的亿连路径（`easyConn()` 为真的分支）、`P2pController.java`、`Target.java`、`ProjectionService.connectInstrumentAp()`。其中只有 `ProjectionService.kt` 在 #271~#280 里有改动（停播时释放蓝牙连接、预览解码器尺寸），与 `connectInstrumentAp()` 无关；其余文件与 `4e2ebf2` 相同。
 - MotoDeck 状态：**全部已移植，待实车测试**，列表里标「实验」。CarWithin 里这些车型也都标「实验」；它的致谢名单（`SupporterStore.kt`）记有本田 NS150LA、NS150GX 的「适配与实车测试」，NS125LA 的实车测试注明是 iOS 版，春风 5/6.2 寸、800MT-X、赛科龙 RT150E 只记了适配，其余车型没有单独记录。各车说明里写了各自的记录。

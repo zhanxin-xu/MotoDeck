@@ -203,10 +203,11 @@ class VehiclesTest {
         assertEquals(1280 to 640, Vehicles.KOVE_450R.video.width to Vehicles.KOVE_450R.video.height)
         assertEquals(1280 to 640, Vehicles.KOVE_450_RALLY.video.width to Vehicles.KOVE_450_RALLY.video.height)
         assertEquals(600 to 1024, Vehicles.KOVE_800X.video.width to Vehicles.KOVE_800X.video.height)
-        // 450R（ThinkerRide）和用户自己的 450RR 曼岛一代（亿连蓝牙）不能混
+        // 450R（思骑 / ThinkerRide）和用户自己的 450RR 曼岛一代（亿连蓝牙）不能混
         assertTrue(Vehicles.KOVE_450RR_MAN_ISLAND_1.link is LinkSpec.EasyConnBle)
         assertFalse(Vehicles.KOVE_450R.title == Vehicles.KOVE_450RR_MAN_ISLAND_1.title)
-        assertTrue(Vehicles.KOVE_450R.title.contains("ThinkerRide"))
+        assertTrue(Vehicles.KOVE_450R.title.contains("思骑"))
+        assertTrue(Vehicles.KOVE_450RR_MAN_ISLAND_1.title.contains("亿连"))
     }
     /** 九号三款（CarWithin InstrumentOutput / StreamProfile / DeviceCatalog，ProfileTest 的名称用例）。 */
     @Test

@@ -1,4 +1,4 @@
-# 凯越 450R（ThinkerRide 仪表）
+# 凯越 450R（思骑仪表）
 
 - 车辆配置：`Vehicles.KOVE_450R`（id `kove-450r-thinkerride`）
 - 协议族：ThinkerRide（TCP 推送 + 蓝牙配对）；连接方式：手机先连上仪表热点，连接页扫描并记住仪表蓝牙
@@ -18,7 +18,7 @@
 
 ## 本车要注意的
 
-- **不要和凯越 450RR 曼岛一代混淆**：那是亿连蓝牙配网 + PXC（[kove-450rr-man-island-1.md](kove-450rr-man-island-1.md)），本车是 ThinkerRide。**凯越没有「450R 曼岛一代」这款车**（用户指出；据用户提供的资料，450R 是街车，「曼岛」是 450RR 系列的名字，MotoDeck 没有另行查证）。CarWithin 的标题「凯越 450R（曼岛一代）」把两者混在了一起，MotoDeck 去掉了「曼岛一代」，在型号里加「ThinkerRide 仪表」，和 450RR 区分开。CarWithin 这一档是不是真给 450R 用的，没有实车无法确认。
+- **不要和凯越 450RR 曼岛一代混淆**：那是亿连蓝牙配网 + PXC（[kove-450rr-man-island-1.md](kove-450rr-man-island-1.md)），本车是 ThinkerRide。**凯越没有「450R 曼岛一代」这款车**（用户指出；据用户提供的资料，450R 是街车，「曼岛」是 450RR 系列的名字，MotoDeck 没有另行查证）。CarWithin 的标题「凯越 450R（曼岛一代）」把两者混在了一起，MotoDeck 去掉了「曼岛一代」，在型号里加「思骑仪表」（思骑即 ThinkerRide），和 450RR 区分开。CarWithin 这一档是不是真给 450R 用的，没有实车无法确认。
 - CarWithin 里这一款单独写了 `byteCatBLE = false`，另两款用默认值（也是 false），三款蓝牙行为相同。
 
 ## 尚未处理

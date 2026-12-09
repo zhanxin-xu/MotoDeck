@@ -20,7 +20,7 @@
 
 ## 本车要注意的
 
-- 和 [800X（ThinkerRide 仪表）](kove-800x-thinkerride.md) 是不同的仪表方案，配置和协议都不共用。
+- 和 [800X（思骑仪表）](kove-800x-thinkerride.md) 是不同的仪表方案，配置和协议都不共用。
 - **底部 30 像素**：CarWithin 对这款车默认在底部留 30 像素黑边（`OutputDisplayArea(bottom = 30)`，可调），推测是仪表底部被遮住或有状态栏。MotoDeck 没有这个机制，虚拟屏铺满 592×800，底部内容可能看不到。实车确认后再决定要不要在车辆配置里加通用的「留边」字段。
 - 握手时 CarWithin 先发启动报文 592、800，仪表的 `OK` 里报什么尺寸都不比对（只要非 0），推送尺寸始终是 592×800。
 - CarWithin README：贡献者已用公开版实车出画（iOS，issue #163）；Android 版没有实车记录。

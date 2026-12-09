@@ -1,4 +1,4 @@
-# 凯越 450RR 曼岛一代
+# 凯越 450RR 曼岛一代（亿连仪表）
 
 - 车辆配置：`Vehicles.KOVE_450RR_MAN_ISLAND_1`
 - 协议族：PXC（亿连 CarbitLink 的 RV 投屏，TCP）；连接方式：亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组

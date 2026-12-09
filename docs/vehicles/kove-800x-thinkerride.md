@@ -1,4 +1,4 @@
-# 凯越 800X（ThinkerRide 仪表）
+# 凯越 800X（思骑仪表）
 
 - 车辆配置：`Vehicles.KOVE_800X`（id `kove-800x-thinkerride`）
 - 协议族：ThinkerRide（TCP 推送 + 蓝牙配对）；连接方式：手机先连上仪表热点，连接页扫描并记住仪表蓝牙
