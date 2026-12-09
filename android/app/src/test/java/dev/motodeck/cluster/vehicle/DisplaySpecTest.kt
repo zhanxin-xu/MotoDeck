@@ -8,14 +8,15 @@ import org.junit.Test
 
 class DisplaySpecTest {
     @Test
-    fun landscapeClusterIsLargeScreenWithLargestDpi() {
+    fun landscapeClusterKeepsMapsLandscapeWithLargestDpi() {
         val vd = DisplaySpec.forCluster(640, 352)
         assertEquals(640, vd.width); assertEquals(352, vd.height)
-        assertEquals(93, vd.dpi)
-        assertTrue(vd.smallestWidthDp >= DisplaySpec.LARGE_SCREEN_DP)
-        // dpi 再加 1 就不是大屏了：已是满足条件的最大 dpi
-        assertTrue(352 * 160 / (vd.dpi + 1) < DisplaySpec.LARGE_SCREEN_DP)
-        assertTrue(DisplaySpec.forCluster(800, 386).smallestWidthDp >= DisplaySpec.LARGE_SCREEN_DP)
+        assertEquals(78, vd.dpi)
+        assertTrue(vd.smallestWidthDp >= DisplaySpec.LANDSCAPE_MAP_DP)
+        // dpi 再加 1 就不够了：已是满足条件的最大 dpi
+        assertTrue(352 * 160 / (vd.dpi + 1) < DisplaySpec.LANDSCAPE_MAP_DP)
+        assertTrue(DisplaySpec.forCluster(800, 386).smallestWidthDp >= DisplaySpec.LANDSCAPE_MAP_DP)
+        assertEquals(DisplaySpec(1280, 720, 160), DisplaySpec.forCluster(1280, 720))
     }
 
     @Test
@@ -34,6 +35,6 @@ class DisplaySpecTest {
     @Test
     fun vehicleVirtualDisplayFollowsClusterResolution() {
         val v = Vehicles.KOVE_450RR_MAN_ISLAND_1
-        assertEquals(DisplaySpec(640, 352, 93), v.virtualDisplay)
+        assertEquals(DisplaySpec(640, 352, 78), v.virtualDisplay)
     }
 }

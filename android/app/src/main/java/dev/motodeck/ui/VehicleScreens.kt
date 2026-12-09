@@ -149,7 +149,7 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
             val sw = DisplaySpec.forCluster(model.video.width, model.video.height, dpi).smallestWidthDp
             Text(
                 (if (v.layoutDpi == null) "自动（按仪表 ${model.video.width}×${model.video.height} 算）。" else "已手动设置，自动值是 ${auto}dpi。") +
-                    if (sw < DisplaySpec.LARGE_SCREEN_DP) "字调大后地图类应用可能改用手机布局。" else "",
+                    if (sw < DisplaySpec.LANDSCAPE_MAP_DP) "现在的字号下高德会竖屏显示（两边黑边），调回自动值就能横屏。" else "",
                 fontSize = 12.sp, color = Moto.TextDim,
             )
             if (v.layoutDpi != null) Link("恢复自动") { Garage.update(v.copy(layoutDpi = null)) }

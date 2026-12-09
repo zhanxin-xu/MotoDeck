@@ -387,7 +387,6 @@ private fun Dock(display: DisplaySession?, onAdd: () -> Unit) {
                     )
                 }
             }
-            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
     if (apps.isEmpty()) Text("还没有快捷应用，点「＋」添加", fontSize = 13.sp, color = Moto.TextDim)
@@ -443,14 +442,15 @@ private fun DockCell(
     val mode = QuickApps.modeOf(pkg)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            val shape = RoundedCornerShape(16.dp)
+            // 直接显示应用自带的图标（它本身已有形状），不再套底色卡片和内边距；
+            // 64dp 格子里图标 56dp，正在虚拟屏上的应用在外圈画橙色描边
+            val ring = RoundedCornerShape(20.dp)
             Box(
-                Modifier.size(64.dp).clip(shape).background(Moto.Card)
-                    .border(2.dp, if (current) Moto.Accent else Color.Transparent, shape)
-                    .combinedClickable(onClick = { if (!editing) onTap() }, onLongClick = { if (!editing) menu = true })
-                    .padding(10.dp),
+                Modifier.size(DOCK_CELL).clip(ring)
+                    .border(2.dp, if (current) Moto.Accent else Color.Transparent, ring)
+                    .combinedClickable(onClick = { if (!editing) onTap() }, onLongClick = { if (!editing) menu = true }),
                 contentAlignment = Alignment.Center,
-            ) { icon?.let { Image(it, null, Modifier.fillMaxSize()) } }
+            ) { icon?.let { Image(it, null, Modifier.size(DOCK_ICON)) } ?: Box(Modifier.size(DOCK_ICON).clip(RoundedCornerShape(16.dp)).background(Moto.Card)) }
             if (editing) Text("×", Modifier.align(Alignment.TopEnd).clip(CircleShape).background(Moto.Red)
                 .clickable { QuickApps.remove(ctx, pkg) }.padding(horizontal = 7.dp), color = Color.White, fontSize = 14.sp)
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -487,15 +487,19 @@ private fun DockCell(
 
 /** 快捷应用格宽 = 图标宽。 */
 private val DOCK_CELL = 64.dp
+private val DOCK_ICON = 56.dp
 
 @Composable
 private fun AddCell(onAdd: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Color(0xFF2C3139), RoundedCornerShape(16.dp))
-                .clickable(onClick = onAdd),
-            contentAlignment = Alignment.Center,
-        ) { Text("＋", fontSize = 24.sp, color = Moto.TextDim) }
+        // 和应用图标同样 56dp、居中在 64dp 格子里
+        Box(Modifier.size(DOCK_CELL), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(DOCK_ICON).clip(RoundedCornerShape(16.dp)).border(1.dp, Color(0xFF2C3139), RoundedCornerShape(16.dp))
+                    .clickable(onClick = onAdd),
+                contentAlignment = Alignment.Center,
+            ) { Text("＋", fontSize = 24.sp, color = Moto.TextDim) }
+        }
         Text("添加", fontSize = 12.sp, color = Moto.TextDim)
     }
 }

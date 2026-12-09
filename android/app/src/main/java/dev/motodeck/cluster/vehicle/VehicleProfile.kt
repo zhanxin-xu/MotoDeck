@@ -63,23 +63,30 @@ data class VideoSpec(
 }
 
 data class DisplaySpec(val width: Int, val height: Int, val dpi: Int) {
-    /** 按 dp 算的最短边；≥ 600 时系统把它当大屏，地图类应用用平板横屏布局。 */
+    /** 按 dp 算的最短边；≥ [LANDSCAPE_MAP_DP] 时高德用平板横屏布局（见 [forCluster]）。 */
     val smallestWidthDp: Int get() = minOf(width, height) * 160 / dpi
 
     companion object {
+        /** 系统意义上的大屏（Android 16 起横屏铺满兼容开关的生效范围）。 */
         const val LARGE_SCREEN_DP = 600
+        /**
+         * 高德用横屏布局所需的最短边。实测（2026-12-09，小米 17 Pro / Android 17，开着兼容开关）：
+         * 新启动的高德在最短边 ≤ 678dp 时竖屏加黑边，≥ 686dp 时横屏铺满；只在进程启动时判断一次，之后调尺寸不变。
+         * 取 720 留余量。600 不够：系统并没有在 600dp 的虚拟屏上忽略高德的竖屏要求。
+         */
+        const val LANDSCAPE_MAP_DP = 720
         const val PHONE_DP = 360
         const val MIN_DPI = 60
         const val MAX_DPI = 480
 
         /**
          * 虚拟屏规则（所有车型统一）：尺寸 = 仪表分辨率；dpi 自动算——
-         * 横屏仪表取让最短边刚好 ≥ 600dp 的最大 dpi（大屏、字尽量大）；
+         * 横屏仪表取让最短边刚好 ≥ [LANDSCAPE_MAP_DP] 的最大 dpi（高德能横屏，字在此前提下尽量大）；
          * 竖屏仪表按手机布局，最短边约 360dp。[override] 非空时直接用它。
          */
         fun forCluster(width: Int, height: Int, override: Int? = null): DisplaySpec {
             val dpi = override ?: if (width >= height) {
-                minOf(width, height) * 160 / LARGE_SCREEN_DP
+                minOf(width, height) * 160 / LANDSCAPE_MAP_DP
             } else {
                 width * 160 / PHONE_DP
             }
