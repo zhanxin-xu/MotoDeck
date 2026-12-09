@@ -55,7 +55,7 @@ CarWithin 里首驱属于 `usesNamedAp`（按名称连仪表热点）。MotoDeck
 | 投屏请求 | Android 版紧凑 JSON（70 字节）；iOS 抓包带缩进（81 字节） | 跟 Android 版 | 和 CarWithin Android 字节一致 |
 | JPEG 画面 | 按协商尺寸新建位图，`Scale.FIT` 画进去 | 虚拟屏直接调到协商尺寸 | MotoDeck 通用做法，不留黑边 |
 | 身份回显用错密钥 | 抛底层的解密异常 | 报「首驱媒体通道身份校验失败」 | 报错可读 |
-| 断线后 | 会话结束 | 自动重试 1 次（`RetrySpec(maxAttempts = 1)`） | 一次握手最长约 40 秒，默认 5 次太久 |
+| 断线后 | 未核对（CarWithin 的重启逻辑不在协议代码里，README 写过改善了首驱断线处理） | 自动重试 1 次（`RetrySpec(maxAttempts = 1)`） | 一次握手最长约 40 秒，默认 5 次太久 |
 | 仪表自动启动（4.3 寸） | 有（默认关） | **没有移植** | 不在协议主路径上，等实车再说 |
 | 本机身份 | 首驱单独一份 | 首驱单独一份（`shouqu_identity_2048`） | 相同；但和手机上 CarWithin 的身份不同，仪表会认作另一台手机 |
 
