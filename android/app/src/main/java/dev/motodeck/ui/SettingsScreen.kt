@@ -108,7 +108,7 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
 
         Section("关于")
         val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
-        Text("MotoDeck $version\n开源许可：AGPL-3.0-only\n仪表协议部分代码来自 CarWithin（xmz28，AGPL-3.0）\nThinkerRide 协议来自 MOTO-HUB（Vincenzo Buonomano，AGPL-3.0）\n九号七寸用 KCP（skywind3000，MIT）", fontSize = 13.sp, color = Moto.TextDim)
+        Text("MotoDeck $version\n开源许可：AGPL-3.0-only\n仪表协议部分代码来自 CarWithin（xmz28，AGPL-3.0）\nThinkerRide、Yunmo 协议来自 MOTO-HUB（Vincenzo Buonomano，AGPL-3.0）\n九号七寸用 KCP（skywind3000，MIT）\n凯越 800X 硬汉参考 carwithin-kove（xxjtong，AGPL-3.0）", fontSize = 13.sp, color = Moto.TextDim)
         Entry("源代码", REPO_URL.removePrefix("https://")) {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }

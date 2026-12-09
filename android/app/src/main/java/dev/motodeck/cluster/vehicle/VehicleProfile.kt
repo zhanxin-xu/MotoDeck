@@ -7,6 +7,8 @@ import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 import dev.motodeck.cluster.protocol.shouqu.ShouquParams
 import dev.motodeck.cluster.protocol.ninebot.NinebotParams
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideParams
+import dev.motodeck.cluster.protocol.yunmo.YunmoParams
+import dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams
 
 /**
  * 一款车的全部适配信息，纯数据（白皮书 13.5 原则 1）。协议、连接、编码各层只读这里的参数。
@@ -193,4 +195,10 @@ sealed interface ProtocolSpec {
 
     /** 首驱（JPEG 拉帧 / SQ H.264 拉帧 / H.264 推流），见 docs/vehicles/shouqu-family.md。 */
     data class Shouqu(val params: ShouquParams) : ProtocolSpec
+
+    /** Yunmo（凯越 625X / 摩托莫里尼 X-Cape 1200，CarWithin 移植自 MOTO-HUB）：手机连仪表 TCP 8200，推 JPEG，仪表逐张确认。 */
+    data class Yunmo(val params: YunmoParams = YunmoParams()) : ProtocolSpec
+
+    /** 凯越 TCP（450RR 曼岛二代 / 800X 硬汉）：手机连仪表控制口 11113、视频口 11111，等 OK 后推 H.264 Main。 */
+    data class KoveTcp(val params: KoveTcpParams = KoveTcpParams()) : ProtocolSpec
 }
