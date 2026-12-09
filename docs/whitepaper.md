@@ -223,6 +223,8 @@ CLASSPATH=$APK setsid app_process /system/bin <包名>.daemon.DaemonMain </dev/n
 
 无线调试只在手机连着 Wi-Fi 时才监听端口，所以拉起守护进程时需要 Wi-Fi。验证中 mDNS 同时在 WLAN 地址和 Wi-Fi 直连地址 `192.168.49.1` 上发现了无线调试服务。如果只连着仪表的 Wi-Fi 直连时也能自连拉起，路上就不依赖普通 Wi-Fi 了。**这一点尚未验证。**
 
+另外，系统打开无线调试前会检查当前 Wi-Fi 是否是**受信任网络**（以前在这个网络上开过无线调试或勾选过「始终允许」）。在受信任网络上，App 写 `adb_wifi_enabled=1` 立即生效，重启后也一样（已验证）。在新网络上是否需要用户确认尚未验证。如果需要，应在家里或常用 Wi-Fi 上先拉起守护进程再出门，或在首次连接仪表网络时引导用户确认一次。
+
 ## 9. 后台与冻结
 
 - 守护进程是 shell 进程，不受应用待机和冻结策略管理。
@@ -283,9 +285,10 @@ CLASSPATH=$APK setsid app_process /system/bin <包名>.daemon.DaemonMain </dev/n
 | 16 | 两个调试都关时存活 | ❌ |
 | 17 | 本机 ADB 配对与自连拉起（含两个调试都关、拔线） | ✅（M0，约 5~6.5 秒） |
 | 18 | 只连 Wi-Fi 直连时自连 | ⏸ 未验证 |
-| 19 | 手机重启后自连拉起 | ⏸ 未验证 |
+| 19 | 手机重启后自连拉起 | ✅（配对与授权都保留，一键拉起） |
+| 20 | 在未受信任的 Wi-Fi 上打开无线调试 | ⏸ 未验证（系统会检查当前网络是否受信任） |
 
-逐项细节见验证记录：[虚拟屏验证](validation/vd-poc.md)（1~16、18）、[M0 自连拉起](validation/m0-selflaunch.md)（17、19）。验证程序与复现步骤见 [`poc/`](../poc/README.md)。
+逐项细节见验证记录：[虚拟屏验证](validation/vd-poc.md)（1~16、18）、[M0 自连拉起](validation/m0-selflaunch.md)（17、19、20）。验证程序与复现步骤见 [`poc/`](../poc/README.md)。
 
 ## 13. 路线图
 
@@ -295,7 +298,7 @@ CLASSPATH=$APK setsid app_process /system/bin <包名>.daemon.DaemonMain </dev/n
 | M1 | 项目骨架 | 守护进程入口、Binder 接口、版本握手、调用方校验、前台服务 |
 | M2 | 出图 | 从 CarWithin 引入仪表协议与传输；实现虚拟屏 `FrameSource`；先接通一款仪表 |
 | M3 | 交互 | 触控和按键映射、输入法、预览窗口点击透传 |
-| M4 | 适配 | 各仪表分辨率与 dpi 策略、横屏兼容开关管理、Wi-Fi 直连自连、多机型验证 |
+| M4 | 适配 | 各仪表分辨率与 dpi 策略、横屏兼容开关管理、Wi-Fi 直连自连与新网络信任、多机型验证 |
 
 ## 14. 风险与限制
 

@@ -40,5 +40,30 @@
 
 ## 未验证
 
-- 重启后（系统会关闭无线调试）能否直接拉起
+- ~~重启后（系统会关闭无线调试）能否直接拉起~~ → 已验证，见下方「追加：重启」
 - 只有 Wi-Fi 直连、没有连 Wi-Fi 时能否自连
+- 在**从未开过无线调试的 Wi-Fi**（新网络、手机热点、仪表的 Wi-Fi）上，App 写 `adb_wifi_enabled=1` 会不会弹确认框或直接失败
+
+## 追加：重启（2026-12-09 13:45）
+
+被测版本同上（`1dff710`）。用户重启手机，开机后 USB 调试为开、无线调试被系统关闭，用户打开 App 点「启动守护进程」。
+
+| 检查项 | 结果 |
+|---|---|
+| 配对记录 | ✅ 保留，不需要重新输配对码 |
+| App 自授的 `WRITE_SECURE_SETTINGS` | ✅ 保留（`granted=true`） |
+| App 重新打开无线调试并自连 | ✅ 打开后 0.8s mDNS 拿到新端口 45991，2.6s 连上 |
+| 拉起与恢复 | ✅ 用时 5.9s（开机约 1 分钟时）；握手后无线调试恢复为关；守护进程 PPID 1，cgroup 换成新 adbd 的 `pid_3101` |
+
+系统日志：
+
+```
+13:46:21.007 AdbSettingsObserver: onChange content://settings/global/adb_wifi_enabled
+13:46:21.019 AdbDebuggingManager: Network {bssid=…, ssid="EVG_GUEST"} is a trusted network
+13:46:21.019 AdbDebuggingManager: adb start wireless adb
+13:46:21.020 AdbDebuggingManager: Received tls port=45991
+```
+
+结论：重启后不需要任何人工步骤，一键即可重新拉起。
+
+注意：`AdbDebuggingManager` 在打开无线调试前会检查当前 Wi-Fi 是否是**受信任网络**。EVG_GUEST 之前手动开过无线调试，所以直接通过。在新网络上是否需要用户确认，尚未验证；这对骑行场景很关键（路上手机连的通常是仪表或热点的网络），列入 M4。本次重启场景 USB 调试是开的；「两个都关」的场景已在重启前验证。
