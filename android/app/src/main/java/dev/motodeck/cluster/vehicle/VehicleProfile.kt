@@ -4,6 +4,7 @@ package dev.motodeck.cluster.vehicle
 
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
+import dev.motodeck.cluster.protocol.ninebot.NinebotParams
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideParams
 
 /**
@@ -133,9 +134,14 @@ sealed interface LinkSpec {
      * 默认是加入仪表的 Wi‑Fi 直连组（扫描 → 选仪表 → 系统弹窗确认）；[hotspot] 非空时也可以先在系统 Wi‑Fi 里连上仪表热点再连接。
      */
     data class ClusterWifi(
-        /** 仪表 Wi‑Fi 直连设备名的规则（不区分大小写）；null 表示没有可靠规则，扫描时列出附近全部设备让用户选。 */
+        /** 仪表 Wi‑Fi 直连设备名的规则（大小写按规则本身）；null 表示没有可靠规则，扫描时列出附近全部设备让用户选。 */
         val namePattern: Regex?,
         val hotspot: Hotspot? = null,
+        /**
+         * 附近只有一块符合规则的设备时是否直接连（体验约定 2）。规则太宽、可能认错别人设备的车型设成 false，
+         * 让用户自己点，免得向陌生设备发 Wi‑Fi 直连邀请。
+         */
+        val autoConnect: Boolean = true,
         override val prepareHint: String = "在仪表上打开手机投屏（亿连）页面",
     ) : LinkSpec {
         override val label get() = if (hotspot != null) "Wi‑Fi 直连 / 热点" else "Wi‑Fi 直连"
@@ -172,4 +178,7 @@ sealed interface ProtocolSpec {
 
     /** ThinkerRide（凯越 450R / 450 Rally / 800X 的仪表方案）：手机监听、仪表回连，手机推送 H.264。 */
     data class ThinkerRide(val params: ThinkerRideParams = ThinkerRideParams()) : ProtocolSpec
+
+    /** 九号（4.3 / 5 / 7 寸）：手机加入仪表的 Wi‑Fi 直连组后往仪表推 UDP。 */
+    data class Ninebot(val params: NinebotParams) : ProtocolSpec
 }

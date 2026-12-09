@@ -205,4 +205,42 @@ class VehiclesTest {
         assertFalse(Vehicles.KOVE_450R.title == Vehicles.KOVE_450RR_MAN_ISLAND_1.title)
         assertTrue(Vehicles.KOVE_450R.title.contains("ThinkerRide"))
     }
+    /** 九号三款（CarWithin InstrumentOutput / StreamProfile / DeviceCatalog，ProfileTest 的名称用例）。 */
+    @Test
+    fun ninebotFamilyMatchesCarWithin() {
+        val family = Vehicles.all.filter { it.protocol is ProtocolSpec.Ninebot }
+        assertEquals(listOf(Vehicles.NINEBOT_43, Vehicles.NINEBOT_5, Vehicles.NINEBOT_7), family)
+        assertEquals(VideoSpec(480, 272, 10, 1_500_000, codec = VideoSpec.Codec.JPEG, jpegQuality = 80), Vehicles.NINEBOT_43.video)
+        assertEquals(VideoSpec(848, 480, 30, 2_000_000), Vehicles.NINEBOT_5.video)
+        assertEquals(VideoSpec(1024, 600, 25, 2_000_000), Vehicles.NINEBOT_7.video)
+        fun mode(v: VehicleProfile) = (v.protocol as ProtocolSpec.Ninebot).params.mode
+        assertEquals(dev.motodeck.cluster.protocol.ninebot.NinebotParams.Mode.JPEG_RTP, mode(Vehicles.NINEBOT_43))
+        assertEquals(dev.motodeck.cluster.protocol.ninebot.NinebotParams.Mode.H264_RTP, mode(Vehicles.NINEBOT_5))
+        assertEquals(dev.motodeck.cluster.protocol.ninebot.NinebotParams.Mode.H264_KCP, mode(Vehicles.NINEBOT_7))
+        for (v in family) assertNull(v.title, wifi(v).hotspot)
+
+        val n43 = wifi(Vehicles.NINEBOT_43)
+        assertTrue(n43.matchesName("DIRECT-9c4hTest"))
+        assertTrue(n43.matchesName("DIRECT-9c4hOther"))
+        assertFalse(n43.matchesName("DIRECT-9c4h"))
+        assertFalse(n43.matchesName("DIRECT-YD001"))
+        assertFalse("9c4h 区分大小写", n43.matchesName("DIRECT-9C4HTest"))
+        assertFalse("整体匹配", n43.matchesName("DIRECT-9c4hTest-other"))
+
+        val n5 = wifi(Vehicles.NINEBOT_5)
+        assertTrue(n5.matchesName("DIRECT-9c4hTest"))
+        assertTrue(n5.matchesName("c7Abc123"))
+        assertTrue(n5.matchesName("direct-C7abc"))
+        assertTrue(n5.matchesName("DIRECT-082gAbCd1234"))
+        assertFalse(n5.matchesName("DIRECT-082gAbc"))
+        assertFalse(n5.matchesName("DIRECT-YD001"))
+
+        val n7 = wifi(Vehicles.NINEBOT_7)
+        assertTrue(n7.matchesName("DIRECT-Ab12Cd34"))
+        assertFalse(n7.matchesName("DIRECT-Ab12Cd345"))
+        assertFalse(n7.matchesName("Xdirect-Ab12Cd34"))
+        // 7 寸规则太宽，不自动连
+        assertFalse(n7.autoConnect)
+        assertTrue(n43.autoConnect && n5.autoConnect)
+    }
 }

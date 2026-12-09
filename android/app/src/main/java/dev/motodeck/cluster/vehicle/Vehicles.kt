@@ -5,6 +5,7 @@
 // InstrumentModel、TailingConnection 与 DeviceCatalog，取值理由见各车的适配说明。
 package dev.motodeck.cluster.vehicle
 
+import dev.motodeck.cluster.protocol.ninebot.NinebotParams
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 
@@ -156,6 +157,44 @@ object Vehicles {
     val KOVE_450_RALLY = thinkerRide("kove-450-rally", "450 Rally", 1280, 640)
     val KOVE_800X = thinkerRide("kove-800x-thinkerride", "800X（ThinkerRide 仪表）", 600, 1024)
 
+    /**
+     * 九号（CarWithin 4e2ebf2 `NINEBOT_JPEG` / `NINEBOT_FIVE` / `NINEBOT_SEVEN`）：手机加入仪表的 Wi‑Fi 直连组，往仪表推 UDP。
+     * 仪表要先进入投屏模式（CarWithin 用九号出行的投屏导航或车辆蓝牙唤醒；MotoDeck 没有移植车辆蓝牙，见 docs/vehicles/ninebot-family.md）。
+     * 直连名规则来自 CarWithin `DeviceCatalog`，整体匹配；`9c4h` 区分大小写，`c7` / `082g` 不区分。
+     */
+    private const val NINEBOT_HINT = "让仪表进入投屏模式（可在九号出行 App 里开启投屏导航，之后把它留在后台）"
+    private const val NINEBOT_43_PEER = "DIRECT-9c4h[A-Za-z0-9]{4,16}"
+
+    private fun ninebot(id: String, model: String, video: VideoSpec, link: LinkSpec.ClusterWifi, mode: NinebotParams.Mode, screenInch: Float) =
+        VehicleProfile(
+            id = id, brand = "九号", model = model, video = video, link = link,
+            protocol = ProtocolSpec.Ninebot(NinebotParams(mode)),
+            status = VehicleProfile.Status.PORTED_UNTESTED,
+            doc = "docs/vehicles/$id.md", screenInch = screenInch,
+        )
+
+    val NINEBOT_43 = ninebot(
+        "ninebot-4-3in", "4.3 寸仪表车型",
+        VideoSpec(480, 272, 10, 1_500_000, codec = VideoSpec.Codec.JPEG, jpegQuality = 80),
+        LinkSpec.ClusterWifi(Regex("^$NINEBOT_43_PEER$"), prepareHint = NINEBOT_HINT),
+        NinebotParams.Mode.JPEG_RTP, 4.3f,
+    )
+    val NINEBOT_5 = ninebot(
+        // CarWithin 预设 20fps，但实际用设置里的帧率（默认 60）压到 30 以内，即 30fps
+        "ninebot-5in", "5 寸仪表车型", VideoSpec(848, 480, 30, 2_000_000),
+        LinkSpec.ClusterWifi(
+            Regex("^(?:$NINEBOT_43_PEER|(?i:(?:DIRECT-)?c7[A-Za-z0-9]+|DIRECT-082g[A-Za-z0-9]{8}))$"),
+            prepareHint = NINEBOT_HINT,
+        ),
+        NinebotParams.Mode.H264_RTP, 5f,
+    )
+    val NINEBOT_7 = ninebot(
+        "ninebot-7in", "7 寸仪表车型", VideoSpec(1024, 600, 25, 2_000_000),
+        // 规则很宽（任何 DIRECT- 加 8 位字母数字），不自动连，由用户核对后自己点
+        LinkSpec.ClusterWifi(Regex("^DIRECT-[A-Za-z0-9]{8}$"), prepareHint = NINEBOT_HINT, autoConnect = false),
+        NinebotParams.Mode.H264_KCP, 7f,
+    )
+
     val all: List<VehicleProfile> = listOf(
         KOVE_450RR_MAN_ISLAND_1,
         HONDA_NS150LA, HONDA_NWG150, HONDA_NS150GX, HONDA_NS125LA, ZONGSHEN_RT150E,
@@ -166,6 +205,7 @@ object Vehicles {
         ZEEHO_62, ZEEHO_AE5I_PRO, ZEEHO_SE_PLUS, ZEEHO_AE2_PRO, ZEEHO_AE4I_PRO_PLUS, ZEEHO_AE3, ZEEHO_AE6,
         QJ_SAI450,
         KOVE_450R, KOVE_450_RALLY, KOVE_800X,
+        NINEBOT_43, NINEBOT_5, NINEBOT_7,
     )
 
     fun byId(id: String?): VehicleProfile? = all.firstOrNull { it.id == id }

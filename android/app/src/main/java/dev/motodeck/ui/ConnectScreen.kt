@@ -115,7 +115,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
 
     // 附近只有一块符合的仪表时直接连（体验约定 2）
     LaunchedEffect(scan.scanning, scan.devices.size) {
-        if (step == Step.Scanning && !showAll && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
+        if (step == Step.Scanning && !showAll && wifi?.autoConnect != false && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
     }
     // 成功：添加车辆时这时才保存；重新绑定时替换；回主界面
     LaunchedEffect(succeeded) {

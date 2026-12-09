@@ -12,6 +12,7 @@ import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.link.ClusterLink
 import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.protocol.ClusterProtocol
+import dev.motodeck.cluster.protocol.ninebot.NinebotSession
 import dev.motodeck.cluster.protocol.pxc.PhoneInfo
 import dev.motodeck.cluster.protocol.pxc.PrefsPxcIdentityStore
 import dev.motodeck.cluster.protocol.pxc.PxcSession
@@ -101,6 +102,10 @@ class ClusterSession(
                 is ProtocolSpec.ThinkerRide -> ThinkerRideSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     ThinkerRideBle(app, device.address) { AppLog.i(it) }, { AppLog.i(it) }, { status(it) },
+                )
+                is ProtocolSpec.Ninebot -> NinebotSession(
+                    route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
+                    { AppLog.i(it) }, { status(it) },
                 )
             }
             protocol = p

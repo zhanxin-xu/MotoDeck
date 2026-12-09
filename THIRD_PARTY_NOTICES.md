@@ -16,7 +16,7 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 - 来源：<https://github.com/xmz28/CarWithin>，main `4e2ebf2` 合并 #271（`d97caf2`）、#276（`9d56b2a`）、#277（`9a969cb`）、#278（`319903f`）、#279（`1e99445`）、#280（`ef0da94`）后的状态
 - 版权：Copyright © 2026 xmz28 and CarWithin contributors
 - 许可：AGPL-3.0-only，与 MotoDeck 相同，见 [LICENSE](LICENSE)
-- 用途：M2 凯越 450RR 曼岛一代（亿连蓝牙配网 + PXC RV 投屏）这一条路径，亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型），台铃 / 极核（PXC 厂商自家 App 分支），以及 ThinkerRide（凯越 450R / 450 Rally / 800X）。每个文件头部注明"部分代码来自 CarWithin"及对应上游文件：
+- 用途：M2 凯越 450RR 曼岛一代（亿连蓝牙配网 + PXC RV 投屏）这一条路径，亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型），台铃 / 极核（PXC 厂商自家 App 分支），ThinkerRide（凯越 450R / 450 Rally / 800X），以及九号（4.3 / 5 / 7 寸）。每个文件头部注明"部分代码来自 CarWithin"及对应上游文件：
 
 | MotoDeck 文件（`android/app/src/main/java/dev/motodeck/cluster/`） | 上游文件 | 改动 |
 |---|---|---|
@@ -39,8 +39,12 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `protocol/thinkerride/ThinkerRideSession.kt` | `ThinkerRideConnection.java`、`MirrorSession.java` 的 ThinkerRide 部分 | 端口、握手名、等待时长成为参数；蓝牙经接口注入 |
 | `protocol/thinkerride/ThinkerRideBle.kt` | `ThinkerRideBle.kt` | 实现 MotoDeck 的扫描器接口；只保留原始分块 |
 | `vehicle/Vehicles.kt`（`thinkerRide()`） | `InstrumentOutput.kt` 的 `KOVE_450R`、`KOVE_450_RALLY`、`KOVE_800X`，`StreamProfile.thinkerRide()` | 改写成车辆配置 |
+| `protocol/ninebot/NinebotFrames.kt` | `NinebotProtocol.java`、`NinebotJpegProtocol.java`、`NinebotJpegHeartbeat.java`（CarWithin 注明来自其维护者的 Ninebot Pro） | 只改成 Kotlin |
+| `protocol/ninebot/NinebotSession.kt` | `MirrorSession.java` 的九号部分（`socket()`、UDP / KCP 分支、`runJpeg()`） | 三种画面方式成为参数；心跳与 KCP 确认放到后台线程 |
+| `protocol/ninebot/Kcp.java` | `Kcp.java`（KCP 的 Java 移植，见下文 KCP） | 只改包名 |
+| `vehicle/Vehicles.kt`（`ninebot()`） | `InstrumentOutput.kt` 的 `NINEBOT_JPEG`、`NINEBOT_FIVE`、`NINEBOT_SEVEN`，`StreamProfile`，`DeviceCatalog` 的九号名称规则 | 改写成车辆配置 |
 
-CarWithin 自身收录的上游里，这次只引入了 MOTO-HUB 的 ThinkerRide（见下一节）；其他都没有引入。
+CarWithin 自身收录的上游里，这次引入了 MOTO-HUB 的 ThinkerRide 和 KCP（见下两节）；CarNine、NineCast（九号车辆蓝牙）等其他上游都没有引入。
 
 ### MOTO-HUB（经 CarWithin 引入）
 
@@ -48,6 +52,13 @@ CarWithin 自身收录的上游里，这次只引入了 MOTO-HUB 的 ThinkerRide
 - 版权：Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors
 - 许可：AGPL-3.0-only，与 MotoDeck 相同，见 [LICENSE](LICENSE)（CarWithin 保存的 `App/MOTO-HUB-LICENSE.txt` 与之逐字相同）
 - 用途：ThinkerRide 协议（上游 `apps/android/app/src/main/java/io/motohub/android/tbox/` 的 `ThinkerRideProtocol.kt`、`ThinkerRideTransport.kt`、`ThinkerRideBleLink.kt`）。CarWithin 先改写成 Swift、再移植到 Android，MotoDeck 从 CarWithin 的 Android 版移植；`protocol/thinkerride/` 下三个文件和对应测试的文件头都保留了 MOTO-HUB 的版权行。
+
+### KCP（经 CarWithin 引入）
+
+- 来源：<https://github.com/skywind3000/kcp>（`ikcp.c` 的可靠 UDP 核心，CarWithin 的 `Kcp.java` 是其 Java 移植）
+- 版权：Copyright (c) 2017 Lin Wei (skywind3000 at gmail.com)
+- 许可：MIT，全文见 [LICENSES/KCP-MIT.txt](LICENSES/KCP-MIT.txt)
+- 用途：`android/app/src/main/java/dev/motodeck/cluster/protocol/ninebot/Kcp.java`，九号 7 寸的画面可靠发送
 
 ## 构建依赖（M0 验证 App：`poc/m0-selflaunch`）
 
