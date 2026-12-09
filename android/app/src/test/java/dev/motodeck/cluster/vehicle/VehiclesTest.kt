@@ -193,8 +193,8 @@ class VehiclesTest {
             assertEquals(v.title, VideoSpec(v.video.width, v.video.height, 30, v.video.width * v.video.height * 3), v.video)
             assertEquals(v.title, LinkSpec.ThinkerRide(), v.link)
             assertEquals(v.title, ProtocolSpec.ThinkerRide(), v.protocol)
-            // 每次重新握手都要骑手在仪表上操作，只重试 1 次
-            assertEquals(v.title, 1, v.reconnect.maxAttempts)
+            // 每次握手都要骑手在仪表上操作，不自动重新握手
+            assertEquals(v.title, 0, v.reconnect.maxAttempts)
             assertEquals("凯越", v.brand)
         }
         assertEquals(1280 to 640, Vehicles.KOVE_450R.video.width to Vehicles.KOVE_450R.video.height)

@@ -128,14 +128,14 @@ class ClusterSession(
             } finally {
                 runCatching { encoder?.close() }
                 runCatching { p.close() }
-                // 重新握手前等蓝牙等资源放干净（首次退避只有 1 秒）
-                runCatching { p.awaitReleased() }
             }
             if (stopped || !linkUp) break
             if (attempt >= vehicle.reconnect.maxAttempts) {
                 finish("画面推送恢复失败（$lastError）")
                 return
             }
+            // 只在重新握手前等蓝牙等资源放干净（首次退避只有 1 秒）；停止时不等，免得和主线程上的释放互相卡住
+            runCatching { p.awaitReleased() }
             val wait = vehicle.reconnect.delayFor(attempt++)
             _phase.value = Phase.RECOVERING
             status("画面中断，正在恢复…（第 $attempt 次）")

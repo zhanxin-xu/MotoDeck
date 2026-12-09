@@ -137,7 +137,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
         val e = lastEnd ?: return@LaunchedEffect
         if (e === staleEnd) return@LaunchedEffect
         val s = step
-        if (s is Step.Connecting && !e.end.everStreamed) step = Step.Failed(failureText(e.end, saved?.name), s.device)
+        if (s is Step.Connecting && !e.end.everStreamed) step = Step.Failed(failureText(e.end, saved?.name, thinkerRide), s.device)
     }
 
     val cancel = {
@@ -245,12 +245,15 @@ private fun WifiSettingsLink() {
     Link("打开 Wi‑Fi 设置") { ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
+/** [ClusterSession] 重试用尽时给原因加的前缀；ThinkerRide 不自动重试，提示里去掉它。 */
+private const val RETRY_FAILED = "画面推送恢复失败（"
+
 /** 失败原因说成「在仪表上做什么」（体验约定 3）；技术细节在日志里。 */
-private fun failureText(end: ClusterSession.End, vehicleName: String?): String {
+private fun failureText(end: ClusterSession.End, vehicleName: String?, thinkerRide: Boolean): String {
     val r = end.reason
     return when {
-        // ThinkerRide 的报错已经写明在仪表上做什么
-        "ThinkerRide" in r || "仪表蓝牙" in r || "仪表互联" in r || "回连" in r -> "$r。"
+        // ThinkerRide 的报错已经写明在仪表上做什么（按连接方式判断，不按措辞，免得截走亿连蓝牙的报错）
+        thinkerRide -> (if (r.startsWith(RETRY_FAILED) && r.endsWith("）")) r.substring(RETRY_FAILED.length, r.length - 1) else r) + "。"
         // 亿连 Wi‑Fi 族的连接层报错已经写明该做什么
         "仪表热点" in r || "Wi‑Fi 直连" in r || "直连组" in r -> "$r。"
         "蓝牙已断开" in r || "连接异常" in r || "超时" in r ->

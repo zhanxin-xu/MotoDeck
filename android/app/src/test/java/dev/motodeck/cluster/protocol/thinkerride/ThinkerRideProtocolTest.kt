@@ -20,6 +20,7 @@ import java.io.DataInputStream
 import java.io.EOFException
 import java.io.IOException
 import java.net.Inet4Address
+import java.net.BindException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -118,7 +119,7 @@ class ThinkerRideProtocolTest {
 
     @Test fun loopbackWaitsForPairingThenStreamsAnnexBAndHeartbeats() {
         val params = params(52_000)
-        val ble = TestBle()
+        val ble = TestBle(params)
         // 连仪表 Wi‑Fi 时事先不知道仪表地址
         val session = ThinkerRideSession(route(null), params, size, ble, {})
         val started = start(session, ble)
@@ -144,15 +145,21 @@ class ThinkerRideProtocolTest {
                     ble.ready!!.invoke()
                     assertEquals(size, started.get(3, TimeUnit.SECONDS))
 
-                    // 关键帧之前的帧丢掉
+                    // 关键帧之前的帧丢掉；编码器出的关键帧前面带 SPS/PPS
                     session.sendFrame(byteArrayOf(0, 0, 0, 1, 0x41, 0x9A.toByte()))
-                    val frame = byteArrayOf(0, 0, 0, 1, 0x65, 0x88.toByte())
+                    val frame = byteArrayOf(0, 0, 0, 1, 0x67, 0x42, 0, 0x1F, 0, 0, 0, 1, 0x68, 0xCE.toByte(), 0, 0, 0, 1, 0x65, 0x88.toByte())
                     session.sendFrame(frame)
                     // 视频心跳和视频帧共用一条 socket，谁先到都可以
-                    var next = read(videoInput, 6)
-                    if (next.contentEquals(ThinkerRideFrames.KEEPALIVE)) next = read(videoInput, 6)
-                    else assertArrayEquals(ThinkerRideFrames.KEEPALIVE, read(videoInput, 6))
+                    var head = read(videoInput, 6)
+                    if (head.contentEquals(ThinkerRideFrames.KEEPALIVE)) head = read(videoInput, 6)
+                    val next = head + read(videoInput, frame.size - 6)
                     assertArrayEquals(frame, next)
+                    // 之后的非关键帧照常推送
+                    val delta = byteArrayOf(0, 0, 0, 1, 0x41, 0x9B.toByte())
+                    session.sendFrame(delta)
+                    var tail = read(videoInput, 6)
+                    if (tail.contentEquals(ThinkerRideFrames.KEEPALIVE)) tail = read(videoInput, 6)
+                    assertArrayEquals(delta, tail)
 
                     session.close()
                     assertTrue(ble.closed.await(1, TimeUnit.SECONDS))
@@ -165,7 +172,7 @@ class ThinkerRideProtocolTest {
 
     @Test fun inactiveDashboardClosesSessionBeforeStreaming() {
         val params = params(52_100)
-        val ble = TestBle()
+        val ble = TestBle(params)
         val session = ThinkerRideSession(route(local), params, size, ble, {})
         val started = start(session, ble)
         ble.ready!!.invoke()
@@ -182,7 +189,7 @@ class ThinkerRideProtocolTest {
 
     @Test fun bleFailureEndsTheHandshake() {
         val params = params(52_200)
-        val ble = TestBle()
+        val ble = TestBle(params)
         val session = ThinkerRideSession(route(null), params, size, ble, {})
         val started = start(session, ble)
         ble.failed!!.invoke("仪表蓝牙配对未确认，请在仪表上确认并重试")
@@ -192,7 +199,7 @@ class ThinkerRideProtocolTest {
 
     @Test fun acceptsOnlyTheExpectedPeer() {
         val params = params(52_300).copy(readyTimeoutMs = 1500)
-        val ble = TestBle()
+        val ble = TestBle(params)
         // 仪表地址已知且不是回环：回环上来的连接要被拒
         val session = ThinkerRideSession(route(InetAddress.getByName("10.255.255.1") as Inet4Address), params, size, ble, {})
         val started = start(session, ble)
@@ -202,9 +209,21 @@ class ThinkerRideProtocolTest {
         assertThrows(ExecutionException::class.java) { started.get(5, TimeUnit.SECONDS) }
     }
 
+    @Test fun cancelEndsThePairingWaitPromptly() {
+        val params = params(52_500)
+        val ble = TestBle(params)
+        val session = ThinkerRideSession(route(null), params, size, ble, {})
+        val started = start(session, ble)
+        val began = System.nanoTime()
+        session.cancel()
+        assertThrows(ExecutionException::class.java) { started.get(2, TimeUnit.SECONDS) }
+        assertTrue("取消后应立刻结束等待", System.nanoTime() - began < TimeUnit.SECONDS.toNanos(2))
+        assertTrue(ble.closed.await(1, TimeUnit.SECONDS))
+    }
+
     @Test fun shutdownWhileWaitingReleasesAllListeners() {
         val params = params(52_400)
-        val ble = TestBle()
+        val ble = TestBle(params)
         val session = ThinkerRideSession(route(local), params, size, ble, {})
         val started = start(session, ble)
         session.close()
@@ -229,15 +248,22 @@ class ThinkerRideProtocolTest {
         assertEquals("0000e0ff-3c17-d293-8e48-14fe2e4da212", ThinkerRideBle.SERVICE.toString())
     }
 
-    private class TestBle : ThinkerRideSession.Signal {
+    /** 假蓝牙：开始时核对三个端口确实已经在监听（再绑同一地址端口必须失败）。 */
+    private inner class TestBle(private val ports: ThinkerRideParams) : ThinkerRideSession.Signal {
         val listening = CountDownLatch(1)
         val closed = CountDownLatch(1)
+        @Volatile var portsWereListening = false
         @Volatile var ready: (() -> Unit)? = null
         @Volatile var failed: ((String) -> Unit)? = null
 
         override fun start(ready: () -> Unit, failed: (String) -> Unit) {
             this.ready = ready
             this.failed = failed
+            portsWereListening = intArrayOf(ports.controlPort, ports.mirrorPort, ports.videoPort).all { port ->
+                ServerSocket().use { probe ->
+                    try { probe.bind(InetSocketAddress(local, port)); false } catch (_: BindException) { true }
+                }
+            }
             listening.countDown()
         }
 
@@ -252,7 +278,8 @@ class ThinkerRideProtocolTest {
     private fun start(session: ThinkerRideSession, ble: TestBle): FutureTask<ClusterProtocol.VideoSize> {
         val task = FutureTask { session.start() }
         Thread(task, "thinkerride-test").start()
-        assertTrue("所有端口必须在蓝牙开始前监听好", ble.listening.await(3, TimeUnit.SECONDS))
+        assertTrue("蓝牙没有开始", ble.listening.await(3, TimeUnit.SECONDS))
+        assertTrue("三个端口必须在蓝牙开始前监听好", ble.portsWereListening)
         return task
     }
 

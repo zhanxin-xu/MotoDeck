@@ -234,7 +234,8 @@ class ThinkerRideSession(
         }
     }
 
-    override fun cancel() {}
+    /** 停止：结束正在等骑手操作的握手（最长 90 秒），关掉通道和蓝牙。 */
+    override fun cancel() = shutdown(null)
 
     override fun close() = shutdown(null)
 

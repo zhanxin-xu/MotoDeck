@@ -139,7 +139,8 @@ object Vehicles {
 
     /**
      * ThinkerRide（凯越 450R / 450 Rally / 800X，CarWithin 4e2ebf2 移植自 MOTO-HUB）：H.264 Baseline、30fps、码率 = 宽×高×3。
-     * 每次重新握手都要骑手在仪表上重新确认配对、长按向上键，所以画面中断后只自动重试 1 次（见 docs/vehicles/thinkerride-family.md）。
+     * 每次握手都要骑手在仪表上确认配对、长按向上键，所以不自动重新握手：首次失败或画面中断都由用户点「重试」/「重新连接」
+     *（见 docs/vehicles/thinkerride-family.md）。
      */
     private fun thinkerRide(id: String, model: String, width: Int, height: Int) = VehicleProfile(
         id = id, brand = "凯越", model = model,
@@ -147,7 +148,7 @@ object Vehicles {
         link = LinkSpec.ThinkerRide(), protocol = ProtocolSpec.ThinkerRide(),
         status = VehicleProfile.Status.PORTED_UNTESTED,
         doc = "docs/vehicles/$id.md",
-        reconnect = RetrySpec(backoffMs = listOf(2000), maxAttempts = 1),
+        reconnect = RetrySpec(maxAttempts = 0),
     )
 
     // 注意：这是 450R（ThinkerRide 仪表），不是 450RR 曼岛一代（亿连蓝牙，[KOVE_450RR_MAN_ISLAND_1]）
