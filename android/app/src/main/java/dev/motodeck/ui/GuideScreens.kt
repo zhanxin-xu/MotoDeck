@@ -345,18 +345,30 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
             })
         }
         if (active) PairStatus(progress, now, ctx)
-        if (active) SmallWindowSteps()
+        if (active) NotificationFallback(ctx)
     }
 }
 
-/** 全屏时的兜底说明：只给步骤，不给输入框（全屏切回来时系统弹窗已经关了，这时输入必然失败）。 */
+/**
+ * 「通知里输不了？」：先试展开通知（小米改原生样式），不行就用小窗输入。全屏时只给步骤不给输入框：
+ * 全屏切回来时系统弹窗已经关了，这时输入必然失败。紧跟在按钮下面，不用下滑就能看到。
+ */
 @Composable
-private fun SmallWindowSteps() {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("通知里输不了？用小窗输入", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+private fun NotificationFallback(ctx: Context) {
+    TipsCard {
+        Text("通知里输不了？", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text("先点通知右边的箭头展开，「输入配对码」按钮收在里面。", fontSize = 14.sp)
+        if (RunChecks.isXiaomi) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("小米还要把通知样式改为「原生样式」。", Modifier.weight(1f), fontSize = 14.sp)
+            Link("去改", Modifier.padding(start = 12.dp)) {
+                RunChecks.revoke(ctx, RunChecks.Id.MIUI_NOTIF_STYLE, "用户反馈通知里没有输入框")
+                RunChecks.openFor(ctx, RunChecks.Id.MIUI_NOTIF_STYLE)
+            }
+        }
+        Text("还是没有，就用小窗输入：", fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
         listOf(
             "把 MotoDeck 开成小窗，或和设置分屏",
-            "在设置里点「使用配对码配对设备」，让配对码弹窗一直开着。弹窗所在的页面一切走，弹窗就会自己关掉，配对码也跟着作废",
+            "在设置里点「使用配对码配对设备」，让配对码弹窗一直开着。页面一切走，弹窗就会自己关掉，配对码也跟着作废",
             "对照弹窗上的 6 位数字，在 MotoDeck 里输入",
         ).forEachIndexed { i, t -> Text("${i + 1}. $t", fontSize = 14.sp) }
         Text("开成小窗或分屏后，这里会出现输入框。", fontSize = 13.sp, color = Moto.TextDim)
@@ -418,39 +430,32 @@ private const val SLOW_SEARCH_MS = 20_000L
 
 @Composable
 private fun PairStatus(progress: PairingProgress.State, now: Long, ctx: Context) {
-    val stage = progress.stage
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when (stage) {
-            PairingProgress.Stage.SEARCHING -> {
-                Text("正在找系统的配对弹窗…", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("找到之前，MotoDeck 的通知里还没有输入框，这是正常的。", fontSize = 13.sp, color = Moto.TextDim)
-                progress.message?.let { Text(it, fontSize = 13.sp, color = Moto.Yellow) }
-                if (now - progress.since >= SLOW_SEARCH_MS) NotFoundTips(ctx)
-            }
-            PairingProgress.Stage.NOT_FOUND -> {
-                Text("5 分钟内没找到系统的配对弹窗，已停止寻找", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Red)
-                NotFoundTips(ctx)
-                Text("处理好后点上面的「重新开始」。", fontSize = 13.sp, color = Moto.TextDim)
-            }
-            PairingProgress.Stage.FOUND -> {
-                Text("✓ 已找到配对弹窗", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Green)
-                Text("现在下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字。通知里没有输入框，看下面「用小窗输入」。", fontSize = 14.sp)
-                NoInputTips(ctx)
-            }
-            PairingProgress.Stage.PAIRING -> {
-                Text("正在配对…", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            PairingProgress.Stage.FAILED -> {
-                Text("配对没成功", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Red)
-                progress.message?.let { Text(it, fontSize = 14.sp) }
-                Text("在 MotoDeck 的通知里点「输入配对码」重新输入，或看下面「用小窗输入」。", fontSize = 13.sp, color = Moto.TextDim)
-                NoInputTips(ctx)
-            }
-            PairingProgress.Stage.IDLE -> {}
+    // 正常进展（找到、配对中）一行带过，不重复上面的步骤；只有卡住或失败才展开说明
+    when (progress.stage) {
+        PairingProgress.Stage.SEARCHING -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("正在找系统的配对弹窗…找到前通知里没有输入框是正常的", fontSize = 14.sp, color = Moto.TextDim)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            progress.message?.let { Text(it, fontSize = 13.sp, color = Moto.Yellow) }
+            if (now - progress.since >= SLOW_SEARCH_MS) TipsCard { NotFoundTips(ctx) }
         }
+        PairingProgress.Stage.NOT_FOUND -> TipsCard {
+            Text("5 分钟内没找到系统的配对弹窗，已停止寻找", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Red)
+            NotFoundTips(ctx)
+            Text("处理好后点上面的「重新开始」。", fontSize = 13.sp, color = Moto.TextDim)
+        }
+        PairingProgress.Stage.FOUND -> Text("✓ 已找到配对弹窗，去通知里输入配对码", fontSize = 14.sp, color = Moto.Green)
+        PairingProgress.Stage.PAIRING -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("正在配对…", fontSize = 14.sp, color = Moto.TextDim)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        PairingProgress.Stage.FAILED -> Text(progress.message ?: "配对没成功，请重新输入", fontSize = 14.sp, color = Moto.Red)
+        PairingProgress.Stage.IDLE -> {}
     }
+}
+
+@Composable
+private fun TipsCard(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 }
 
 /** 一直找不到系统弹窗时的处理办法（Shizuku 手册「一直显示正在搜索配对服务」同类问题）。 */
@@ -464,27 +469,6 @@ private fun NotFoundTips(ctx: Context) {
         fontSize = 13.sp, color = Moto.TextDim,
     )
     Link("去设置后台运行") { RunChecks.openFor(ctx, RunChecks.Id.BATTERY) }
-}
-
-/** 找到弹窗了，但通知里看不到输入框时的处理办法。 */
-@Composable
-private fun NoInputTips(ctx: Context) {
-    Text("通知里没有「输入配对码」？", fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
-    Text(
-        (if (RunChecks.isXiaomi) "· 小米：设置 → 通知与状态栏（或通知与控制中心）→ 通知样式 改为「原生样式」\n" else "") +
-            "· 按钮收在通知下面：点通知右边的展开箭头，或用两指往下拉开通知\n" +
-            "· 通知被折叠进「不重要通知」里了：在通知设置里把 MotoDeck 的「配对」通知设为允许横幅、重要\n" +
-            "· 弹窗关了就要重新点「使用配对码配对设备」，配对码也会变\n" +
-            "· 实在没有：看下面「用小窗输入」",
-        fontSize = 13.sp, color = Moto.TextDim,
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (RunChecks.isXiaomi) Link("去改通知样式") {
-            RunChecks.revoke(ctx, RunChecks.Id.MIUI_NOTIF_STYLE, "用户反馈通知里没有输入框")
-            RunChecks.openFor(ctx, RunChecks.Id.MIUI_NOTIF_STYLE)
-        }
-        Link("MotoDeck 通知设置") { RunChecks.openFor(ctx, RunChecks.Id.NOTIFICATIONS) }
-    }
 }
 
 /** A3 第一次启动（交互设计 4.5）：自动开始，成功后进 A4。USB 保活由 Launcher 处理（4.2）。 */
