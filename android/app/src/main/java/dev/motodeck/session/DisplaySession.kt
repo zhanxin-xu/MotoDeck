@@ -262,7 +262,10 @@ class DisplaySession(initial: DisplaySpec) {
     }
 
     private fun unfreeze() {
+        if (!frozen) return
         frozen = false
+        // 冻结期间丢掉了帧；画面静止时不会再有新帧，主动把最近一帧重画一次，仪表和预览才会离开提示画面
+        handler.post { scaler.redraw() }
     }
 
     private fun drawNotice(b: Bitmap) {

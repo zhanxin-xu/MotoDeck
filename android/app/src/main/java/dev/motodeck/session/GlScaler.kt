@@ -78,20 +78,34 @@ internal class GlScaler(handler: Handler, inWidth: Int, inHeight: Int) {
         if (surface == null) return
         output = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
         require(output != EGL14.EGL_NO_SURFACE, "eglCreateWindowSurface")
+        // 输出 ImageReader 也由本线程取帧：交换缓冲区不能等它空出缓冲，否则出帧线程可能自己卡住自己
+        makeCurrent(output)
+        EGL14.eglSwapInterval(display, 0)
         outWidth = width
         outHeight = height
     }
 
-    private fun draw() {
+    /** 不等新帧、把最近一帧再画一次（画面冻结结束时用，否则画面静止时仪表会一直停在提示上）。 */
+    fun redraw() {
+        if (released || output == EGL14.EGL_NO_SURFACE || !hasFrame) return
+        runCatching { draw(update = false) }.onFailure { AppLog.e("虚拟屏画面重画失败", it) }
+    }
+
+    private var hasFrame = false
+
+    private fun draw(update: Boolean = true) {
         if (released) return
         if (output == EGL14.EGL_NO_SURFACE) {
             makeCurrent(pbuffer)
-            surfaceTexture.updateTexImage()
+            if (update) surfaceTexture.updateTexImage()
             return
         }
         makeCurrent(output)
-        surfaceTexture.updateTexImage()
-        surfaceTexture.getTransformMatrix(matrix)
+        if (update) {
+            surfaceTexture.updateTexImage()
+            surfaceTexture.getTransformMatrix(matrix)
+            hasFrame = true
+        }
         GLES20.glViewport(0, 0, outWidth, outHeight)
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

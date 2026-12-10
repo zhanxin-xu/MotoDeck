@@ -467,7 +467,7 @@ private fun Dock(display: DisplaySession?, onAdd: () -> Unit) {
                         onMode = { mode ->
                             val old = QuickApps.modeOf(pkg)
                             val closes = mode == LandscapeMode.OFF ||
-                                (mode == LandscapeMode.AUTO && old == LandscapeMode.ALWAYS && !QuickApps.landscapeAvailable(spec))
+                                (mode == LandscapeMode.AUTO && old == LandscapeMode.ALWAYS && !QuickApps.compatEffective(spec))
                             if (closes && old != LandscapeMode.OFF) pendingOff = pkg + "|" + mode.name else QuickApps.setMode(ctx, pkg, mode)
                         },
                     )

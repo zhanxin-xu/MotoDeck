@@ -50,11 +50,17 @@
 
 ## 5. 兼容开关与纯竖屏应用
 
-系统计算器（锁竖屏）在 526、600、722dp 的横屏虚拟屏上都是竖条；分别打开 `UNIVERSAL_RESIZABLE_BY_DEFAULT`、`OVERRIDE_ANY_ORIENTATION_TO_USER`、`OVERRIDE_ANY_ORIENTATION` 后重启它，结果不变（测完已 reset）。所以最短边取 600dp 换不来纯竖屏应用铺满，按字号优先取 526dp（用户已确认）。
+系统计算器（锁竖屏）在 526、600、722dp 的横屏虚拟屏上都是竖条；分别打开 `UNIVERSAL_RESIZABLE_BY_DEFAULT`、`OVERRIDE_ANY_ORIENTATION_TO_USER`、`OVERRIDE_ANY_ORIENTATION` 后重启它，结果不变（测完已 reset）。只测了这一个纯竖屏应用。用户指出现在 720dp 下很多应用也只有竖屏，据此按字号优先取 526dp。
+
+上面第 2、3 节的高德、百度实验里，两者的 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 一直开着（之前的投屏打开过）。临时 reset 高德的开关后重测：冷启动两次、从手机切过来一次，都是先竖条、宽高对调后横屏，与开着时一样。测完已恢复开关。
 
 ## 6. 系统不替虚拟屏缩放
 
 用 `app_process` 以 shell 身份建 3110×1710/520 的虚拟屏，输出给 640×352 的 `ImageReader`：15 秒内一帧都没有；同尺寸对照（640×352 与 3110×1710）都正常出帧。所以缩放要 App 自己用 GPU 做（`session.GlScaler`）。
+
+## 7. GPU 缩放器真机验证（实现后，未安装 App）
+
+用编好的 debug APK 里真实的 `GlScaler`（`app_process` 以 shell 身份运行）：虚拟屏 3110×1710/520 → GPU → 640×352 `ImageReader`。16 秒 349 帧，画面正立、不镜像；宽高对调成 1710×3110 时仍出帧（画面被压扁，App 里这段时间冻结并提示）；换回 3110×1710 后高德直接切到横屏；冻结结束时的 `redraw()` 能补出一帧。完整 App 的安装复测待补。
 
 ## 收尾
 
