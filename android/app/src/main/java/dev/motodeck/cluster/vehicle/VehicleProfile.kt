@@ -176,6 +176,12 @@ sealed interface LinkSpec {
         override val label get() = "蓝牙 + Wi‑Fi 直连"
     }
 
+    /** 凯越尔雅 GATT 配网，手机建立本地 Wi-Fi 并从仪表读取 TCP 目标地址。 */
+    data object KoveBle : LinkSpec {
+        override val label = "蓝牙配网 + Wi‑Fi"
+        override val prepareHint = "退出凯越官方 App，在仪表上打开「连接设置 → WIFI连接」"
+    }
+
     /**
      * 仪表自己开 Wi‑Fi（亿连 Wi‑Fi 族，CarWithin 的 P2P / AP 方式），手机去连它：
      * 默认是加入仪表的 Wi‑Fi 直连组（扫描 → 选仪表 → 系统弹窗确认）；[hotspot] 非空时也可以先在系统 Wi‑Fi 里连上仪表热点再连接。

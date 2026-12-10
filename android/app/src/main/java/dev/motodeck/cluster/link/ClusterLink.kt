@@ -58,6 +58,7 @@ object ClusterLinks {
                 context, device, phoneId(), { message, _ -> callbacks.onStatus(message) },
                 callbacks.onLog, callbacks.onRoute, callbacks.onFailed,
             )
+            is LinkSpec.KoveBle -> KoveBleLink(context, device, callbacks)
             is LinkSpec.ClusterWifi -> if (device.isHotspot) {
                 val hotspot = spec.hotspot ?: error("车辆配置没有热点方式")
                 ClusterHotspotLink(context, ClusterHotspotLink.Rule.of(hotspot), callbacks)
@@ -73,13 +74,18 @@ object ClusterLinks {
 
     fun scanner(context: Context, spec: LinkSpec): ClusterScanner = when (spec) {
         is LinkSpec.EasyConnBle -> EasyConnBleLink.Scanner(context, spec)
+        is LinkSpec.KoveBle -> EasyConnBleLink.Scanner(
+            context, KoveBleLink.SERVICE,
+            { name -> name.startsWith("KY_", ignoreCase = true) || name.startsWith("iTE", ignoreCase = true) },
+            "凯越", KoveBleLink::binding,
+        )
         is LinkSpec.ClusterWifi -> WifiDirectClientLink.Scanner(context, spec)
         is LinkSpec.ThinkerRide -> ThinkerRideBle.Scanner(context)
     }
 
     /** 连接页需要申请的运行时权限。 */
     fun permissions(spec: LinkSpec): Array<String> = when (spec) {
-        is LinkSpec.EasyConnBle -> EasyConnBleLink.permissions(scan = true)
+        is LinkSpec.EasyConnBle, is LinkSpec.KoveBle -> EasyConnBleLink.permissions(scan = true)
         is LinkSpec.ClusterWifi -> WifiDirectClientLink.permissions()
         is LinkSpec.ThinkerRide -> ThinkerRideBle.permissions()
     }
