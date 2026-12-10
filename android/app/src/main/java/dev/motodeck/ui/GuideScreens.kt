@@ -6,6 +6,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -330,9 +331,12 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
         Text("让 MotoDeck 连上本机的调试服务。一部手机只做一次，约 1 分钟。点「开始配对」会打开开发者选项，然后：", fontSize = 14.sp, color = Moto.TextDim)
         listOf(
             "点「无线调试」这几个字，进入它的页面，打开里面的开关（有的手机列表上也有开关，只拨它不够，一定要点进去）",
-            "在这个页面点「使用配对码配对设备」，会弹出 6 位配对码，弹窗不要关",
+            "在这个页面点「使用配对码配对设备」（小米叫「输入配对码配对设备」），会弹出 6 位配对码，弹窗不要关",
             "下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字",
         ).forEachIndexed { i, s -> Text("${i + 1}. $s", fontSize = 16.sp) }
+        Link("看图文教程（每一步都有截图）") {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PAIRING_GUIDE_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
         if (!wifi) Text("请先连上 Wi‑Fi：系统只在连着 Wi‑Fi 时允许打开无线调试。", fontSize = 14.sp, color = Moto.Yellow)
         Button(
             onClick = { start() },
@@ -425,6 +429,9 @@ private fun CodeInput(progress: PairingProgress.State, ctx: Context) {
         CompactStatus(progress)
     }
 }
+
+/** 仓库里的图文配对教程。 */
+private const val PAIRING_GUIDE_URL = "$REPO_URL/blob/main/docs/guide/pairing.md"
 
 /** 找了这么久还没找到系统弹窗，就显示处理办法。 */
 private const val SLOW_SEARCH_MS = 20_000L
