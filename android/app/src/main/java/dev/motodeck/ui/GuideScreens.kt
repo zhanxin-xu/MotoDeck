@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -317,19 +318,18 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
         TopBar(if (guide) "第 2 步 · 配对" else "重新配对", onBack)
         if (multiWindow) {
             // 小窗 / 分屏：输入框放最上面，其余收起，小窗里不用滚动
-            CodeInput(stage, ctx)
+            CodeInput(progress, ctx)
             if (stage == PairingProgress.Stage.IDLE || stage == PairingProgress.Stage.NOT_FOUND) {
                 OutlinedButton(onClick = { start() }, enabled = wifi, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
                     Text("打开开发者选项（开在旁边）")
                 }
             }
             if (!wifi) Text("请先连上 Wi‑Fi：系统只在连着 Wi‑Fi 时允许打开无线调试。", fontSize = 13.sp, color = Moto.Yellow)
-            CompactStatus(progress)
             return@Column
         }
         Text("让 MotoDeck 连上本机的调试服务。一部手机只做一次，约 1 分钟。点「开始配对」会打开开发者选项，然后：", fontSize = 14.sp, color = Moto.TextDim)
         listOf(
-            "点「无线调试」这几个字，进入它的页面，打开开关（只拨列表里右边的开关不够，要点进去）",
+            "点「无线调试」这几个字，进入它的页面，打开里面的开关（有的手机列表上也有开关，只拨它不够，一定要点进去）",
             "在这个页面点「使用配对码配对设备」，会弹出 6 位配对码，弹窗不要关",
             "下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字",
         ).forEachIndexed { i, s -> Text("${i + 1}. $s", fontSize = 16.sp) }
@@ -395,33 +395,34 @@ private fun CompactStatus(progress: PairingProgress.State) {
  * 输入后交给配对服务，端口查找、配对码规整和失败提示都与通知里输入一致。
  */
 @Composable
-private fun CodeInput(stage: PairingProgress.Stage, ctx: Context) {
+private fun CodeInput(progress: PairingProgress.State, ctx: Context) {
+    val stage = progress.stage
     var code by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("在这里输入配对码", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        Text("对照旁边弹窗上的 6 位数字输入。弹窗不见了，就重新点「使用配对码配对设备」，配对码会变。", fontSize = 13.sp, color = Moto.TextDim)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = code,
-                onValueChange = { v -> code = v.filter { it.isDigit() }.take(6) },
-                label = { Text("6 位配对码") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false),
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = {
-                    // 还没开始配对（用户自己打开了系统弹窗）：先启动配对服务，它会去找端口
-                    if (stage == PairingProgress.Stage.IDLE) {
-                        ctx.startForegroundService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_START))
-                    }
-                    ctx.startService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_CODE).putExtra(PairingService.KEY_CODE, code))
-                    code = ""
-                },
-                enabled = code.length == 6 && stage != PairingProgress.Stage.PAIRING,
-                modifier = Modifier.height(52.dp), shape = RoundedCornerShape(14.dp),
-            ) { Text("配对") }
-        }
+    // 小米等系统的小窗很窄很矮：输入框和按钮上下排、各占满一行，进度和错误放在按钮正下方，不用滚动就能看到
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("对照弹窗上的 6 位数字输入", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        OutlinedTextField(
+            value = code,
+            onValueChange = { v -> code = v.filter { it.isDigit() }.take(6) },
+            placeholder = { Text("配对码", fontSize = 16.sp) },
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 20.sp, letterSpacing = 3.sp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = {
+                // 还没开始配对（用户自己打开了系统弹窗）：先启动配对服务，它会去找端口
+                if (stage == PairingProgress.Stage.IDLE) {
+                    ctx.startForegroundService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_START))
+                }
+                ctx.startService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_CODE).putExtra(PairingService.KEY_CODE, code))
+                code = ""
+            },
+            enabled = code.length == 6 && stage != PairingProgress.Stage.PAIRING,
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+        ) { Text("配对") }
+        CompactStatus(progress)
     }
 }
 
