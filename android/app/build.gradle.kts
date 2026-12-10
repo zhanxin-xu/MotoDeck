@@ -56,6 +56,9 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             manifestPlaceholders["appLabel"] = "MotoDeck Debug"
+            // 有正式密钥时 debug 也用它签：换一台电脑编出来的 debug 包也能直接覆盖安装，不用卸载重配对。
+            // 没有密钥（例如 CI、贡献者）时退回默认调试密钥。
+            if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
         }
         // 守护进程按类名从 APK 加载，混淆时必须 keep，M1 先不开
         release {
