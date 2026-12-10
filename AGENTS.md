@@ -132,3 +132,4 @@ adb shell run-as dev.motodeck.debug cat files/motodeck.log
 - 合并 PR 用 GitHub 默认的 merge commit；本地合并分支时写 `Merge 分支 <分支名>：<内容>`。
 - 已推送的提交不 amend、不 rebase。合并别的分支、推送、发版前先得到用户同意。
 - 不提交本机文件：`local.properties`、构建产物、`.claude/worktrees/`。
+- `CLAUDE.md` 只有一行 `@AGENTS.md`（Claude Code 的导入语法），不用软链接，以免 Windows 上检出成只有一行字的文件。开发指南只改 `AGENTS.md`；只给 Claude 看的规则写在 `CLAUDE.md` 的导入行下面。
