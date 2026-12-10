@@ -60,7 +60,20 @@ class EasyConnBleLink(
     private val onRoute: (ClusterRoute) -> Unit,
     private val onFailed: (String) -> Unit,
 ) : ClusterLink {
-    class Scanner(private val context: Context, private val spec: LinkSpec.EasyConnBle) : ClusterScanner {
+    class Scanner(
+        private val context: Context,
+        private val serviceUuid: UUID,
+        private val matchesName: (String) -> Boolean,
+        private val protocolName: String,
+        private val binding: (ClusterDevice) -> ClusterDevice = { it },
+    ) : ClusterScanner {
+        constructor(context: Context, spec: LinkSpec.EasyConnBle) : this(
+            context, EasyConnBleFrames.ADVERTISED_SERVICE_UUID,
+            { name -> spec.namePrefixes.any { name.startsWith(it, ignoreCase = true) } ||
+                spec.nameKeywords.any { name.contains(it, ignoreCase = true) } },
+            "亿连",
+        )
+
         private val main = Handler(Looper.getMainLooper())
         private val mutableState = MutableStateFlow(ScanState())
         override val state = mutableState.asStateFlow()
@@ -87,11 +100,11 @@ class EasyConnBleLink(
                     override fun onScanResult(callbackType: Int, result: ScanResult) {
                         val bleDevice = result.device ?: return
                         val name = (result.scanRecord?.deviceName ?: runCatching { bleDevice.name }.getOrNull()).orEmpty().trim()
-                        val hasEasyConnUuid = result.scanRecord?.serviceUuids?.contains(ParcelUuid(EasyConnBleFrames.ADVERTISED_SERVICE_UUID)) == true
-                        val matchesName = spec.namePrefixes.any { name.startsWith(it, ignoreCase = true) } ||
-                            spec.nameKeywords.any { name.contains(it, ignoreCase = true) }
-                        if (!hasEasyConnUuid && !matchesName && !(showAll && name.isNotEmpty())) return
-                        val found = ClusterDevice(bleDevice.address, name.ifEmpty { "EasyConn (${bleDevice.address.takeLast(5)})" })
+                        val advertisesService = result.scanRecord?.serviceUuids?.contains(ParcelUuid(serviceUuid)) == true
+                        if (!advertisesService && !matchesName(name) && !(showAll && name.isNotEmpty())) return
+                        val found = binding(ClusterDevice(
+                            bleDevice.address, name.ifEmpty { "$protocolName (${bleDevice.address.takeLast(5)})" },
+                        ))
                         main.post {
                             if (callback !== this) return@post
                             val current = mutableState.value
@@ -107,7 +120,7 @@ class EasyConnBleLink(
                 }
                 scanner = bleScanner
                 callback = candidate
-                mutableState.value = ScanState(status = "正在扫描亿连仪表蓝牙…", scanning = true)
+                mutableState.value = ScanState(status = "正在扫描$protocolName 仪表蓝牙…", scanning = true)
                 bleScanner.startScan(
                     null,
                     ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
@@ -133,7 +146,7 @@ class EasyConnBleLink(
                 mutableState.value = current.copy(
                     scanning = false,
                     status = status ?: if (current.devices.isEmpty())
-                        "未找到亿连仪表蓝牙，请打开仪表「连接设置 → WIFI连接」页面后重试"
+                        "未找到$protocolName 仪表蓝牙，请打开仪表「连接设置 → WIFI连接」页面后重试"
                     else "点击下方仪表蓝牙开始配网连接",
                 )
             }

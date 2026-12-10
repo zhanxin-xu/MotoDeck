@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import dev.motodeck.cluster.ClusterSession
 import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.link.ClusterLinks
+import dev.motodeck.cluster.link.KoveBleLink
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
@@ -80,6 +81,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
     val wifi = spec as? LinkSpec.ClusterWifi
     // ThinkerRide：扫的是仪表蓝牙，网络用手机当前连着的仪表 Wi‑Fi
     val thinkerRide = spec is LinkSpec.ThinkerRide
+    val koveBle = spec is LinkSpec.KoveBle
     // 没有可靠名称规则的车型只能列出附近全部设备，由用户自己选
     val mustShowAll = wifi != null && wifi.namePattern == null
     var showAll by remember { mutableStateOf(mustShowAll) }
@@ -103,7 +105,13 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
     }
 
     fun begin() {
-        if (mode is ConnectMode.Bound && saved != null) connect(saved.device) else { step = Step.Scanning; scanner.start(showAll) }
+        val binding = saved?.device
+        if (mode is ConnectMode.Bound && binding != null && (!koveBle || KoveBleLink.isBleBinding(binding))) {
+            connect(binding)
+        } else {
+            step = Step.Scanning
+            scanner.start(showAll)
+        }
     }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -115,7 +123,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
 
     // 附近只有一块符合的仪表时直接连（体验约定 2）
     LaunchedEffect(scan.scanning, scan.devices.size) {
-        if (step == Step.Scanning && !showAll && wifi?.autoConnect != false && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
+        if (step == Step.Scanning && !showAll && !koveBle && wifi?.autoConnect != false && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
     }
     // 成功：添加车辆时这时才保存；重新绑定时替换；回主界面
     LaunchedEffect(succeeded) {
@@ -128,7 +136,11 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
                 if (existed) Toast.makeText(ctx, "这块仪表已经是「${v.name}」", Toast.LENGTH_LONG).show()
             }
             is ConnectMode.Rebind -> Garage.rebind(mode.vehicleId, device)
-            is ConnectMode.Bound -> Garage.touch(mode.vehicleId)
+            is ConnectMode.Bound -> if (koveBle && saved?.device != device) {
+                Garage.rebind(mode.vehicleId, device)
+            } else {
+                Garage.touch(mode.vehicleId)
+            }
         }
         onBack()
     }
@@ -177,7 +189,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
                     Text(if (scan.scanning) scan.status else "", Modifier.weight(1f), fontSize = 13.sp, color = Moto.TextDim)
                     Link("重新扫描", Modifier.padding(start = 12.dp), enabled = !scan.scanning) { scanner.start(showAll) }
                 }
-                if (wifi != null && !mustShowAll) {
+                if ((wifi != null && !mustShowAll) || koveBle) {
                     Link(if (showAll) "只显示认得的仪表" else "找不到？显示附近全部设备") { showAll = !showAll; scanner.start(showAll) }
                 }
                 if (scan.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())

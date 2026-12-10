@@ -111,7 +111,7 @@ class VehiclesTest {
                 "zontes-150d",
                 "shouqu-4-3in", "shouqu-5in", "shouqu-5in-jpeg", "shouqu-6-2in",
                 "kove-625x", "morini-x-cape-1200",
-                "kove-450rr-man-island-2", "kove-800x-hard",
+                "kove-800x-hard",
             ),
             withHotspot,
         )
@@ -351,11 +351,10 @@ class VehiclesTest {
         assertNull(hard.sizeReportMs)
         assertEquals(30, hard.sizeReportFrames)
         assertEquals(1, Vehicles.KOVE_800X_HARD.reconnect.maxAttempts)
-        for (v in family) {
-            assertNull(v.title, wifi(v).namePattern)
-            assertEquals(v.title, "192.168.13.1", wifi(v).hotspot?.gateway)
-            assertTrue(v.title, v.experimental)
-        }
+        assertEquals(LinkSpec.KoveBle, Vehicles.KOVE_450RR_MAN_ISLAND_2.link)
+        assertNull(wifi(Vehicles.KOVE_800X_HARD).namePattern)
+        assertEquals("192.168.13.1", wifi(Vehicles.KOVE_800X_HARD).hotspot?.gateway)
+        assertTrue(family.all { it.experimental })
         // 不能和同名的其他凯越车型混
         assertEquals("凯越 450RR 曼岛二代", Vehicles.KOVE_450RR_MAN_ISLAND_2.title)
         assertEquals("凯越 800X 硬汉", Vehicles.KOVE_800X_HARD.title)

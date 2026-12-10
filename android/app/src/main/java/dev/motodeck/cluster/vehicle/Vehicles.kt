@@ -313,8 +313,8 @@ object Vehicles {
         "kove-450rr-man-island-2", "450RR 曼岛二代",
         VideoSpec(640, 352, 30, 2_000_000, h264Profile = VideoSpec.H264Profile.MAIN),
         KoveTcpParams(),
-        prepareHint = "先退出凯越官方 App，再在仪表上打开互联页面",
-    )
+        prepareHint = LinkSpec.KoveBle.prepareHint,
+    ).copy(link = LinkSpec.KoveBle)
     // 注意：这是 800X 硬汉（凯越 TCP），不是 800X（思骑仪表，[KOVE_800X]）
     val KOVE_800X_HARD = koveTcp(
         "kove-800x-hard", "800X 硬汉",
