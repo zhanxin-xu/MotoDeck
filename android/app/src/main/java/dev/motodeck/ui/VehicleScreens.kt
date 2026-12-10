@@ -124,7 +124,7 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
     BackHandler(onBack = leave)
     var confirmDelete by remember { mutableStateOf(false) }
     val model = v.model
-    val auto = model?.let { DisplaySpec.forCluster(it.video.width, it.video.height, it.layoutDpi).dpi }
+    val auto = model?.let { DisplaySpec.clusterDpi(it.video.width, it.video.height, it.layoutDpi) }
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -146,14 +146,15 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
                 Text("  ${dpi}dpi  ", fontSize = 15.sp)
                 OutlinedButton(onClick = { Garage.update(v.copy(layoutDpi = (dpi + 8).coerceAtMost(DisplaySpec.MAX_DPI))) }) { Text("字大一点") }
             }
-            val sw = DisplaySpec.forCluster(model.video.width, model.video.height, dpi).smallestWidthDp
+            val landscape = model.video.width >= model.video.height
+            val sw = minOf(model.video.width, model.video.height) * 160 / dpi
             Text(
                 (if (v.layoutDpi == null) "自动（按仪表 ${model.video.width}×${model.video.height} 算）。" else "已手动设置，自动值是 ${auto}dpi。") +
-                    if (sw < DisplaySpec.LANDSCAPE_MAP_DP) "现在的字号下高德会竖屏显示（两边黑边），调回自动值就能横屏。" else "",
+                    if (landscape && sw < DisplaySpec.CROWDED_SW_DP) "现在的字号下高德横屏界面会拥挤、文字被截断。" else "",
                 fontSize = 12.sp, color = Moto.TextDim,
             )
             if (v.layoutDpi != null) Link("恢复自动") { Garage.update(v.copy(layoutDpi = null)) }
-            Text("虚拟屏分辨率固定等于仪表分辨率，下次连接时生效。", fontSize = 12.sp, color = Moto.TextDim)
+            Text("画面按手机的清晰度渲染，再缩放到仪表分辨率；下次连接时生效。", fontSize = 12.sp, color = Moto.TextDim)
         }
         Spacer(Modifier.height(12.dp))
         Link("删除这台车", color = Moto.Red) { confirmDelete = true }

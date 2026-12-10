@@ -138,8 +138,7 @@ class ProjectionService : Service() {
 
         /**
          * 没连仪表时虚拟屏用多大（交互设计 5.4）：有当前车辆就按这台车的仪表建（和上车后看到的一样，连上时不用再调整）；
-         * 没有车就用仪表常见的 16:9（1280×720），dpi 按同一条规则算（最短边 720dp，160dpi）。
-         * 试过 192dpi（最短边 600dp）让字大一些，但新启动的高德会竖屏，见 [DisplaySpec.LANDSCAPE_MAP_DP]；
+         * 没有车就用仪表常见的 16:9（1280×720），按同一条规则算（手机 dpi、最短边 [DisplaySpec.TARGET_SW_DP]）。
          * 也试过按手机横屏比例（约 2.18:1），但那不是仪表会有的比例。
          */
         fun defaultSpec(@Suppress("UNUSED_PARAMETER") ctx: Context): DisplaySpec {
@@ -182,8 +181,8 @@ class ProjectionService : Service() {
         @Synchronized
         fun ensureDisplay(ctx: Context, wanted: DisplaySpec? = null): DisplaySession {
             val spec = wanted ?: defaultSpec(ctx)
-            _current.value?.let { it.resize(spec.width, spec.height, spec.dpi); return it }
-            val s = DisplaySession(spec.width, spec.height, spec.dpi)
+            _current.value?.let { it.resize(spec); return it }
+            val s = DisplaySession(spec)
             try {
                 s.create()
             } catch (t: Throwable) {

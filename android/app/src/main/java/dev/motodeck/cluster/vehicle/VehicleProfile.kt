@@ -21,7 +21,7 @@ data class VehicleProfile(
     /** 仪表画面的预期规格；实际编码尺寸以仪表在握手里协商的为准。 */
     val video: VideoSpec,
     /**
-     * 手动指定虚拟屏 dpi；null 表示按 [DisplaySpec.forCluster] 自动计算。
+     * 手动指定仪表等效 dpi（见 [DisplaySpec.clusterDpi]，决定字号）；null 表示自动计算。
      * 只在自动值不合适时填（例如仪表很小、自动 dpi 太低字太小），并在适配说明里写明原因。
      */
     val layoutDpi: Int? = null,
@@ -87,55 +87,71 @@ data class VideoSpec(
     }
 }
 
-data class DisplaySpec(val width: Int, val height: Int, val dpi: Int) {
-    /** 按 dp 算的最短边；≥ [LANDSCAPE_MAP_DP] 时高德用平板横屏布局（见 [forCluster]）。 */
+/**
+ * 虚拟屏规格。[width]×[height]/[dpi] 是应用看到的屏幕（逻辑尺寸）；[outWidth]×[outHeight] 是送给仪表和预览的画面尺寸，
+ * 两者不同时由 GPU 把整屏缩放过去（见 session.GlScaler）。
+ */
+data class DisplaySpec(
+    val width: Int,
+    val height: Int,
+    val dpi: Int,
+    val outWidth: Int = width,
+    val outHeight: Int = height,
+) {
+    /** 按 dp 算的最短边。 */
     val smallestWidthDp: Int get() = minOf(width, height) * 160 / dpi
 
+    /** 横屏破局脉冲用的临时尺寸：dpi 不变，宽高对调；竖屏屏幕不需要，返回 null（白皮书 6.2）。 */
+    fun breakoutPulseSize(): Pair<Int, Int>? = if (width > height) height to width else null
+
     companion object {
-        /** 系统意义上的大屏（Android 16 起横屏铺满兼容开关的生效范围）。 */
+        /** 系统意义上的大屏：Android 16 起横屏铺满兼容开关只在最短边 ≥ 600dp 的屏上生效。 */
         const val LARGE_SCREEN_DP = 600
         /**
-         * 高德用横屏布局所需的最短边。实测（2026-12-09，小米 17 Pro / Android 17，开着兼容开关）：
-         * 新启动的高德在最短边 ≤ 678dp 时竖屏加黑边，≥ 686dp 时横屏铺满；只在进程启动时判断一次，之后调尺寸不变。
-         * 取 720 留余量。600 不够：系统并没有在 600dp 的虚拟屏上忽略高德的竖屏要求。
+         * 横屏仪表的目标最短边。实测（2026-12-10，小米 17 Pro / Android 17）：
+         * 526dp 时高德、百度横屏布局正常，字号与 CarWithin 跳转高德的观感接近；440dp 起高德横屏界面拥挤、文字被截断。
+         * 低于 600dp 时高德冷启动或从手机切过来会先竖屏，由破局脉冲解开。
          */
-        const val LANDSCAPE_MAP_DP = 720
-        /**
-         * 打破 1.22 竖条 letterbox 死锁的瞬时脉冲目标 dp（白皮书 6.2）：
-         * 720dp 屏被按 1.22 裁成竖条后只剩 590dp（< 686dp），高德不会主动解除竖屏；
-         * 临时压低 dpi 让最短边 ≥ 880dp（880 / 1.22 = 721dp > 686dp），高德立即解锁横屏铺满，
-         * 随后调回原 dpi 仍保持横屏、字号不缩水。
-         */
-        const val LETTERBOX_BREAKOUT_DP = 880
-        /** 瞬时破局脉冲允许的最低 dpi（首驱 4.3 寸 480×208 达到 880dp 需要 37dpi），与守护进程一致。 */
-        const val PULSE_MIN_DPI = 32
+        const val TARGET_SW_DP = 526
+        /** 最短边低于它时高德横屏界面会拥挤（字号设置页提示用）。 */
+        const val CROWDED_SW_DP = 440
+        /** 竖屏仪表按手机布局，最短边约 360dp。 */
         const val PHONE_DP = 360
-        /**
-         * 下限只防误填。原为 60：首驱 4.3 寸 480×208 按规则要 46dpi，被抬到 60 后最短边只剩 554dp，
-         * 高德竖屏加白边（2026-12-09 实测）。守护进程的检查与此一致。
-         */
+        /** 逻辑尺寸长边上限：GPU 纹理与守护进程都能接受的范围；超出时按比例缩小（最短边随之变小、字变大）。 */
+        const val MAX_SIDE = 4096
+        /** 「仪表等效 dpi」（车辆设置里的显示大小）的范围，只防误填。 */
         const val MIN_DPI = 40
         const val MAX_DPI = 480
 
         /**
-         * 虚拟屏规则（所有车型统一）：尺寸 = 仪表分辨率；dpi 自动算——
-         * 横屏仪表取让最短边刚好 ≥ [LANDSCAPE_MAP_DP] 的最大 dpi（高德能横屏，字在此前提下尽量大）；
-         * 竖屏仪表按手机布局，最短边约 360dp。[override] 非空时直接用它。
+         * 手机主屏当前的 dpi。虚拟屏固定用它：应用在手机与仪表之间移动、或仪表换比例时 dpi 都不变，
+         * 高德就不会因为 dpi 变化重置页面（运行中改 dpi 会打乱布局、结束正在进行的导航，2026-12-10 实测）。
+         * 由 Application 在启动和配置变化时更新。
          */
-        fun forCluster(width: Int, height: Int, override: Int? = null): DisplaySpec {
-            val dpi = override ?: if (width >= height) {
-                minOf(width, height) * 160 / LANDSCAPE_MAP_DP
-            } else {
-                width * 160 / PHONE_DP
-            }
-            return DisplaySpec(width, height, dpi.coerceIn(MIN_DPI, MAX_DPI))
-        }
+        @Volatile var hostDpi: Int = 480
 
-        /** 计算用于打破横屏虚拟屏竖条 letterbox 的临时 dpi；竖屏或当前 dpi 已足够低时返回 null。 */
-        fun breakoutDpi(width: Int, height: Int, currentDpi: Int): Int? {
-            if (width < height) return null
-            val target = (minOf(width, height) * 160 / LETTERBOX_BREAKOUT_DP).coerceIn(PULSE_MIN_DPI, MAX_DPI)
-            return target.takeIf { it < currentDpi }
+        /**
+         * 仪表等效 dpi：仪表分辨率下要多大 dpi 才有同样的最短边。车辆设置里「显示大小」调的就是它；
+         * [override] 非空时直接用它。横屏按 [TARGET_SW_DP]，竖屏按 [PHONE_DP]。
+         */
+        fun clusterDpi(width: Int, height: Int, override: Int? = null): Int =
+            (override ?: if (width >= height) minOf(width, height) * 160 / TARGET_SW_DP else width * 160 / PHONE_DP)
+                .coerceIn(MIN_DPI, MAX_DPI)
+
+        /**
+         * 虚拟屏规则（所有车型统一）：dpi = 手机主屏 dpi（[host]），比例 = 仪表比例，
+         * 最短边 dp 由 [clusterDpi] 决定；画面渲染完缩放到仪表分辨率送出。
+         */
+        fun forCluster(width: Int, height: Int, override: Int? = null, host: Int = hostDpi): DisplaySpec {
+            val swDp = minOf(width, height) * 160.0 / clusterDpi(width, height, override)
+            var shortPx = Math.round(swDp * host / 160).toInt()
+            var longPx = Math.round(shortPx.toDouble() * maxOf(width, height) / minOf(width, height)).toInt()
+            if (longPx > MAX_SIDE) {
+                shortPx = (shortPx.toLong() * MAX_SIDE / longPx).toInt()
+                longPx = MAX_SIDE
+            }
+            return if (width >= height) DisplaySpec(longPx, shortPx, host, width, height)
+            else DisplaySpec(shortPx, longPx, host, width, height)
         }
     }
 }

@@ -131,9 +131,9 @@ class ClusterSession(
                 if (size.width != vehicle.video.width || size.height != vehicle.video.height) {
                     AppLog.i("仪表协商尺寸 ${size.width}×${size.height}，与配置 ${vehicle.video.width}×${vehicle.video.height} 不同，以仪表为准")
                 }
-                // 虚拟屏始终等于仪表实际分辨率：不同就就地调整，不重建、不缩放
+                // 虚拟屏比例与输出尺寸跟随仪表实际分辨率：不同就就地调整（dpi 不变，只换比例），不重建
                 val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
-                display.resize(vd.width, vd.height, vd.dpi)
+                display.resize(vd)
                 encoder = FrameEncoder.create(size.width, size.height, vehicle.video) { AppLog.i(it) }
                 streamingSince = SystemClock.elapsedRealtime()
                 streamingAt = streamingSince

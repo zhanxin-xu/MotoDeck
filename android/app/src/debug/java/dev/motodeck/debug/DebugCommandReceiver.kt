@@ -67,7 +67,12 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "HELLO" -> if (DaemonClient.await(3000)) DaemonClient.hello() else AppLog.i("[debug] 守护进程未运行")
             // PROJECT：没有虚拟屏就按尺寸建，有就就地调整；再打开应用。OPEN：只在现有虚拟屏上切应用
             "PROJECT" -> {
-                val spec = DisplaySpec(i.getIntExtra("width", 1280), i.getIntExtra("height", 720), i.getIntExtra("dpi", 160))
+                // 不带 width/height 时按仪表分辨率（cw/ch，默认 640×352）用正式规则算；带了就按给的逻辑尺寸，输出尺寸 ow/oh 默认同 cw/ch
+                val cw = i.getIntExtra("cw", 640); val ch = i.getIntExtra("ch", 352)
+                val spec = if (i.hasExtra("width")) DisplaySpec(
+                    i.getIntExtra("width", 1280), i.getIntExtra("height", 720), i.getIntExtra("dpi", DisplaySpec.hostDpi),
+                    i.getIntExtra("ow", cw), i.getIntExtra("oh", ch),
+                ) else DisplaySpec.forCluster(cw, ch, if (i.hasExtra("cdpi")) i.getIntExtra("cdpi", 0) else null)
                 ProjectionService.ensureDisplay(ctx, spec)
                 ProjectionService.openApp(ctx, resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap") ?: return, i.getBooleanExtra("landscape", true))
             }
@@ -87,7 +92,14 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "FAKE_DISCONNECT" -> ProjectionService.debugSetLastEnd(ProjectionService.Companion.LastEnd(Vehicles.KOVE_450RR_MAN_ISLAND_1,
                 dev.motodeck.cluster.ClusterSession.End("P2P 热点已断开", everStreamed = true, linkLost = true)))
             "SCREEN_APP" -> AppLog.i("[debug] 虚拟屏应用：${ProjectionService.screenApp.value}；手机主屏顶层：${DaemonClient.get()?.getTopActivity(0)}")
-            "RESIZE" -> ProjectionService.current.value?.resize(i.getIntExtra("width", 640), i.getIntExtra("height", 352), i.getIntExtra("dpi", 93))
+            // RESIZE：改逻辑尺寸/dpi，输出尺寸默认不变（ow/oh 可改）
+            "RESIZE" -> ProjectionService.current.value?.let { s ->
+                val cur = s.spec
+                s.resize(DisplaySpec(
+                    i.getIntExtra("width", cur.width), i.getIntExtra("height", cur.height), i.getIntExtra("dpi", cur.dpi),
+                    i.getIntExtra("ow", cur.outWidth), i.getIntExtra("oh", cur.outHeight),
+                ))
+            }
                 ?: AppLog.i("[debug] 没有虚拟屏")
             "TAP" -> ProjectionService.current.value?.tap(i.getFloatExtra("x", 640f), i.getFloatExtra("y", 360f))
                 ?: AppLog.i("[debug] 没有虚拟屏")

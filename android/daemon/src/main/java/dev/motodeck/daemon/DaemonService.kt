@@ -249,7 +249,7 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
     companion object {
         private const val MAX_DISPLAYS = 4
         private const val COMPAT_CHANGE = "UNIVERSAL_RESIZABLE_BY_DEFAULT"
-        /** 守护进程允许的最低 dpi：正常虚拟屏由 App 限制 ≥ 40，瞬时横屏破局脉冲在 480×208 上需要 37dpi（见 DisplaySpec.PULSE_MIN_DPI）。 */
+        /** 守护进程允许的最低 dpi，只防误填（虚拟屏现在固定用手机 dpi，破局脉冲也不再改 dpi，见白皮书 6.2）。 */
         private const val MIN_DPI = 32
         private val COMPONENT = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+$")
         private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")

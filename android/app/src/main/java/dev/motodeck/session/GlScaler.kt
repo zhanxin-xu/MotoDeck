@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+package dev.motodeck.session
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.os.Handler
+import android.view.Surface
+import dev.motodeck.launch.AppLog
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * 把虚拟屏整屏缩放到输出尺寸：守护进程把虚拟屏画进 [inputSurface]（逻辑尺寸，例如 3110×1710），
+ * 这里用 GPU 画进输出 Surface（仪表尺寸，例如 640×352），后面的取帧、预览、编码都按小尺寸走，CPU 开销与原来相同。
+ *
+ * 为什么要自己缩：2026-12-10 实测，虚拟屏尺寸与 Surface 尺寸不一致时系统不会缩放，一帧都不出。
+ *
+ * 只能在 [handler] 的线程上创建、调用和释放（GL 上下文绑定线程）。
+ */
+internal class GlScaler(handler: Handler, inWidth: Int, inHeight: Int) {
+    private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var context: EGLContext = EGL14.EGL_NO_CONTEXT
+    private lateinit var config: EGLConfig
+    private var pbuffer: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var output: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var outWidth = 0
+    private var outHeight = 0
+    private var program = 0
+    private var texture = 0
+    private var aPosition = 0
+    private var aUv = 0
+    private var uMatrix = 0
+    private val matrix = FloatArray(16)
+    private val quad = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        .apply { put(floatArrayOf(-1f, -1f, 0f, 0f, 1f, -1f, 1f, 0f, -1f, 1f, 0f, 1f, 1f, 1f, 1f, 1f)); position(0) }
+    private val surfaceTexture: SurfaceTexture
+    /** 交给守护进程建屏用的 Surface；整个会话期间不变，调整尺寸只改 [setInputSize]。 */
+    val inputSurface: Surface
+    @Volatile private var released = false
+    private var drawFailed = false
+
+    init {
+        try {
+            setupEgl()
+            makeCurrent(pbuffer)
+            setupProgram()
+            surfaceTexture = SurfaceTexture(texture).apply {
+                setDefaultBufferSize(inWidth, inHeight)
+                setOnFrameAvailableListener({
+                    // 出错只记一次日志，不让出帧线程崩溃（App 崩了虚拟屏和仪表都会断）
+                    runCatching { draw() }.onFailure { if (!drawFailed) { drawFailed = true; AppLog.e("虚拟屏画面缩放失败", it) } }
+                }, handler)
+            }
+            inputSurface = Surface(surfaceTexture)
+        } catch (e: RuntimeException) {
+            releaseEgl()
+            throw e
+        }
+    }
+
+    /** 虚拟屏改尺寸前调用：让系统按新尺寸分配缓冲区。 */
+    fun setInputSize(width: Int, height: Int) = surfaceTexture.setDefaultBufferSize(width, height)
+
+    /** 换输出 Surface（输出尺寸变化时）；传 null 时只消费帧、不出画面。 */
+    fun setOutput(surface: Surface?, width: Int, height: Int) {
+        if (output != EGL14.EGL_NO_SURFACE) {
+            makeCurrent(pbuffer)
+            EGL14.eglDestroySurface(display, output)
+            output = EGL14.EGL_NO_SURFACE
+        }
+        if (surface == null) return
+        output = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+        require(output != EGL14.EGL_NO_SURFACE, "eglCreateWindowSurface")
+        outWidth = width
+        outHeight = height
+    }
+
+    private fun draw() {
+        if (released) return
+        if (output == EGL14.EGL_NO_SURFACE) {
+            makeCurrent(pbuffer)
+            surfaceTexture.updateTexImage()
+            return
+        }
+        makeCurrent(output)
+        surfaceTexture.updateTexImage()
+        surfaceTexture.getTransformMatrix(matrix)
+        GLES20.glViewport(0, 0, outWidth, outHeight)
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
+        GLES20.glUniformMatrix4fv(uMatrix, 1, false, matrix, 0)
+        quad.position(0)
+        GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 16, quad)
+        GLES20.glEnableVertexAttribArray(aPosition)
+        quad.position(2)
+        GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 16, quad)
+        GLES20.glEnableVertexAttribArray(aUv)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        EGL14.eglSwapBuffers(display, output)
+    }
+
+    fun release() {
+        if (released) return
+        released = true
+        surfaceTexture.setOnFrameAvailableListener(null)
+        inputSurface.release()
+        surfaceTexture.release()
+        releaseEgl()
+    }
+
+    private fun setupEgl() {
+        display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val version = IntArray(2)
+        require(display != EGL14.EGL_NO_DISPLAY && EGL14.eglInitialize(display, version, 0, version, 1), "eglInitialize")
+        val attributes = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE,
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val count = IntArray(1)
+        require(EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) && count[0] > 0, "eglChooseConfig")
+        config = configs[0]!!
+        context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        require(context != EGL14.EGL_NO_CONTEXT, "eglCreateContext")
+        pbuffer = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+        require(pbuffer != EGL14.EGL_NO_SURFACE, "eglCreatePbufferSurface")
+    }
+
+    private fun setupProgram() {
+        val vertex = "uniform mat4 uMatrix;attribute vec2 aPosition;attribute vec2 aUv;varying vec2 vUv;" +
+            "void main(){gl_Position=vec4(aPosition,0.0,1.0);vUv=(uMatrix*vec4(aUv,0.0,1.0)).xy;}"
+        val fragment = "#extension GL_OES_EGL_image_external : require\nprecision mediump float;" +
+            "uniform samplerExternalOES uTexture;varying vec2 vUv;void main(){gl_FragColor=texture2D(uTexture,vUv);}"
+        val vs = shader(GLES20.GL_VERTEX_SHADER, vertex)
+        val fs = shader(GLES20.GL_FRAGMENT_SHADER, fragment)
+        program = GLES20.glCreateProgram()
+        GLES20.glAttachShader(program, vs)
+        GLES20.glAttachShader(program, fs)
+        GLES20.glLinkProgram(program)
+        GLES20.glDeleteShader(vs)
+        GLES20.glDeleteShader(fs)
+        val linked = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linked, 0)
+        require(linked[0] != 0, "GL link: " + GLES20.glGetProgramInfoLog(program))
+        aPosition = GLES20.glGetAttribLocation(program, "aPosition")
+        aUv = GLES20.glGetAttribLocation(program, "aUv")
+        uMatrix = GLES20.glGetUniformLocation(program, "uMatrix")
+        val names = IntArray(1)
+        GLES20.glGenTextures(1, names, 0)
+        texture = names[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        val error = GLES20.glGetError()
+        require(error == GLES20.GL_NO_ERROR, "GL setup 0x" + Integer.toHexString(error))
+    }
+
+    private fun shader(kind: Int, source: String): Int {
+        val s = GLES20.glCreateShader(kind)
+        GLES20.glShaderSource(s, source)
+        GLES20.glCompileShader(s)
+        val ok = IntArray(1)
+        GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0)
+        if (ok[0] == 0) {
+            val log = GLES20.glGetShaderInfoLog(s)
+            GLES20.glDeleteShader(s)
+            throw IllegalStateException("GL shader: $log")
+        }
+        return s
+    }
+
+    private fun makeCurrent(surface: EGLSurface) =
+        require(EGL14.eglMakeCurrent(display, surface, surface, context), "eglMakeCurrent")
+
+    private fun releaseEgl() {
+        if (display == EGL14.EGL_NO_DISPLAY) return
+        if (context != EGL14.EGL_NO_CONTEXT && pbuffer != EGL14.EGL_NO_SURFACE &&
+            EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)
+        ) {
+            if (texture != 0) GLES20.glDeleteTextures(1, intArrayOf(texture), 0)
+            if (program != 0) GLES20.glDeleteProgram(program)
+        }
+        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        if (output != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, output)
+        if (pbuffer != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, pbuffer)
+        if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+        EGL14.eglReleaseThread()
+        EGL14.eglTerminate(display)
+        output = EGL14.EGL_NO_SURFACE; pbuffer = EGL14.EGL_NO_SURFACE
+        context = EGL14.EGL_NO_CONTEXT; display = EGL14.EGL_NO_DISPLAY
+        texture = 0; program = 0
+    }
+
+    private fun require(ok: Boolean, what: String) {
+        if (!ok) throw IllegalStateException("$what failed (EGL 0x${Integer.toHexString(EGL14.eglGetError())})")
+    }
+}

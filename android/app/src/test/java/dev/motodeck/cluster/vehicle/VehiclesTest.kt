@@ -60,9 +60,11 @@ class VehiclesTest {
                 assertTrue("${v.doc} 应链接验证记录", File(repo, v.doc).readText().contains(record.substringAfterLast('/')))
             }
             val vd = v.virtualDisplay
-            assertTrue("${v.title} 虚拟屏 dpi ${vd.dpi}", vd.dpi in DisplaySpec.MIN_DPI..DisplaySpec.MAX_DPI)
-            // 横屏仪表的最短边要够高德用横屏布局，否则竖屏加白边（首驱 4.3 寸曾因 dpi 下限只有 554dp）
-            if (vd.width > vd.height) assertTrue("${v.title} 最短边 ${vd.smallestWidthDp}dp", vd.smallestWidthDp >= DisplaySpec.LANDSCAPE_MAP_DP)
+            val clusterDpi = DisplaySpec.clusterDpi(v.video.width, v.video.height, v.layoutDpi)
+            assertTrue("${v.title} 仪表等效 dpi $clusterDpi", clusterDpi in DisplaySpec.MIN_DPI..DisplaySpec.MAX_DPI)
+            assertEquals("${v.title} 虚拟屏 dpi 应等于手机 dpi", DisplaySpec.hostDpi, vd.dpi)
+            // 横屏仪表的最短边不能小到高德横屏界面拥挤（440dp 起文字被截断，2026-12-10 实测）
+            if (vd.width > vd.height) assertTrue("${v.title} 最短边 ${vd.smallestWidthDp}dp", vd.smallestWidthDp >= DisplaySpec.CROWDED_SW_DP)
         }
     }
 

@@ -93,21 +93,31 @@ object QuickApps {
 
     fun modeOf(pkg: String): LandscapeMode = find(pkg)?.mode ?: LandscapeMode.AUTO
 
-    /** 系统有这个兼容开关（Android 16 起），且这块屏是横向大屏时，横屏铺满才有意义。 */
-    fun landscapeAvailable(spec: DisplaySpec): Boolean =
+    /**
+     * 横屏仪表上「横屏铺满」设置才有意义：它决定要不要对该应用做破局（[wantsBreakoutPulse]），
+     * 以及（屏够大时）要不要打开系统的兼容开关（[wantsCompat]）。
+     */
+    fun landscapeAvailable(spec: DisplaySpec): Boolean = spec.width > spec.height
+
+    /**
+     * 系统横屏兼容开关能不能生效：Android 16 起、且最短边 ≥ 600dp。按现在的规则（最短边 526dp）横屏仪表达不到，
+     * 自动模式下就不打开它（打开会让系统结束该应用一次，却没有效果）。只有竖屏界面的应用在 720dp 时开了开关也照样是竖条（2026-12-10 实测）。
+     */
+    fun compatEffective(spec: DisplaySpec): Boolean =
         Build.VERSION.SDK_INT >= 36 && spec.width > spec.height && spec.smallestWidthDp >= DisplaySpec.LARGE_SCREEN_DP
 
     /**
-     * 已知具备平板/大屏横屏布局、且会因 1.22 letterbox 裁切陷入竖屏死锁的应用白名单（白皮书 6.2）。
-     * 其余应用在「自动」模式下不触发高 dp 破局脉冲，避免没有横屏布局的纯竖屏应用出现无意义闪烁；
-     * 如遇到未收录的同类应用，可在快捷应用中长按将其横屏铺满设为「总是」以启用破局脉冲。
+     * 已实测有横屏布局、但冷启动或从手机切过来时会卡在竖条 letterbox 的应用白名单（白皮书 6.2）。
+     * 其余应用在「自动」模式下不做破局，避免没有横屏布局的纯竖屏应用出现无意义闪烁；
+     * 遇到未收录的同类应用，可在快捷应用中长按把横屏铺满设为「总是」。
      */
     val LETTERBOX_BREAKOUT_PACKAGES = setOf(
         "com.autonavi.minimap", // 高德地图
+        "com.baidu.BaiduMap", // 百度地图：冷启动直接横屏，从手机切过来会竖条（2026-12-10 实测）
     )
 
     /**
-     * 在 [spec] 横屏虚拟屏上是否允许对 [pkg] 执行高 dp 瞬时破局脉冲：
+     * 在 [spec] 横屏虚拟屏上是否允许对 [pkg] 做破局脉冲：
      * - 「关闭」：不脉冲
      * - 「总是」：允许脉冲（用户显式要求横屏铺满）
      * - 「自动」：仅白名单应用允许脉冲，避免纯竖屏应用出现闪烁
@@ -122,11 +132,11 @@ object QuickApps {
     }
 
     /**
-     * 在 [spec] 这块屏上打开 [pkg] 前是否要打开兼容开关。自动 = 横向大屏就打开：
+     * 在 [spec] 这块屏上打开 [pkg] 前是否要打开兼容开关。自动 = 开关能生效（[compatEffective]）就打开：
      * 判断"这个应用不开就铺不满"做不到可靠检测，开关只在大屏上生效、已开着就跳过，所以统一打开。
      */
     fun wantsCompat(pkg: String, spec: DisplaySpec): Boolean = when (modeOf(pkg)) {
-        LandscapeMode.AUTO -> landscapeAvailable(spec)
+        LandscapeMode.AUTO -> compatEffective(spec)
         LandscapeMode.ALWAYS -> Build.VERSION.SDK_INT >= 36
         LandscapeMode.OFF -> false
     }

@@ -3,10 +3,13 @@
 package dev.motodeck.session
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.hardware.HardwareBuffer
 import android.media.ImageReader
-import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -19,25 +22,29 @@ import dev.motodeck.launch.AppLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 一块虚拟屏：App 建 ImageReader，把它的 Surface 交给守护进程建屏（白皮书第 5 节），
- * 帧直接进本进程。用于手机端预览，以及（[captureFrames] 打开时）供仪表编码器取最新一帧。
+ * 一块虚拟屏（白皮书第 5 节）：守护进程把虚拟屏画进 [GlScaler] 的输入 Surface（逻辑尺寸），
+ * GPU 缩放到输出尺寸后进本进程的 ImageReader。用于手机端预览，以及（[captureFrames] 打开时）供仪表编码器取最新一帧。
+ * [width]×[height]/[dpi] 是应用看到的屏幕，注入坐标也按它；帧和预览是 [DisplaySpec.outWidth]×[DisplaySpec.outHeight]。
  */
-class DisplaySession(width: Int, height: Int, dpi: Int) {
-    @Volatile var width = width
+class DisplaySession(initial: DisplaySpec) {
+    @Volatile var width = initial.width
         private set
-    @Volatile var height = height
+    @Volatile var height = initial.height
         private set
-    @Volatile var dpi = dpi
+    @Volatile var dpi = initial.dpi
         private set
     data class Stats(val frames: Long, val fps: Float)
 
     private val thread = HandlerThread("vd-frames").apply { start() }
+    private val handler = Handler(thread.looper)
+    private val scaler: GlScaler = onFrameThread { GlScaler(handler, initial.width, initial.height) }
     // 强引用：ImageReader 被 GC 会导致 BufferQueue abandoned、停帧（验证中踩过）
-    @Volatile private var reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+    @Volatile private var reader = newReader(initial.outWidth, initial.outHeight)
     private val injectExecutor = Executors.newSingleThreadExecutor()
     private val frames = AtomicLong()
     private var lastPreviewAt = 0L
@@ -48,11 +55,16 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
         private set
 
     @Volatile private var lastPackage: String? = null
-    @Volatile private var lastLandscape = false
     private val breakoutGen = AtomicLong()
     private var pulsing = false
+    /** 破局两次都没解开的应用（多半没有横屏布局）：本次会话不再对它脉冲，免得每次切过来都闪一下。 */
+    private val breakoutGaveUp = HashSet<String>()
+    /** 破局脉冲期间冻结在上一帧横屏画面并盖上提示（[freezeWithNotice]），不让仪表和预览看到画面翻转。 */
+    @Volatile private var frozen = false
+    /** 哪一轮破局冻结的画面：旧一轮的检查结束时不能解冻新一轮的。 */
+    @Volatile private var frozenGen = -1L
 
-    private val _spec = MutableStateFlow(DisplaySpec(width, height, dpi))
+    private val _spec = MutableStateFlow(initial)
     /** 虚拟屏当前尺寸与 dpi；[resize] 时更新，供预览区与快捷应用栏实时同步比例。 */
     val specState: StateFlow<DisplaySpec> = _spec.asStateFlow()
     val spec: DisplaySpec get() = _spec.value
@@ -86,9 +98,25 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
 
     /** 建屏（只建一次，之后用 [resize] 调尺寸、用 [launch] 切应用）。 */
     fun create() {
-        reader.setOnImageAvailableListener({ r -> onFrame(r) }, Handler(thread.looper))
-        displayId = DaemonClient.require().createDisplay("main", width, height, dpi, reader.surface)
-        AppLog.i("虚拟屏 $displayId 已建（${width}x$height/$dpi）")
+        val out = spec
+        reader.setOnImageAvailableListener({ r -> onFrame(r) }, handler)
+        onFrameThread { scaler.setOutput(reader.surface, out.outWidth, out.outHeight) }
+        displayId = DaemonClient.require().createDisplay("main", width, height, dpi, scaler.inputSurface)
+        AppLog.i("虚拟屏 $displayId 已建（${width}x$height/$dpi，输出 ${out.outWidth}x${out.outHeight}）")
+    }
+
+    private fun newReader(w: Int, h: Int): ImageReader = ImageReader.newInstance(
+        w, h, PixelFormat.RGBA_8888, 3, HardwareBuffer.USAGE_CPU_READ_OFTEN or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
+    )
+
+    /** 在出帧线程上同步执行（GL 上下文和 ImageReader 都属于这个线程）。 */
+    private fun <T> onFrameThread(block: () -> T): T {
+        if (Thread.currentThread() === thread) return block()
+        val latch = CountDownLatch(1)
+        var result: Result<T>? = null
+        if (!handler.post { result = runCatching(block); latch.countDown() }) throw IllegalStateException("出帧线程已结束")
+        latch.await()
+        return result!!.getOrThrow()
     }
 
     /**
@@ -102,7 +130,6 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
         restoreIfPulsing()
         AppLog.i("启动 $component：" + d.startActivity(displayId, component))
         lastPackage = pkg
-        lastLandscape = landscape
         if (shouldBreakout()) {
             scheduleBreakoutCheck()
         } else {
@@ -121,6 +148,7 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
                 fpsWindowStart = now; fpsWindowFrames = 0
             }
             // 用这一帧自己的尺寸：调整尺寸（resize）前后可能还有旧尺寸的帧
+            if (frozen) return
             val w = it.width
             val h = it.height
             val plane = it.planes[0]
@@ -157,64 +185,110 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
     }
 
     /**
-     * 调整虚拟屏尺寸而不重建：换一个新尺寸的 ImageReader 交给守护进程，再改屏的尺寸和 dpi。
-     * 屏上的应用不会被关掉，只会收到一次配置变化（例如仪表协商出的尺寸与车辆配置不同时）。
+     * 调整虚拟屏而不重建。逻辑尺寸变了就改屏的尺寸（dpi 正常情况下不变，见 [DisplaySpec.hostDpi]）；
+     * 输出尺寸变了就换一个新尺寸的 ImageReader（例如仪表协商出的尺寸与车辆配置不同）。屏上的应用不会被关掉。
      */
     @Synchronized
-    fun resize(newWidth: Int, newHeight: Int, newDpi: Int) {
+    fun resize(target: DisplaySpec) {
         if (displayId < 0) return
-        if (newWidth == width && newHeight == height && newDpi == dpi) {
-            if (pulsing) {
-                breakoutGen.incrementAndGet()
-                runCatching { DaemonClient.get()?.resizeDisplay(displayId, width, height, dpi) }
-                pulsing = false
-            }
+        val old = spec
+        if (target == old) {
+            if (pulsing) restoreIfPulsing()
             return
         }
         breakoutGen.incrementAndGet()
-        pulsing = false
-        val d = DaemonClient.require()
-        val next = ImageReader.newInstance(newWidth, newHeight, PixelFormat.RGBA_8888, 3)
-        next.setOnImageAvailableListener({ r -> onFrame(r) }, Handler(thread.looper))
-        d.setDisplaySurface(displayId, next.surface)
-        d.resizeDisplay(displayId, newWidth, newHeight, newDpi)
-        val old = reader
-        reader = next
-        width = newWidth; height = newHeight; dpi = newDpi
-        _spec.value = DisplaySpec(newWidth, newHeight, newDpi)
-        // 旧的 ImageReader 必须在出帧线程上关：onFrame 可能正在从它的缓冲区拷像素，
-        // 在别的线程 close 会把这块内存释放掉，拷贝读到已释放内存直接崩溃（SIGSEGV，整个 App 退出、虚拟屏跟着没了）
-        Handler(thread.looper).post {
-            old.setOnImageAvailableListener(null, null)
-            old.close()
+        if (pulsing) {
+            pulsing = false
+            unfreeze()
         }
-        AppLog.i("虚拟屏 $displayId 调整为 ${newWidth}x$newHeight/$newDpi")
+        val d = DaemonClient.require()
+        if (target.outWidth != old.outWidth || target.outHeight != old.outHeight) {
+            val next = newReader(target.outWidth, target.outHeight)
+            next.setOnImageAvailableListener({ r -> onFrame(r) }, handler)
+            val previous = reader
+            onFrameThread {
+                scaler.setOutput(next.surface, target.outWidth, target.outHeight)
+                // 旧的 ImageReader 必须在出帧线程上关：onFrame 可能正在从它的缓冲区拷像素，
+                // 在别的线程 close 会把这块内存释放掉，拷贝读到已释放内存直接崩溃（SIGSEGV，整个 App 退出、虚拟屏跟着没了）
+                previous.setOnImageAvailableListener(null, null)
+                previous.close()
+            }
+            reader = next
+        }
+        if (target.width != old.width || target.height != old.height || target.dpi != old.dpi) {
+            scaler.setInputSize(target.width, target.height)
+            d.resizeDisplay(displayId, target.width, target.height, target.dpi)
+        }
+        width = target.width; height = target.height; dpi = target.dpi
+        _spec.value = target
+        AppLog.i("虚拟屏 $displayId 调整为 ${target.width}x${target.height}/${target.dpi}，输出 ${target.outWidth}x${target.outHeight}")
         if (shouldBreakout()) scheduleBreakoutCheck()
     }
 
-    /** 仅对白名单应用（自动模式）或用户显式设为「总是」的应用启用破局脉冲，避免纯竖屏应用无意义闪烁。 */
+    /**
+     * 仅对白名单应用（自动模式）或用户显式设为「总是」的应用启用破局脉冲，避免纯竖屏应用无意义闪烁；
+     * 本次会话里破局失败过的应用也不再脉冲（[breakoutGaveUp]）。
+     */
     private fun shouldBreakout(): Boolean {
         val pkg = lastPackage ?: return false
-        val mode = QuickApps.modeOf(pkg)
-        if (mode == LandscapeMode.OFF) return false
-        if (Build.VERSION.SDK_INT >= 36 && !lastLandscape && mode != LandscapeMode.ALWAYS) return false
-        return QuickApps.wantsBreakoutPulse(pkg, spec, mode)
+        if (synchronized(breakoutGaveUp) { pkg in breakoutGaveUp }) return false
+        return QuickApps.wantsBreakoutPulse(pkg, spec, QuickApps.modeOf(pkg))
     }
 
     @Synchronized
     private fun restoreIfPulsing() {
         if (!pulsing || displayId < 0) return
         breakoutGen.incrementAndGet()
+        scaler.setInputSize(width, height)
         runCatching { DaemonClient.get()?.resizeDisplay(displayId, width, height, dpi) }
         pulsing = false
+        unfreeze()
     }
 
     /**
-     * 破除横屏虚拟屏上的竖条 letterbox 死锁（白皮书 6.2）：
-     * 高德从手机主屏切到虚拟屏，或虚拟屏改尺寸后，可能带着竖屏请求被系统按 1.22 裁成竖条，
-     * 裁后最短边降到 ~590dp（< 686dp），导致高德认为自己在手机上、永不切回横屏。
-     * 检测到 letterbox 时，仅改 dpi 不换 Surface（编码器不重启），瞬时压低 dpi 让最短边 ≥ 880dp，
-     * 触发高德解锁横屏后再恢复原 dpi。正常已铺满的应用不会触发脉冲，零闪烁。
+     * 破局开始前：把当前最后一帧复制一份、压暗并盖上「正在自动调整画面比例…」，作为仪表和预览的画面，
+     * 之后到 [unfreeze] 之前不再更新帧（脉冲期间虚拟屏是竖的，不冻结的话仪表上会看到画面翻转、像出了问题）。
+     */
+    private fun freezeWithNotice() {
+        frozen = true
+        synchronized(frameLock) {
+            val src = frameBitmap ?: return
+            val noticed = src.copy(Bitmap.Config.ARGB_8888, true)
+            drawNotice(noticed)
+            frameBitmap = noticed
+            frameVersion++
+            _preview.value = Frame(noticed.copy(Bitmap.Config.ARGB_8888, false), noticed.width, noticed.height, frames.get())
+        }
+    }
+
+    private fun unfreeze() {
+        frozen = false
+    }
+
+    private fun drawNotice(b: Bitmap) {
+        val c = Canvas(b)
+        c.drawColor(0x8C000000.toInt())
+        val text = BREAKOUT_NOTICE
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            textSize = maxOf(b.height / 11f, 12f)
+            textAlign = Paint.Align.CENTER
+        }
+        val textWidth = paint.measureText(text)
+        val pad = paint.textSize * 0.9f
+        val cx = b.width / 2f
+        val cy = b.height / 2f
+        val box = RectF(cx - textWidth / 2 - pad, cy - paint.textSize * 0.5f - pad * 0.6f, cx + textWidth / 2 + pad, cy + paint.textSize * 0.5f + pad * 0.6f)
+        c.drawRoundRect(box, paint.textSize * 0.6f, paint.textSize * 0.6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6202124.toInt() })
+        c.drawText(text, cx, cy - (paint.descent() + paint.ascent()) / 2, paint)
+    }
+
+    /**
+     * 破除横屏虚拟屏上的竖条 letterbox（白皮书 6.2）：高德等应用冷启动、或从手机主屏切过来时，
+     * 会带着竖屏请求被系统裁成竖条，之后不会自己切回横屏（2026-12-10 实测，百度从手机切过来也会）。
+     * 检测到 letterbox 时做一次「宽高对调」的尺寸脉冲：dpi 不变，约 0.8 秒后换回来，应用就会切到横屏布局。
+     * 只改尺寸不改 dpi，所以正在进行的导航不会被结束（改 dpi 会）；脉冲期间画面冻结并提示（[freezeWithNotice]）。
+     * 已铺满的应用不会触发脉冲。
      */
     private fun scheduleBreakoutCheck() {
         val gen = breakoutGen.incrementAndGet()
@@ -236,40 +310,48 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
             }
         }
         if (!detected) return
-
-        val holdDelays = longArrayOf(650L, 900L)
-        for ((idx, holdMs) in holdDelays.withIndex()) {
-            if (displayId != id || breakoutGen.get() != gen) return
-            val started = synchronized(this) {
-                if (displayId != id || breakoutGen.get() != gen || !shouldBreakout()) return
-                val pulseDpi = DisplaySpec.breakoutDpi(width, height, dpi) ?: return
-                val d = DaemonClient.get() ?: return
-                runCatching {
-                    d.resizeDisplay(id, width, height, pulseDpi)
-                    pulsing = true
-                    AppLog.i("虚拟屏 $id 检测到竖屏 letterbox，瞬时破局脉冲 ${dpi}→${pulseDpi}dpi（${width}x$height）")
-                }.onFailure { AppLog.e("破局脉冲调整 dpi 失败", it) }.isSuccess
-            }
-            if (!started) return
-
-            SystemClock.sleep(holdMs)
-
-            synchronized(this) {
-                if (displayId == id && pulsing) {
-                    runCatching { DaemonClient.get()?.resizeDisplay(id, width, height, dpi) }
-                        .onFailure { AppLog.e("破局脉冲恢复 dpi 失败", it) }
-                    pulsing = false
-                    if (breakoutGen.get() == gen) {
-                        AppLog.i("虚拟屏 $id 破局脉冲恢复为 ${width}x$height/$dpi")
+        val pkg = lastPackage
+        try {
+            for (attempt in 1..MAX_BREAKOUT_ATTEMPTS) {
+                val started = synchronized(this) {
+                    if (displayId != id || breakoutGen.get() != gen || !shouldBreakout()) return
+                    val (pw, ph) = spec.breakoutPulseSize() ?: return
+                    val d = DaemonClient.get() ?: return
+                    if (attempt == 1) { frozenGen = gen; freezeWithNotice() }
+                    runCatching {
+                        scaler.setInputSize(pw, ph)
+                        d.resizeDisplay(id, pw, ph, dpi)
+                        pulsing = true
+                        AppLog.i("虚拟屏 $id 检测到竖屏 letterbox，破局脉冲#$attempt：${width}x$height → ${pw}x$ph（dpi $dpi 不变）")
+                    }.onFailure { AppLog.e("破局脉冲调整尺寸失败", it) }.isSuccess
+                }
+                if (!started) return
+                SystemClock.sleep(PULSE_HOLD_MS)
+                synchronized(this) {
+                    if (displayId == id && pulsing) {
+                        scaler.setInputSize(width, height)
+                        runCatching { DaemonClient.get()?.resizeDisplay(id, width, height, dpi) }
+                            .onFailure { AppLog.e("破局脉冲恢复尺寸失败", it) }
+                        pulsing = false
                     }
                 }
+                if (displayId != id || breakoutGen.get() != gen) return
+                SystemClock.sleep(400L)
+                if (displayId != id || breakoutGen.get() != gen) return
+                val still = runCatching { DaemonClient.get()?.isDisplayLetterboxed(id) == true }.getOrDefault(false)
+                AppLog.i("虚拟屏 $id 破局脉冲#$attempt 结果：letterbox=$still")
+                if (!still) {
+                    // 恢复后系统可能还会送来一两帧旧尺寸的画面，稍等再解冻
+                    SystemClock.sleep(250L)
+                    return
+                }
             }
-            if (displayId != id || breakoutGen.get() != gen) return
-            SystemClock.sleep(400L)
-            if (displayId != id || breakoutGen.get() != gen) return
-            val still = runCatching { DaemonClient.get()?.isDisplayLetterboxed(id) == true }.getOrDefault(false)
-            AppLog.i("虚拟屏 $id 破局脉冲#${idx + 1} 结果：letterbox=$still")
-            if (!still) return
+            if (pkg != null) {
+                synchronized(breakoutGaveUp) { breakoutGaveUp += pkg }
+                AppLog.i("$pkg 破局 $MAX_BREAKOUT_ATTEMPTS 次仍是竖条，可能没有横屏布局，本次投屏不再对它破局")
+            }
+        } finally {
+            synchronized(this) { if (frozenGen == gen && !pulsing) unfreeze() }
         }
     }
 
@@ -325,6 +407,7 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
     fun stop() {
         breakoutGen.incrementAndGet()
         pulsing = false
+        unfreeze()
         val d = DaemonClient.get()
         if (displayId >= 0) runCatching { d?.releaseDisplay(displayId) }.onFailure { AppLog.e("释放屏失败", it) }
         AppLog.i("虚拟屏 $displayId 已结束，共 ${frames.get()} 帧")
@@ -332,7 +415,18 @@ class DisplaySession(width: Int, height: Int, dpi: Int) {
         injectExecutor.shutdown()
         // 同 resize：在出帧线程上关，排在正在处理的那一帧之后
         val r = reader
-        Handler(thread.looper).post { r.setOnImageAvailableListener(null, null); r.close() }
+        handler.post {
+            r.setOnImageAvailableListener(null, null)
+            r.close()
+            scaler.release()
+        }
         thread.quitSafely()
+    }
+
+    companion object {
+        const val BREAKOUT_NOTICE = "正在自动调整画面比例…"
+        /** 宽高对调保持多久再换回来（2026-12-10 实测 0.8 秒一次成功）。 */
+        const val PULSE_HOLD_MS = 800L
+        const val MAX_BREAKOUT_ATTEMPTS = 2
     }
 }

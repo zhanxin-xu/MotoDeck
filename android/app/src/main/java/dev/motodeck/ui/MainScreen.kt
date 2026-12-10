@@ -552,7 +552,7 @@ private fun DockCell(
                         onClick = { menu = false; if (m != mode) onMode(m) },
                     )
                 }
-                if (!landscapeAvailable) Text("当前屏幕不是横向大屏，或系统低于 Android 16", Modifier.padding(horizontal = 12.dp), fontSize = 11.sp, color = Moto.TextDim)
+                if (!landscapeAvailable) Text("当前仪表是竖屏，不需要横屏铺满", Modifier.padding(horizontal = 12.dp), fontSize = 11.sp, color = Moto.TextDim)
                 Text("打开或关闭开关会让该应用重启一次", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 11.sp, color = Moto.TextDim)
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("移除", color = Moto.Red) }, onClick = { menu = false; QuickApps.remove(ctx, pkg) })
