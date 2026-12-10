@@ -172,8 +172,11 @@ public class PairingService extends Service {
         }, "pair").start();
     }
 
+    /** 每条配对通知都带「取消」：常驻通知，以前找弹窗时和超时后没有按钮，用户关不掉。 */
     private Notification.Builder base(String title, String text) {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop = PendingIntent.getService(this, 2,
+                new Intent(this, PairingService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(dev.motodeck.R.drawable.ic_stat_motodeck)
                 .setContentTitle(title)
@@ -181,7 +184,8 @@ public class PairingService extends Service {
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setOnlyAlertOnce(false)
-                .setOngoing(true);
+                .setOngoing(true)
+                .addAction(new Notification.Action.Builder(null, "取消", stop).build());
     }
 
     private Notification waiting(String title, String text) { return base(title, text).build(); }
@@ -198,11 +202,10 @@ public class PairingService extends Service {
                 PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Action act = new Notification.Action.Builder(null, "输入配对码", reply)
                 .addRemoteInput(ri).build();
-        PendingIntent stop = PendingIntent.getService(this, 2,
-                new Intent(this, PairingService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
-        getSystemService(NotificationManager.class).notify(NOTIF_ID,
-                base(title, text).addAction(act)
-                        .addAction(new Notification.Action.Builder(null, "取消", stop).build())
-                        .build());
+        // 「输入配对码」放在「取消」前面（base 已加「取消」）
+        Notification.Builder b = base(title, text);
+        b.setActions(act, new Notification.Action.Builder(null, "取消", PendingIntent.getService(this, 2,
+                new Intent(this, PairingService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)).build());
+        getSystemService(NotificationManager.class).notify(NOTIF_ID, b.build());
     }
 }
