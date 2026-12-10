@@ -67,7 +67,7 @@ public class PairingService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_CODE.equals(action)) {
-            // 调试入口（debug 版 DebugCommandReceiver 转发）：直接给配对码
+            // 配对页的兜底输入框（小窗 / 分屏时用）和 debug 版 DebugCommandReceiver：直接给配对码
             String code = intent.getStringExtra(KEY_CODE);
             if (code != null) onCode(code);
             return START_NOT_STICKY;

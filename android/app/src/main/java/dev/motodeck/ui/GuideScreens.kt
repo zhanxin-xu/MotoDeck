@@ -3,6 +3,7 @@
 package dev.motodeck.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -25,7 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -299,9 +304,12 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
     }
     val stage = progress.stage
     val active = stage != PairingProgress.Stage.IDLE
+    // 进出小窗 / 分屏会触发配置变化，读 LocalConfiguration 让这里跟着重算
+    @Suppress("UNUSED_VARIABLE") val config = LocalConfiguration.current
+    val multiWindow = (ctx as? Activity)?.isInMultiWindowMode == true
     fun start() {
         ctx.startForegroundService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_START))
-        RunChecks.openDevOptions(ctx, "toggle_adb_wireless")
+        RunChecks.openDevOptions(ctx, "toggle_adb_wireless", adjacent = multiWindow)
     }
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
@@ -325,6 +333,43 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
             })
         }
         if (active) PairStatus(progress, now, ctx)
+        if (active) CodeInput(stage, multiWindow, ctx)
+    }
+}
+
+/**
+ * 兜底输入框：通知里一直没有输入框时，用户把 MotoDeck 开成小窗或和设置分屏，对照系统弹窗在这里输入。
+ * 系统要求配对弹窗一直开着，全屏切回 MotoDeck 弹窗就会关，所以只能小窗 / 分屏时用（App Manager、LADB 同样做法）。
+ * 输入后交给配对服务，端口查找、配对码规整和失败提示都与通知里输入一致。
+ */
+@Composable
+private fun CodeInput(stage: PairingProgress.Stage, multiWindow: Boolean, ctx: Context) {
+    var code by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("也可以在这里输入配对码", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(
+            if (multiWindow) "MotoDeck 已在小窗 / 分屏中。对照系统弹窗上的 6 位数字输入即可。"
+            else "通知里一直没有输入框时用：先把 MotoDeck 开成小窗，或和设置分屏，让系统的配对弹窗和这里同时露出来再输入。全屏切回 MotoDeck 的话，系统弹窗会关掉，配对码也就作废了。",
+            fontSize = 13.sp, color = Moto.TextDim,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = code,
+                onValueChange = { v -> code = v.filter { it.isDigit() }.take(6) },
+                label = { Text("6 位配对码") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false),
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = {
+                    ctx.startService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_CODE).putExtra(PairingService.KEY_CODE, code))
+                    code = ""
+                },
+                enabled = code.length == 6 && stage != PairingProgress.Stage.PAIRING,
+                modifier = Modifier.height(52.dp), shape = RoundedCornerShape(14.dp),
+            ) { Text("配对") }
+        }
     }
 }
 
@@ -350,7 +395,7 @@ private fun PairStatus(progress: PairingProgress.State, now: Long, ctx: Context)
             }
             PairingProgress.Stage.FOUND -> {
                 Text("✓ 已找到配对弹窗", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Green)
-                Text("现在下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字。", fontSize = 14.sp)
+                Text("现在下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字。通知里没有输入框，就用下面的输入框。", fontSize = 14.sp)
                 NoInputTips(ctx)
             }
             PairingProgress.Stage.PAIRING -> {
@@ -360,7 +405,7 @@ private fun PairStatus(progress: PairingProgress.State, now: Long, ctx: Context)
             PairingProgress.Stage.FAILED -> {
                 Text("配对没成功", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Red)
                 progress.message?.let { Text(it, fontSize = 14.sp) }
-                Text("在 MotoDeck 的通知里点「输入配对码」重新输入即可。", fontSize = 13.sp, color = Moto.TextDim)
+                Text("在 MotoDeck 的通知里点「输入配对码」重新输入，或用下面的输入框。", fontSize = 13.sp, color = Moto.TextDim)
                 NoInputTips(ctx)
             }
             PairingProgress.Stage.IDLE -> {}
@@ -389,7 +434,8 @@ private fun NoInputTips(ctx: Context) {
         (if (RunChecks.isXiaomi) "· 小米：设置 → 通知与状态栏（或通知与控制中心）→ 通知样式 改为「原生样式」\n" else "") +
             "· 按钮收在通知下面：点通知右边的展开箭头，或用两指往下拉开通知\n" +
             "· 通知被折叠进「不重要通知」里了：在通知设置里把 MotoDeck 的「配对」通知设为允许横幅、重要\n" +
-            "· 弹窗关了就要重新点「使用配对码配对设备」，配对码也会变",
+            "· 弹窗关了就要重新点「使用配对码配对设备」，配对码也会变\n" +
+            "· 实在没有：把 MotoDeck 开成小窗或和设置分屏，用下面的输入框",
         fontSize = 13.sp, color = Moto.TextDim,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {

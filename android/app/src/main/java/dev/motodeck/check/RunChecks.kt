@@ -385,14 +385,16 @@ object RunChecks {
     }
 
     /** 打开开发者选项并尝试高亮指定开关（例如配对时高亮 `toggle_adb_wireless`）。 */
-    fun openDevOptions(ctx: Context, highlightKey: String? = null) {
-        openList(ctx, listOf(devOptionsIntent(highlightKey), Intent(Settings.ACTION_SETTINGS)))
+    /** @param adjacent MotoDeck 在小窗 / 分屏里时为 true：设置开在旁边，系统配对弹窗和 MotoDeck 能同时看见。 */
+    fun openDevOptions(ctx: Context, highlightKey: String? = null, adjacent: Boolean = false) {
+        openList(ctx, listOf(devOptionsIntent(highlightKey), Intent(Settings.ACTION_SETTINGS)),
+            if (adjacent) Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT else 0)
     }
 
     /** 打开系统页面；对设置类页面加 CLEAR_TASK，避免系统把后台停留在上一页的旧设置栈拉回前台。 */
     fun open(ctx: Context, intent: Intent) = openList(ctx, listOf(intent, Intent(Settings.ACTION_SETTINGS)))
 
-    private fun openList(ctx: Context, intents: List<Intent>) {
+    private fun openList(ctx: Context, intents: List<Intent>, extraFlags: Int = 0) {
         for (raw in intents) {
             try {
                 val i = Intent(raw)
@@ -400,7 +402,7 @@ object RunChecks {
                 if (isSystemDialog) {
                     if (ctx !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 } else {
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or extraFlags)
                 }
                 ctx.startActivity(i)
                 return
