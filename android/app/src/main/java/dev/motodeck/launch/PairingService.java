@@ -14,6 +14,8 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.SystemClock;
 
+import dev.motodeck.launch.PairingProgress.Failure;
+import dev.motodeck.launch.PairingProgress.Stage;
 import dev.motodeck.ui.MainActivity;
 
 import java.util.ArrayList;
@@ -22,6 +24,7 @@ import java.util.List;
 /**
  * 配对：系统「使用配对码配对设备」弹窗必须一直开着，切走就会关闭，
  * 所以由前台服务在后台用 mDNS 找配对端口，并在通知里放一个输入框收配对码（与 Shizuku 的做法相同）。
+ * 进度同步到 {@link PairingProgress}，配对页按阶段给出说明和卡住时的处理办法。
  */
 public class PairingService extends Service {
     public static final String ACTION_START = "dev.motodeck.PAIR_START";
@@ -31,12 +34,21 @@ public class PairingService extends Service {
     private static final String CHANNEL = "pairing";
     public static final String KEY_CODE = "code";
     private static final int NOTIF_ID = 1;
+    /** 找到配对端口前通知的说明：讲清楚这时还没有输入框是正常的。 */
+    private static final String SEARCH_HINT = "到「无线调试」页面点「使用配对码配对设备」，弹窗保持打开。找到弹窗后，这里会出现「输入配对码」按钮";
+    /** 找到后通知的说明。 */
+    private static final String INPUT_HINT = "点下方「输入配对码」，填系统弹窗上的 6 位数字。看不到按钮就展开这条通知；还是没有，回到 MotoDeck 看办法";
 
     private final List<Integer> pairingPorts = new ArrayList<>();
     private volatile boolean discovering;
     private volatile boolean paired;
 
     @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public void onDestroy() {
+        PairingProgress.set(Stage.IDLE);
+        super.onDestroy();
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -49,6 +61,7 @@ public class PairingService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : intent.getAction();
         if (ACTION_STOP.equals(action)) {
+            PairingProgress.set(Stage.IDLE);
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return START_NOT_STICKY;
@@ -56,23 +69,26 @@ public class PairingService extends Service {
         if (ACTION_CODE.equals(action)) {
             // 调试入口（debug 版 DebugCommandReceiver 转发）：直接给配对码
             String code = intent.getStringExtra(KEY_CODE);
-            if (code != null) onCode(code.trim());
+            if (code != null) onCode(code);
             return START_NOT_STICKY;
         }
         if (ACTION_REPLY.equals(action)) {
             Bundle in = RemoteInput.getResultsFromIntent(intent);
             CharSequence code = in == null ? null : in.getCharSequence(KEY_CODE);
-            if (code != null) onCode(code.toString().trim());
+            if (code != null) onCode(code.toString());
             return START_NOT_STICKY;
         }
-        startForeground(NOTIF_ID, waiting("正在寻找配对端口…", "打开「开发者选项 → 无线调试 → 使用配对码配对设备」，保持该弹窗不要关闭"),
+        startForeground(NOTIF_ID, waiting("正在找系统的配对弹窗…", SEARCH_HINT),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         paired = false;
-        startDiscovery();
+        synchronized (pairingPorts) { pairingPorts.clear(); }
+        startDiscovery(null);
         return START_NOT_STICKY;
     }
 
-    private void startDiscovery() {
+    /** @param note 重新寻找的原因（如上次连不上弹窗），显示在配对页上；首次寻找为 null。 */
+    private void startDiscovery(String note) {
+        PairingProgress.set(Stage.SEARCHING, note);
         if (discovering) return;
         discovering = true;
         new Thread(() -> {
@@ -83,13 +99,15 @@ public class PairingService extends Service {
                     if (!ports.isEmpty()) {
                         synchronized (pairingPorts) { pairingPorts.clear(); pairingPorts.addAll(ports); }
                         AppLog.i("找到配对端口 " + ports + "，等待在通知里输入配对码");
-                        notifyInput("已找到配对端口 " + ports.get(0), "在下方输入系统弹窗里的 6 位配对码（看不到输入框：设置 → 通知与控制中心 → 通知样式 改为「原生样式」）");
+                        PairingProgress.set(Stage.FOUND);
+                        notifyInput("已找到配对弹窗，请输入配对码", INPUT_HINT);
                         return;
                     }
                 }
                 if (!paired) {
                     AppLog.i("5 分钟内未找到配对端口，已停止");
-                    notifyText("未找到配对端口", "请确认已打开「使用配对码配对设备」弹窗后重新开始");
+                    PairingProgress.set(Stage.NOT_FOUND);
+                    notifyText("没找到系统的配对弹窗", "已停止寻找。回到 MotoDeck 查看处理办法，再点「重新开始」");
                 }
             } finally {
                 discovering = false;
@@ -97,19 +115,30 @@ public class PairingService extends Service {
         }, "pair-mdns").start();
     }
 
-    private void onCode(String code) {
+    private void onCode(String input) {
+        String code = PairingProgress.normalizeCode(input);
+        if (code == null) {
+            AppLog.i("配对码格式不对（不是 6 位数字），未尝试配对");
+            String msg = "配对码是 6 位数字，请对照系统弹窗重新输入";
+            PairingProgress.set(Stage.FAILED, msg);
+            notifyInput("请重新输入配对码", msg);
+            return;
+        }
+        PairingProgress.set(Stage.PAIRING);
         notifyText("正在配对…", "配对码 " + code);
         new Thread(() -> {
             List<Integer> ports;
             synchronized (pairingPorts) { ports = new ArrayList<>(pairingPorts); }
             if (ports.isEmpty()) ports = AdbMdns.discoverPorts(this, AdbMdns.PAIRING, 8_000);
             Exception last = null;
+            boolean refused = false;
             for (int port : ports) {
                 try {
                     AppLog.i("尝试配对 127.0.0.1:" + port);
                     boolean ok = MotoAdbManager.get(this).pair("127.0.0.1", port, code);
                     if (ok) {
                         paired = true;
+                        PairingProgress.set(Stage.IDLE);
                         Pairing.onPairingSucceeded(this);
                         AppLog.i("✅ 配对成功（端口 " + port + "）。系统「已配对的设备」里应出现 MotoDeck");
                         notifyText("配对成功，点此返回", "回到 MotoDeck 会自动启动后台服务");
@@ -119,13 +148,27 @@ public class PairingService extends Service {
                         return;
                     }
                     AppLog.i("配对返回失败（端口 " + port + "）");
+                    refused = true;
                 } catch (Exception e) {
                     last = e;
                     AppLog.e("配对异常（端口 " + port + "）", e);
                 }
             }
-            notifyInput("配对失败", (last == null ? "配对码可能不对" : last.getClass().getSimpleName()) + "，可重新输入；如弹窗已关闭请重新打开");
-            startDiscovery();
+            // 任何一个端口明确拒绝了配对码，就按配对码不对处理；否则看异常
+            Failure f = ports.isEmpty() ? Failure.DIALOG_CLOSED
+                    : refused ? Failure.WRONG_CODE : PairingProgress.classify(last);
+            String msg = PairingProgress.failureMessage(f);
+            AppLog.i("配对失败：" + f);
+            if (f == Failure.DIALOG_CLOSED) {
+                // 弹窗关了：端口作废，重新找新弹窗
+                synchronized (pairingPorts) { pairingPorts.clear(); }
+                notifyText("正在找系统的配对弹窗…", msg);
+                startDiscovery(msg);
+            } else {
+                // 弹窗还开着：留在输入状态，直接重输（以前这里会立刻重新搜索，失败提示马上被「已找到」盖掉）
+                PairingProgress.set(Stage.FAILED, msg);
+                notifyInput("配对没成功，请重新输入", msg);
+            }
         }, "pair").start();
     }
 

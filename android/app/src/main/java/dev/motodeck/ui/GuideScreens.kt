@@ -51,6 +51,7 @@ import dev.motodeck.launch.AppLog
 import dev.motodeck.launch.DebugToggles
 import dev.motodeck.launch.Launcher
 import dev.motodeck.launch.Pairing
+import dev.motodeck.launch.PairingProgress
 import dev.motodeck.launch.PairingService
 import dev.motodeck.launch.WifiState
 import kotlinx.coroutines.delay
@@ -273,7 +274,8 @@ private fun CheckRow(item: RunChecks.Item, guide: Boolean, onAction: () -> Unit,
 
 /**
  * A2 配对（交互设计 4.4）：先发配对通知（后台开始找配对端口），再跳开发者选项；在通知里输完配对码自动回来。
- * 引导时已经配对过就直接跳过。
+ * 页面按 [PairingProgress] 的阶段说明现在该做什么：还在找弹窗时通知里没有输入框是正常的；
+ * 找了一阵还没找到、找到了但通知里没输入框、配对码不对，各给出处理办法。引导时已经配对过就直接跳过。
  */
 @Composable
 fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
@@ -281,45 +283,121 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
     BackHandler(onBack = onBack)
     val enteredAt = remember { android.os.SystemClock.elapsedRealtime() }
     val pairedAt by Pairing.pairedAt.collectAsState()
-    var started by remember { mutableStateOf(false) }
+    val progress by PairingProgress.state.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose {} }
     val wifi = remember(tick) { WifiState.isConnected(ctx) }
     LaunchedEffect(Unit) { if (guide && Pairing.isPaired(ctx)) onPaired() }
     LaunchedEffect(pairedAt) { if (pairedAt > enteredAt) onPaired() }
+    // 还在找弹窗时每秒刷新，找了一阵（SLOW_SEARCH_MS）还没找到就把处理办法摆出来
+    var now by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(progress) {
+        while (progress.stage == PairingProgress.Stage.SEARCHING) {
+            now = android.os.SystemClock.elapsedRealtime()
+            delay(1000)
+        }
+    }
+    val stage = progress.stage
+    val active = stage != PairingProgress.Stage.IDLE
+    fun start() {
+        ctx.startForegroundService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_START))
+        RunChecks.openDevOptions(ctx, "toggle_adb_wireless")
+    }
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TopBar(if (guide) "第 2 步 · 配对" else "重新配对", onBack)
-        Text("让 MotoDeck 连上本机的调试服务。一部手机只做一次，约 1 分钟。", fontSize = 14.sp, color = Moto.TextDim)
+        Text("让 MotoDeck 连上本机的调试服务。一部手机只做一次，约 1 分钟。点「开始配对」会打开开发者选项，然后：", fontSize = 14.sp, color = Moto.TextDim)
         listOf(
-            "打开「无线调试」",
-            "点「使用配对码配对设备」，弹窗不要关",
-            "下拉通知栏，在 MotoDeck 的通知里输入弹窗上的 6 位配对码",
+            "点「无线调试」这几个字，进入它的页面，打开开关（只拨列表里右边的开关不够，要点进去）",
+            "在这个页面点「使用配对码配对设备」，会弹出 6 位配对码，弹窗不要关",
+            "下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字",
         ).forEachIndexed { i, s -> Text("${i + 1}. $s", fontSize = 16.sp) }
         if (!wifi) Text("请先连上 Wi‑Fi：系统只在连着 Wi‑Fi 时允许打开无线调试。", fontSize = 14.sp, color = Moto.Yellow)
         Button(
-            onClick = {
-                started = true
-                ctx.startForegroundService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_START))
-                RunChecks.openDevOptions(ctx, "toggle_adb_wireless")
-            },
+            onClick = { start() },
             enabled = wifi, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
-        ) { Text(if (started) "再打开一次开发者选项" else "开始配对") }
-        if (started) {
-            Text("正在等你在通知里输入配对码…", fontSize = 14.sp, color = Moto.TextDim)
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+        ) {
+            Text(when (stage) {
+                PairingProgress.Stage.IDLE -> "开始配对"
+                PairingProgress.Stage.NOT_FOUND -> "重新开始"
+                else -> "再打开一次开发者选项"
+            })
         }
-        Text("通知里没有输入框？", fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
-        Text(
-            (if (RunChecks.isXiaomi) "· 小米：设置 → 通知与状态栏（或通知与控制中心）→ 通知样式 改为「原生样式」\n" else "") +
-                "· 部分系统要长按或下拉展开通知才出现输入框\n· 保持配对码弹窗不要关，关了要重新点「使用配对码配对设备」",
-            fontSize = 13.sp, color = Moto.TextDim,
-        )
-        if (started && RunChecks.isXiaomi) Link("没有输入框，去改通知样式") {
+        if (active) PairStatus(progress, now, ctx)
+    }
+}
+
+/** 找了这么久还没找到系统弹窗，就显示处理办法。 */
+private const val SLOW_SEARCH_MS = 20_000L
+
+@Composable
+private fun PairStatus(progress: PairingProgress.State, now: Long, ctx: Context) {
+    val stage = progress.stage
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (stage) {
+            PairingProgress.Stage.SEARCHING -> {
+                Text("正在找系统的配对弹窗…", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("找到之前，MotoDeck 的通知里还没有输入框，这是正常的。", fontSize = 13.sp, color = Moto.TextDim)
+                progress.message?.let { Text(it, fontSize = 13.sp, color = Moto.Yellow) }
+                if (now - progress.since >= SLOW_SEARCH_MS) NotFoundTips(ctx)
+            }
+            PairingProgress.Stage.NOT_FOUND -> {
+                Text("5 分钟内没找到系统的配对弹窗，已停止寻找", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Red)
+                NotFoundTips(ctx)
+                Text("处理好后点上面的「重新开始」。", fontSize = 13.sp, color = Moto.TextDim)
+            }
+            PairingProgress.Stage.FOUND -> {
+                Text("✓ 已找到配对弹窗", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Green)
+                Text("现在下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字。", fontSize = 14.sp)
+                NoInputTips(ctx)
+            }
+            PairingProgress.Stage.PAIRING -> {
+                Text("正在配对…", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            PairingProgress.Stage.FAILED -> {
+                Text("配对没成功", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Red)
+                progress.message?.let { Text(it, fontSize = 14.sp) }
+                Text("在 MotoDeck 的通知里点「输入配对码」重新输入即可。", fontSize = 13.sp, color = Moto.TextDim)
+                NoInputTips(ctx)
+            }
+            PairingProgress.Stage.IDLE -> {}
+        }
+    }
+}
+
+/** 一直找不到系统弹窗时的处理办法（Shizuku 手册「一直显示正在搜索配对服务」同类问题）。 */
+@Composable
+private fun NotFoundTips(ctx: Context) {
+    Text("一直找不到？依次试试：", fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
+    Text(
+        "· 确认已经点进「无线调试」页面，并点了「使用配对码配对设备」，6 位配对码的弹窗还开着\n" +
+            "· 把「无线调试」开关关掉再打开，再点一次「使用配对码配对设备」\n" +
+            "· 允许 MotoDeck 在后台运行：很多手机会断开后台 App 的网络，MotoDeck 就找不到弹窗。vivo、OPPO 等手机还要在电池设置里允许 MotoDeck「后台高耗电」",
+        fontSize = 13.sp, color = Moto.TextDim,
+    )
+    Link("去设置后台运行") { RunChecks.openFor(ctx, RunChecks.Id.BATTERY) }
+}
+
+/** 找到弹窗了，但通知里看不到输入框时的处理办法。 */
+@Composable
+private fun NoInputTips(ctx: Context) {
+    Text("通知里没有「输入配对码」？", fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
+    Text(
+        (if (RunChecks.isXiaomi) "· 小米：设置 → 通知与状态栏（或通知与控制中心）→ 通知样式 改为「原生样式」\n" else "") +
+            "· 按钮收在通知下面：点通知右边的展开箭头，或用两指往下拉开通知\n" +
+            "· 通知被折叠进「不重要通知」里了：在通知设置里把 MotoDeck 的「配对」通知设为允许横幅、重要\n" +
+            "· 弹窗关了就要重新点「使用配对码配对设备」，配对码也会变",
+        fontSize = 13.sp, color = Moto.TextDim,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (RunChecks.isXiaomi) Link("去改通知样式") {
             RunChecks.revoke(ctx, RunChecks.Id.MIUI_NOTIF_STYLE, "用户反馈通知里没有输入框")
             RunChecks.openFor(ctx, RunChecks.Id.MIUI_NOTIF_STYLE)
         }
+        Link("MotoDeck 通知设置") { RunChecks.openFor(ctx, RunChecks.Id.NOTIFICATIONS) }
     }
 }
 
