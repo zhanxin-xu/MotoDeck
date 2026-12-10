@@ -6,7 +6,7 @@
 
 <p align="center">安卓手机通用的后台投屏方案：把手机上任意 App 投到摩托车 / 电动车仪表上，手机锁屏放兜里照样出画面。</p>
 
-> **状态**：开发中。凯越 450RR 曼岛一代（亿连仪表）已在实车上测试通过，450R 24 款（亿连仪表）由车友实车验证（2026-12-09），其余车型都还**没有上过实车**。目前只在小米 17 Pro（Android 17 / HyperOS 4）一台手机上验证过；投屏协议的单元测试和手机端自测已通过，详见[验证记录](docs/validation/README.md)。
+> **状态**：开发中。目前手机端在小米 17 Pro（Android 17 / HyperOS 4）上验证过。仪表支持情况见[实车验证](#实车验证)，其他测试见[验证记录](docs/validation/README.md)。
 
 ## 为什么做
 
@@ -49,11 +49,20 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 
 ## 下载
 
-预览版安装包在 [Releases](https://github.com/zhanxin-xu/MotoDeck/releases) 页面。预览版只在一台手机、一款车上实测过，请先看发布说明里的已知限制。
+预览版安装包在 [Releases](https://github.com/zhanxin-xu/MotoDeck/releases) 页面。安装前请看发布说明里的已知限制。
 
 ## 支持的车型
 
-已从 CarWithin 移植 PXC（亿连等）、ThinkerRide、九号、首驱、Yunmo、凯越 TCP 六套协议、47 款车型（凯越、本田、春风、无极、升仕、极核、台铃、九号、首驱、摩托莫里尼等）。其中凯越 450RR 曼岛一代、450R 24 款（亿连仪表）已实车验证通过，其余车型都**待实车测试**，在车型列表里标「实验」。完整列表、每款车的参数和来源见[车辆适配说明](docs/vehicles/README.md)。
+目前适配 PXC（亿连等）、ThinkerRide、九号、首驱、Yunmo、凯越 TCP 六套协议、47 款车型。完整列表、各车型参数和来源见[车辆适配说明](docs/vehicles/README.md)。
+
+## 实车验证
+
+| 车型 | 验证情况 |
+|---|---|
+| 凯越 450RR 曼岛一代（亿连仪表） | MotoDeck 实车验证通过，记录了蓝牙配网、出画、持续投屏与结束连接。[验证记录](docs/validation/m2-real-bike-450rr.md) |
+| 凯越 450R 24 款（亿连仪表） | 车友实车验证通过。现有可查记录是在 CarWithin 上完成仪表连接，MotoDeck 的实车日志待补。[验证记录](docs/validation/kove-450r-2024-rider.md) |
+
+其余车型仍待实车验证，在车型列表中标为「实验」。
 
 ## 代价与限制
 
@@ -69,6 +78,11 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 - [Android 工程](android/README.md)：App、守护进程与 Binder 接口
 - [车辆适配说明](docs/vehicles/README.md)：每款车用了哪些参数、为什么、来源与验证状态
 - [技术验证程序](poc/README.md)：验证用的守护进程、探针 App 与 M0 验证 App 源码，以及复现步骤
+
+## 参与贡献
+
+- [贡献指南](CONTRIBUTING.md)：开发环境、代码提交、车型适配和实车记录
+- [安全策略](SECURITY.md)：漏洞报告方式、调试授权和本地投屏的安全注意事项
 
 ## 交流
 
