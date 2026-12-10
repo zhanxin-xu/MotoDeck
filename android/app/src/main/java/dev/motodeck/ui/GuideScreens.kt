@@ -315,6 +315,18 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TopBar(if (guide) "第 2 步 · 配对" else "重新配对", onBack)
+        if (multiWindow) {
+            // 小窗 / 分屏：输入框放最上面，其余收起，小窗里不用滚动
+            CodeInput(stage, ctx)
+            if (stage == PairingProgress.Stage.IDLE || stage == PairingProgress.Stage.NOT_FOUND) {
+                OutlinedButton(onClick = { start() }, enabled = wifi, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                    Text("打开开发者选项（开在旁边）")
+                }
+            }
+            if (!wifi) Text("请先连上 Wi‑Fi：系统只在连着 Wi‑Fi 时允许打开无线调试。", fontSize = 13.sp, color = Moto.Yellow)
+            CompactStatus(progress)
+            return@Column
+        }
         Text("让 MotoDeck 连上本机的调试服务。一部手机只做一次，约 1 分钟。点「开始配对」会打开开发者选项，然后：", fontSize = 14.sp, color = Moto.TextDim)
         listOf(
             "点「无线调试」这几个字，进入它的页面，打开开关（只拨列表里右边的开关不够，要点进去）",
@@ -333,25 +345,49 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
             })
         }
         if (active) PairStatus(progress, now, ctx)
-        if (active) CodeInput(stage, multiWindow, ctx)
+        if (active) SmallWindowSteps()
     }
 }
 
+/** 全屏时的兜底说明：只给步骤，不给输入框（全屏切回来时系统弹窗已经关了，这时输入必然失败）。 */
+@Composable
+private fun SmallWindowSteps() {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("通知里输不了？用小窗输入", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        listOf(
+            "把 MotoDeck 开成小窗，或和设置分屏",
+            "在设置里点「使用配对码配对设备」，让配对码弹窗一直开着。弹窗所在的页面一切走，弹窗就会自己关掉，配对码也跟着作废",
+            "对照弹窗上的 6 位数字，在 MotoDeck 里输入",
+        ).forEachIndexed { i, t -> Text("${i + 1}. $t", fontSize = 14.sp) }
+        Text("开成小窗或分屏后，这里会出现输入框。", fontSize = 13.sp, color = Moto.TextDim)
+    }
+}
+
+/** 小窗 / 分屏里的一行进度。 */
+@Composable
+private fun CompactStatus(progress: PairingProgress.State) {
+    val (text, color) = when (progress.stage) {
+        PairingProgress.Stage.IDLE -> return
+        PairingProgress.Stage.SEARCHING -> (progress.message ?: "正在找系统的配对弹窗…") to Moto.TextDim
+        PairingProgress.Stage.FOUND -> "✓ 已找到配对弹窗" to Moto.Green
+        PairingProgress.Stage.PAIRING -> "正在配对…" to Moto.TextDim
+        PairingProgress.Stage.FAILED -> (progress.message ?: "配对没成功，请重新输入") to Moto.Red
+        PairingProgress.Stage.NOT_FOUND -> "没找到系统的配对弹窗，点上面的按钮重新开始" to Moto.Red
+    }
+    Text(text, fontSize = 13.sp, color = color)
+}
+
 /**
- * 兜底输入框：通知里一直没有输入框时，用户把 MotoDeck 开成小窗或和设置分屏，对照系统弹窗在这里输入。
- * 系统要求配对弹窗一直开着，全屏切回 MotoDeck 弹窗就会关，所以只能小窗 / 分屏时用（App Manager、LADB 同样做法）。
+ * 兜底输入框，只在 MotoDeck 处于小窗 / 分屏时出现：系统要求配对弹窗一直开着，全屏切回 MotoDeck 弹窗就会关，
+ * 那时输入必然失败（App Manager 同样只在多窗口时给输入框）。
  * 输入后交给配对服务，端口查找、配对码规整和失败提示都与通知里输入一致。
  */
 @Composable
-private fun CodeInput(stage: PairingProgress.Stage, multiWindow: Boolean, ctx: Context) {
+private fun CodeInput(stage: PairingProgress.Stage, ctx: Context) {
     var code by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("也可以在这里输入配对码", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        Text(
-            if (multiWindow) "MotoDeck 已在小窗 / 分屏中。对照系统弹窗上的 6 位数字输入即可。"
-            else "通知里一直没有输入框时用：先把 MotoDeck 开成小窗，或和设置分屏，让系统的配对弹窗和这里同时露出来再输入。全屏切回 MotoDeck 的话，系统弹窗会关掉，配对码也就作废了。",
-            fontSize = 13.sp, color = Moto.TextDim,
-        )
+        Text("在这里输入配对码", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text("对照旁边弹窗上的 6 位数字输入。弹窗不见了，就重新点「使用配对码配对设备」，配对码会变。", fontSize = 13.sp, color = Moto.TextDim)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = code,
@@ -363,6 +399,10 @@ private fun CodeInput(stage: PairingProgress.Stage, multiWindow: Boolean, ctx: C
             )
             Button(
                 onClick = {
+                    // 还没开始配对（用户自己打开了系统弹窗）：先启动配对服务，它会去找端口
+                    if (stage == PairingProgress.Stage.IDLE) {
+                        ctx.startForegroundService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_START))
+                    }
                     ctx.startService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_CODE).putExtra(PairingService.KEY_CODE, code))
                     code = ""
                 },
@@ -395,7 +435,7 @@ private fun PairStatus(progress: PairingProgress.State, now: Long, ctx: Context)
             }
             PairingProgress.Stage.FOUND -> {
                 Text("✓ 已找到配对弹窗", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Green)
-                Text("现在下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字。通知里没有输入框，就用下面的输入框。", fontSize = 14.sp)
+                Text("现在下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字。通知里没有输入框，看下面「用小窗输入」。", fontSize = 14.sp)
                 NoInputTips(ctx)
             }
             PairingProgress.Stage.PAIRING -> {
@@ -405,7 +445,7 @@ private fun PairStatus(progress: PairingProgress.State, now: Long, ctx: Context)
             PairingProgress.Stage.FAILED -> {
                 Text("配对没成功", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Moto.Red)
                 progress.message?.let { Text(it, fontSize = 14.sp) }
-                Text("在 MotoDeck 的通知里点「输入配对码」重新输入，或用下面的输入框。", fontSize = 13.sp, color = Moto.TextDim)
+                Text("在 MotoDeck 的通知里点「输入配对码」重新输入，或看下面「用小窗输入」。", fontSize = 13.sp, color = Moto.TextDim)
                 NoInputTips(ctx)
             }
             PairingProgress.Stage.IDLE -> {}
@@ -435,7 +475,7 @@ private fun NoInputTips(ctx: Context) {
             "· 按钮收在通知下面：点通知右边的展开箭头，或用两指往下拉开通知\n" +
             "· 通知被折叠进「不重要通知」里了：在通知设置里把 MotoDeck 的「配对」通知设为允许横幅、重要\n" +
             "· 弹窗关了就要重新点「使用配对码配对设备」，配对码也会变\n" +
-            "· 实在没有：把 MotoDeck 开成小窗或和设置分屏，用下面的输入框",
+            "· 实在没有：看下面「用小窗输入」",
         fontSize = 13.sp, color = Moto.TextDim,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
