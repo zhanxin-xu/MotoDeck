@@ -112,7 +112,10 @@ public class PairingService extends Service {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         paired = false;
         synchronized (pairingPorts) { pairingPorts.clear(); }
-        startDiscovery(currentRound(), null);
+        // 重新开始也算新的一轮：上一轮还在跑的查找、配对不再更新进度和通知
+        int r;
+        synchronized (ROUND_LOCK) { r = ++round; }
+        startDiscovery(r, null);
         return START_NOT_STICKY;
     }
 
@@ -156,9 +159,14 @@ public class PairingService extends Service {
             notifyInput("请重新输入配对码", msg);
             return;
         }
-        PairingProgress.set(Stage.PAIRING);
-        notifyText("正在配对…", "配对码 " + code);
-        int r = currentRound();
+        // 收到配对码就开始新的一轮：还在跑的找弹窗线程（以及上一次还没结束的配对）作废，不会再把「正在配对」
+        // 改回「已找到」、重新弹输入通知（小窗里还没找到弹窗就提交配对码时会这样）。配对线程自己需要时再重新找
+        int r;
+        synchronized (ROUND_LOCK) {
+            r = ++round;
+            PairingProgress.set(Stage.PAIRING);
+            notifyText("正在配对…", "配对码 " + code);
+        }
         new Thread(() -> {
             List<Integer> ports;
             synchronized (pairingPorts) { ports = new ArrayList<>(pairingPorts); }
