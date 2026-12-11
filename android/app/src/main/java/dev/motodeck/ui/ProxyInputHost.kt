@@ -4,8 +4,9 @@ package dev.motodeck.ui
 
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.motodeck.launch.AppLog
@@ -36,6 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 拼音组字由键盘自己的候选栏显示，选定后才同步。键盘上的搜索键让对方执行搜索；收起键盘就结束这次输入。
  * 放在页面最外层，哪个页面的预览触发都一样。
  */
+@OptIn(ExperimentalLayoutApi::class)  // WindowInsets.isImeVisible
 @Composable
 fun ProxyInputHost() {
     val field by ProxyInput.field.collectAsState()
@@ -52,7 +53,8 @@ fun ProxyInputHost() {
     }
     /** 确认过这次输入的键盘弹出来了。之后键盘收起才算用户结束输入。 */
     var keyboardShown by remember(f.serial) { mutableStateOf(false) }
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // 看键盘显没显示，不看它占了底部多高：悬浮键盘不占底部空间，按高度判断会当成没弹出而结束输入
+    val imeVisible = WindowInsets.isImeVisible
     val imeVisibleNow by rememberUpdatedState(imeVisible)
     val end: () -> Unit = {
         imm.hideSoftInputFromWindow(edit.windowToken, 0)
