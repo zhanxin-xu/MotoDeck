@@ -6,7 +6,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -304,6 +303,11 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
             delay(1000)
         }
     }
+    var tutorial by remember { mutableStateOf(false) }
+    if (tutorial) {
+        PairingTutorial(onBack = { tutorial = false })
+        return
+    }
     val stage = progress.stage
     val active = stage != PairingProgress.Stage.IDLE
     // 进出小窗 / 分屏会触发配置变化，读 LocalConfiguration 让这里跟着重算
@@ -334,9 +338,7 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
             "在这个页面点「使用配对码配对设备」（小米叫「输入配对码配对设备」），会弹出 6 位配对码，弹窗不要关",
             "下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字",
         ).forEachIndexed { i, s -> Text("${i + 1}. $s", fontSize = 16.sp) }
-        Link("看图文教程（每一步都有截图）") {
-            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PAIRING_GUIDE_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        }
+        Link("看图文教程（每一步都有截图）") { tutorial = true }
         if (!wifi) Text("请先连上 Wi‑Fi：系统只在连着 Wi‑Fi 时允许打开无线调试。", fontSize = 14.sp, color = Moto.Yellow)
         Button(
             onClick = { start() },
@@ -429,9 +431,6 @@ private fun CodeInput(progress: PairingProgress.State, ctx: Context) {
         CompactStatus(progress)
     }
 }
-
-/** 仓库里的图文配对教程。 */
-private const val PAIRING_GUIDE_URL = "$REPO_URL/blob/main/docs/guide/pairing.md"
 
 /** 找了这么久还没找到系统弹窗，就显示处理办法。 */
 private const val SLOW_SEARCH_MS = 20_000L

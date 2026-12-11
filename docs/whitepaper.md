@@ -253,7 +253,7 @@ for i in $(seq 1 50); do pidof motodeck_daemon && break; sleep 0.1; done
 
 首次使用需要做一次配对：在系统"无线调试"里用配对码把 MotoDeck 内置 ADB 客户端的密钥加入信任列表，之后长期有效。配对实现（SPAKE2 + TLS）可参考 Shizuku 或 libadb-android（均为 Apache-2.0）。M0 已验证：配对、自连、拉起与开关恢复全部可行，重启后配对和授权都保留（[验证记录](validation/m0-selflaunch.md)）。
 
-配对流程（用户看的图文教程：[docs/guide/pairing.md](guide/pairing.md)）：
+配对流程（用户看的图文教程：[docs/guide/pairing.md](guide/pairing.md)；App 配对页里的「看图文教程」打开同样内容的内置页面 `ui/PairingTutorial.kt`，截图在打包时取自 `docs/images/pairing/`，不联网也能看）：
 
 - 系统「使用配对码配对设备」弹窗必须一直开着，切走就关、配对码作废。所以由前台服务在后台用 mDNS 找配对端口，找到后在通知里放「输入配对码」输入框（与 Shizuku 相同）。
 - 配对页按进度提示下一步：还在找弹窗时通知里没有输入框是正常的；找了 20 秒还没找到、5 分钟没找到、配对码不对、弹窗已关，各给出处理办法。

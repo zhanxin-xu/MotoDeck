@@ -66,6 +66,10 @@ android {
             if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
         }
     }
+    // 图文配对教程的截图直接取文档目录里的同一批文件，App 内离线显示（ui/PairingTutorial.kt）
+    sourceSets.getByName("main") {
+        assets.srcDir("../../docs/images/pairing")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
