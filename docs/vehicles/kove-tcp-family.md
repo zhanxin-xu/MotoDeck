@@ -74,4 +74,4 @@
   - H.264 Main 640×352 30fps：输出 119 帧，关键帧 8 个，首帧带 SPS / PPS / IDR。
   - H.264 Main 592×800 30fps：输出 119 帧，关键帧 8 个，首帧带 SPS / PPS / IDR。
 - 画面方向（每次先结束高德再冷启动）：450RR 曼岛二代横屏铺满；800X 硬汉是竖屏尺寸（与 CarWithin 一致），高德用手机竖屏布局。
-- **没有在 MotoDeck 上实车测试**。CarWithin 记录：曼岛二代原厂仪表 iOS 实车出画（2026-12-02，两段共 20 分 36 秒）；800X 硬汉有贡献者实车出画（CarWithin issue #163）；两款的 Android 版都没有实车记录。
+- MotoDeck：曼岛二代[已验证（用户反馈）](../validation/kove-450rr-man-island-2-owner.md)，800X 硬汉仍待实车验证。CarWithin 记录：曼岛二代原厂仪表 iOS 实车出画（2026-12-02，两段共 20 分 36 秒）；800X 硬汉有贡献者实车出画（CarWithin issue #163）。

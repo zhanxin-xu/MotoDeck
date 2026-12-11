@@ -74,5 +74,5 @@
 | [首驱 6.2 寸仪表车型](shouqu-6-2in.md) | 首驱（H.264 推流） | 仪表 Wi‑Fi：直连 / 热点 | 已移植，待实车测试 |
 | [凯越 625X](kove-625x.md) | Yunmo（TCP / JPEG） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [摩托莫里尼 X-Cape 1200](morini-x-cape-1200.md) | Yunmo（TCP / JPEG） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
-| [凯越 450RR 曼岛二代](kove-450rr-man-island-2.md) | 凯越 TCP（逐 NAL，H.264 Main） | 仪表 Wi‑Fi：热点 / Wi‑Fi 直连 | 已移植，待实车测试 |
+| [凯越 450RR 曼岛二代](kove-450rr-man-island-2.md) | 凯越 TCP（逐 NAL，H.264 Main） | 仪表 Wi‑Fi：热点 / Wi‑Fi 直连 | [已验证（用户反馈）](../validation/kove-450rr-man-island-2-owner.md) |
 | [凯越 800X 硬汉](kove-800x-hard.md) | 凯越 TCP（整帧，H.264 Main） | 仪表 Wi‑Fi：热点 / Wi‑Fi 直连 | 已移植，待实车测试 |

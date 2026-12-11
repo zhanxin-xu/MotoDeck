@@ -494,7 +494,7 @@ flowchart LR
 | 九号 UDP（类 RTP，7 寸再套 KCP，[说明](vehicles/ninebot-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 九号 4.3 寸（JPEG）/ 5 寸 / 7 寸，共 3 款 | 已移植，待实车测试（实验）；车辆蓝牙唤醒未移植 |
 | 首驱（PXC 式控制帧，手机发投屏请求后仪表回连，[说明](vehicles/shouqu-family.md)） | 手机连仪表的 Wi‑Fi 直连或热点 | 首驱 4.3 寸 / 5 寸（H.264、JPEG 两档）/ 6.2 寸，共 4 款 | 已移植，待实车测试（实验） |
 | Yunmo（TCP 推 JPEG、逐张确认，[说明](vehicles/yunmo-family.md)） | 手机连仪表热点（网关 192.168.4.1）或加入仪表的 Wi‑Fi 直连组 | 凯越 625X、摩托莫里尼 X-Cape 1200，共 2 款 | 已移植，待实车测试（实验） |
-| 凯越 TCP（控制口 + 视频口，H.264 Main，[说明](vehicles/kove-tcp-family.md)） | 手机连仪表热点（网关 192.168.13.1）或加入仪表的 Wi‑Fi 直连组 | 凯越 450RR 曼岛二代、800X 硬汉，共 2 款 | 已移植，待实车测试（实验）；800X 硬汉底部 30 像素留边未移植 |
+| 凯越 TCP（控制口 + 视频口，H.264 Main，[说明](vehicles/kove-tcp-family.md)） | 手机连仪表热点（网关 192.168.13.1）或加入仪表的 Wi‑Fi 直连组 | 凯越 450RR 曼岛二代、800X 硬汉，共 2 款 | 曼岛二代[已验证（用户反馈）](validation/kove-450rr-man-island-2-owner.md)；800X 硬汉待实车测试（实验），底部 30 像素留边未移植 |
 
 亿连 Wi‑Fi 族与 CarWithin 的差异都在方言参数和连接方式里，没有按车型名写的分支（见 [easyconn-family.md](vehicles/easyconn-family.md)）。台铃 / 极核这一支 PXC 的控制流程与亿连相反（默认每个请求都回、没见过的命令判失败），所以做成 PXC 的第二个分支：连接骨架共用（`PxcSessionBase`），收发各自实现、参数各自一份（`PxcVendorVariant`），同样没有车型名分支（见 [pxc-vendor-family.md](vehicles/pxc-vendor-family.md)）。画面格式（H.264 / JPEG）也是车辆配置（`VideoSpec.codec`），编排层按它选编码器。ThinkerRide 是另一套协议（手机监听、仪表回连、手机推送，配对走仪表蓝牙，CarWithin 移植自 MOTO-HUB），三款车只差分辨率（见 [thinkerride-family.md](vehicles/thinkerride-family.md)）。九号三种仪表只差画面方式（UDP 直推 H.264、KCP 可靠发送、JPEG），写成一个参数（见 [ninebot-family.md](vehicles/ninebot-family.md)）。Yunmo 两款车只差分辨率（见 [yunmo-family.md](vehicles/yunmo-family.md)）。凯越 TCP 两款在 CarWithin 里靠一个 `koveHard` 开关区分，拆成独立参数（见 [kove-tcp-family.md](vehicles/kove-tcp-family.md)）。首驱四款只差画面方式（JPEG 拉帧、SQ H.264 拉帧、H.264 推流）和允许的尺寸，写成参数（见 [shouqu-family.md](vehicles/shouqu-family.md)）。
 

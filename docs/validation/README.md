@@ -16,3 +16,4 @@
 | [pairing-cancel.md](pairing-cancel.md) | 2026-12-11 | 取消配对后后台不再找弹窗、不再重新弹出配对通知；取消后重新开始正常 |
 | [pairing-flow.md](pairing-flow.md) | 2026-12-11 | 配对引导：输错码、弹窗已关、弹窗重开后换端口重试；正确配对码成功流程本轮未重测 |
 | [preview7-acceptance.md](preview7-acceptance.md) | 2026-12-11 | 0.1.0-preview.7 发版前验收：代理输入、配对取消与输错码、用户本人配对成功 |
+| [kove-450rr-man-island-2-owner.md](kove-450rr-man-island-2-owner.md) | 2026-12-11（反馈日期） | 凯越 450RR 曼岛二代：用户确认已验证，测试版本与分项结果未提供 |
