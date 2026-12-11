@@ -104,6 +104,11 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 | `setLandscapeCompat` | 包名、开 / 关 | 只操作 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 这一个兼容开关（6.2）。开：已开着就什么都不做，否则打开（仅这一次会结束该应用）；关 = reset 回默认（会结束该应用）。协议版本 3 起开关长期保持 |
 | `setImePolicy` | 屏 id、策略（0 虚拟屏 / 1 手机主屏 / 2 不显示） | 输入法显示在哪（6.3）；建屏时默认 1。协议版本 2 起提供 |
 | `shutdown` | — | 释放所有屏后退出（oneway）；兼容开关保持不动 |
+| `setInputListener` | `IMotoDeckInputListener` 或 null | 代理输入（6.3）：开始 / 停止监听本 App 建的屏上的输入框焦点；App 只在预览显示时开着。协议版本 6 起提供 |
+| `setFocusedText` | displayId、输入编号、文字（最长 500 字） | 写进该屏当前获得焦点的可编辑输入框，写完把焦点还给 MotoDeck 的输入框；输入编号不是最近一次焦点通知给的就不写。协议版本 6 起 |
+| `submitFocusedText` | displayId、输入编号 | 对该屏的焦点输入框执行输入法动作（搜索 / 完成）；编号不对不执行。协议版本 6 起 |
+| `returnInputFocus` | — | 把焦点还给手机主屏上 MotoDeck 获得焦点的输入框，弹键盘前调用。协议版本 6 起 |
+| `endInput` | displayId、输入编号 | App 结束了这次输入（收起键盘、键盘弹不出来）；之后同一个输入框再获得焦点算新的输入。协议版本 6 起 |
 
 接口只暴露上面这些固定能力，**不提供执行任意 shell 命令的接口**。
 
@@ -192,12 +197,25 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
 - 实测（2026-12-09，解锁状态，高德搜索框）：`FALLBACK_DISPLAY` 下输入法窗口在主屏（display 0）可见，在手机键盘上拼音选词后文字出现在虚拟屏的搜索框里；对照 `LOCAL`，键盘出现在虚拟屏上（即 CarWithin 等方案里键盘占掉小屏的问题）。
 - 早先 `LOCAL` 下：微信输入法显示在虚拟屏上，注入点击可以打字，160dpi 横屏下会进入全屏 extract 模式。
 - 锁屏状态下高德的弹键盘请求被取消（`onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES`），**原因未确认**，需要单独验证。
+- **退回主屏不可靠（2026-12-11）**：小米 17 Pro 上能不能弹，取决于主屏键盘控制目标的遗留状态。是 MotoDeck 窗口时能弹；变成系统远程控制器（弹过一次、锁屏、拉过通知栏之后）就每次都被中止。改窗口 flag 解决不了。见 [验证记录](validation/vd-ime-proxy.md)。
+
+**代理输入（协议版本 6 起，预览里的输入走这条路）**：
+
+- 守护进程以 shell 身份连接 `UiAutomation`（带 `FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES`，不暂停用户的无障碍服务），监听本 App 建的屏上可编辑输入框的焦点事件，通知 App。
+- App 让手机主屏上一个**看不见的输入框**拿焦点、弹系统键盘。用户打的字（拼音组字中的部分除外）由守护进程用 `ACTION_SET_TEXT` 实时写进对方输入框，在预览里直接看到。键盘上的搜索键对应 `ACTION_IME_ENTER`；收起键盘即结束这次输入；光标始终在末尾。
+- 系统对每个无障碍动作都会先把目标窗口设为焦点（AOSP `performAccessibilityActionInternal` → `requestWindowFocus`），所以每次写完立即对 MotoDeck 的输入框 `ACTION_FOCUS`，把焦点拿回来。虚拟屏策略必须保持 `FALLBACK_DISPLAY`：`HIDE` 下焦点一过去系统就收起键盘。
+- 每次输入框获得焦点，守护进程给一个输入编号，App 写入、执行时带上，对不上就不做；App 换输入框时丢掉还在排队的旧内容。这样切换输入框时，上一个输入框的内容不会写进新输入框。
+- 用户收起键盘或执行搜索后，守护进程忘掉这次输入：对方应用回到搜索页、复用同一个输入框时，再获得焦点算新的输入。结束后 1 秒内同一个输入框的焦点通知（写入、搜索带来的焦点来回）不算。
+- 密码框不把现有内容发给 App（读到的多半是圆点），隐形输入框从空白开始，打第一个字就整体替换原密码。
+- 输入法只确认组字、不改文字时，也补一次同步。键盘连试 3 次都弹不出来就结束这次输入，不让隐形输入框占着焦点。
+- 只在预览显示时监听。同一时间系统只允许一个 UiAutomation，监听期间电脑上的 `uiautomator dump` 会失败。
+- 实测：高德、百度的拼音选词实时同步，收起后再点能继续，搜索键能执行。写入时焦点会离开 MotoDeck 几十毫秒，这期间经窗口分发的按键事件会被系统丢掉（输入法的退格是按键事件）。所以隐形输入框用原生 EditText，在输入连接里直接把退格、回车、单字符按键变成删除 / 搜索 / 上屏，不经过窗口；每次内容变化立即写，实测快速连删、卡在写入时刻删都不丢。锁屏、密码框和实车**未验证**。
 
 ## 7. 输入
 
 - 仪表上的触摸和按键，换算成虚拟屏坐标后，由守护进程通过 `InputManagerGlobal.injectInputEvent` 并 `setDisplayId` 注入，实测点击和拖动都有效。
 - 需要为每款仪表建立坐标映射（缩放、裁边、旋转）和按键映射。
-- App 自己的预览窗口如果要支持点击透传，窗口必须是 `FLAG_NOT_FOCUSABLE`，否则会把输入法焦点从虚拟屏抢回主屏（CarWithin #271 的经验）。
+- App 自己的预览窗口如果要支持点击透传，窗口必须是 `FLAG_NOT_FOCUSABLE`，否则会把输入法焦点从虚拟屏抢回主屏（CarWithin #271 的经验）。代理输入（6.3）之后，预览里的文字输入不再依赖输入法焦点留在虚拟屏。
 
 ## 8. 守护进程生命周期
 
@@ -324,7 +342,7 @@ M1 实测（[验证记录](validation/m1-skeleton.md)）：
 
 1. **守护进程校验调用方**：每次 `onTransact` 都校验 `Binder.getCallingUid()` 等于 MotoDeck 的 uid（拉起时作为参数传入，守护进程启动时通过 `PackageManager.getPackagesForUid` 核对它属于 `dev.motodeck`，不属于就退出）。debug 版包名为 `dev.motodeck.debug`，拉起时把包名一并传入，守护进程只接受这两个包名；两个版本可同时安装，守护进程的进程名、目录、pid 文件按包名分开（正式版 `motodeckd`、`/data/local/tmp/motodeck`，debug 版 `motodeckd-debug`、`/data/local/tmp/motodeck-debug`），互不结束对方。签名核对尚未实现：同一包名在系统里只能装一个，且只有本 App 能执行拉起命令，暂不构成缺口。
 2. **App 校验守护进程**：Binder 接收器校验发送方 uid 为 2000（API 34+ 用 `BroadcastReceiver.getSentFromUid()`；更低版本改用 ContentProvider `call()` 搭配 `Binder.getCallingUid()`）。
-3. **最小接口面**：不提供执行任意命令的接口；`startActivity`、注入只允许作用于 MotoDeck 建的虚拟屏；兼容开关只能动 `UNIVERSAL_RESIZABLE_BY_DEFAULT`；组件名、包名用正则校验，`am` 以参数数组执行，不经过 shell 解析。
+3. **最小接口面**：不提供执行任意命令的接口；`startActivity`、注入、代理输入的写入只允许作用于 MotoDeck 建的虚拟屏（代理输入只写获得焦点的可编辑输入框，长度有上限，日志只记长度、不记内容）；兼容开关只能动 `UNIVERSAL_RESIZABLE_BY_DEFAULT`；组件名、包名用正则校验，`am` 以参数数组执行，不经过 shell 解析。
 4. **版本握手**：App 升级后，守护进程仍运行旧代码，`HELLO` 发现版本不一致时由 App 关闭旧进程并重新拉起。
 5. 守护进程拉起后**常驻待命**（自动拉起要求它在出门前就已就绪），但不主动做任何事。App 在 `HELLO` 时交给守护进程一个令牌 Binder，守护进程 `linkToDeath`：App 进程死亡时，立即释放它建的所有虚拟屏（兼容开关长期保持，不恢复，见 6.2）。守护进程在收到 `SHUTDOWN`，或发现自己所在的 APK 已被替换（App 升级、卸载）时退出。
 

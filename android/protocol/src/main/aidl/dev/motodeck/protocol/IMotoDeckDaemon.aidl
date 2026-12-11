@@ -2,6 +2,8 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.protocol;
 
+import dev.motodeck.protocol.IMotoDeckInputListener;
+
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -53,4 +55,32 @@ interface IMotoDeckDaemon {
 
     /** 本守护进程建的虚拟屏顶层 Activity 当前是否被系统裁成 letterbox（协议版本 5 起）。 */
     boolean isDisplayLetterboxed(int displayId);
+
+    /**
+     * 代理输入（协议版本 6 起，白皮书 6.3）：传非 null 时开始监听本守护进程建的屏上的输入框焦点，传 null 停止。
+     * 只在 App 显示预览时开着；监听期间系统里算有一个无障碍连接。
+     */
+    void setInputListener(IMotoDeckInputListener listener);
+
+    /**
+     * 把 text 写进本守护进程建的屏 displayId 上当前获得焦点的可编辑输入框，写完把焦点还给手机主屏上
+     * MotoDeck 自己的输入框，键盘不收起。fieldId 必须是最近一次 onTextFieldFocused 给的编号，否则不写。
+     * text 最长 Protocol.MAX_PROXY_TEXT 个字符。返回是否写成功。
+     */
+    boolean setFocusedText(int displayId, int fieldId, String text);
+
+    /** 对编号为 fieldId 的输入框执行输入法动作（搜索 / 完成 / 前往），编号不是当前的就不执行。返回是否执行成功。 */
+    boolean submitFocusedText(int displayId, int fieldId);
+
+    /**
+     * 把焦点还给手机主屏上 MotoDeck 自己获得焦点的输入框。在预览里点输入框时，注入的点击会把焦点带到虚拟屏，
+     * App 弹自己的键盘前先调用这个。返回是否找到了 MotoDeck 的输入框。
+     */
+    boolean returnInputFocus();
+
+    /**
+     * App 这边结束了编号为 fieldId 的输入（用户收起键盘、键盘弹不出来）。之后同一个输入框再获得焦点
+     * （比如对方应用回到搜索页、复用了同一个输入框）算新的一次输入，会再通知 App。
+     */
+    void endInput(int displayId, int fieldId);
 }

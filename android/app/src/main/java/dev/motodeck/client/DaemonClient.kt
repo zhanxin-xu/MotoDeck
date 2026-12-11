@@ -69,6 +69,7 @@ object DaemonClient {
         _state.value = info
         AppLog.i("✅ 握手：pid=${info.pid} uid=${info.uid} protocol=${info.protocol} 已运行 ${info.uptimeMs / 1000}s 屏=${info.displays.toList()}")
         if (!isCurrent(info)) AppLog.i("⚠️ 守护进程运行的不是当前版本，需要重启守护进程")
+        else dev.motodeck.session.ProxyInput.onDaemonReady()
         return info
     }
 

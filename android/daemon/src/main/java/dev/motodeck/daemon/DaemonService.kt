@@ -22,6 +22,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import dev.motodeck.protocol.IMotoDeckDaemon
+import dev.motodeck.protocol.IMotoDeckInputListener
 import dev.motodeck.protocol.Protocol
 import java.util.concurrent.TimeUnit
 
@@ -45,6 +46,8 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
     private var client: IBinder? = null
     private var clientDeath: IBinder.DeathRecipient? = null
     private val startedAt = SystemClock.elapsedRealtime()
+    /** 代理输入（白皮书 6.3）。只处理本守护进程建的屏。 */
+    private val textFields = TextFieldBridge(DaemonMain.appPackage) { id -> synchronized(this) { id in displays } }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         if (code in FIRST_CALL_TRANSACTION..LAST_CALL_TRANSACTION) {
@@ -92,6 +95,7 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
             clientDeath = null
         }
         Dlog.i("App 进程已死亡，释放它建的屏并恢复兼容开关")
+        textFields.stop()
         releaseEverything()
     }
 
@@ -106,7 +110,9 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         )
         val id = vd.display.displayId
         displays[id] = vd
-        // 输入法默认弹在手机主屏、文字进虚拟屏里的输入框：仪表上不出现键盘，虚拟屏分辨率也不用迁就键盘（白皮书 6.3）
+        // 输入法弹在手机主屏：仪表上不出现键盘，虚拟屏分辨率也不用迁就键盘（白皮书 6.3）。
+        // 预览里的输入由代理输入接管（TextFieldBridge）；保持 FALLBACK 而不是 HIDE：代理写字时焦点会短暂落到虚拟屏，
+        // HIDE 会让系统立刻收起 MotoDeck 的键盘，FALLBACK 下实测键盘不收、不闪
         runCatching { applyImePolicy(id, 1 /* DISPLAY_IME_POLICY_FALLBACK_DISPLAY */) }.onFailure { Dlog.i("setDisplayImePolicy 失败: $it") }
         Dlog.i("建屏 id=$id ${width}x$height/$densityDpi flags=0x${Integer.toHexString(vd.display.flags)} surface=${surface != null}")
         return id
@@ -215,10 +221,36 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         return Input.inject(requireNotNull(event), displayId)
     }
 
+    // ---------------- 代理输入 ----------------
+
+    override fun setInputListener(listener: IMotoDeckInputListener?) {
+        textFields.setListener(listener)
+    }
+
+    override fun setFocusedText(displayId: Int, fieldId: Int, text: String?): Boolean {
+        synchronized(this) { own(displayId) }
+        requireNotNull(text)
+        require(text.length <= Protocol.MAX_PROXY_TEXT) { "text too long: ${text.length}" }
+        return textFields.setText(displayId, fieldId, text)
+    }
+
+    override fun submitFocusedText(displayId: Int, fieldId: Int): Boolean {
+        synchronized(this) { own(displayId) }
+        return textFields.submit(displayId, fieldId)
+    }
+
+    override fun returnInputFocus(): Boolean = textFields.returnFocusToApp()
+
+    override fun endInput(displayId: Int, fieldId: Int) {
+        synchronized(this) { own(displayId) }
+        textFields.end(displayId, fieldId)
+    }
+
     // ---------------- 生命周期 ----------------
 
     override fun shutdown() {
         Dlog.i("收到 SHUTDOWN")
+        textFields.stop()
         releaseEverything()
         Thread { SystemClock.sleep(100); System.exit(0) }.start()
     }
@@ -228,6 +260,7 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         synchronized(this) { vds = displays.values.toList(); displays.clear() }
         vds.forEach { runCatching { it.release() } }
         if (vds.isNotEmpty()) Dlog.i("已释放 ${vds.size} 块屏")
+        textFields.stop()
     }
 
     @Synchronized

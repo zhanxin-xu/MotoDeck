@@ -91,6 +91,7 @@ import dev.motodeck.launch.Launcher
 import dev.motodeck.launch.WifiState
 import dev.motodeck.session.DisplaySession
 import dev.motodeck.session.ProjectionService
+import dev.motodeck.session.ProxyInput
 import dev.motodeck.session.ScreenApp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -366,7 +367,12 @@ fun VdPreview(s: DisplaySession, modifier: Modifier) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     LifecycleStartEffect(s) {
         s.previewEnabled = true
-        onStopOrDispose { s.previewEnabled = false }
+        // 预览在屏上时才监听投屏应用的输入框（代理输入，白皮书 6.3）
+        ProxyInput.acquire()
+        onStopOrDispose {
+            s.previewEnabled = false
+            ProxyInput.release()
+        }
     }
     // 按下时不让外层（主界面的上下滚动）接管手势，否则在预览上拖动会被当成滚动页面、拖不动地图
     val disallow = remember { RequestDisallowInterceptTouchEvent() }
