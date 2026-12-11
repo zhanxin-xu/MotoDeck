@@ -47,6 +47,7 @@ class VehiclesTest {
         val verified = mapOf(
             "kove-450rr-man-island-1" to "docs/validation/m2-real-bike-450rr.md",
             "kove-450r-2024" to "docs/validation/kove-450r-2024-rider.md",
+            "kove-450rr-man-island-2" to "docs/validation/kove-450rr-man-island-2-owner.md",
         )
         for (v in Vehicles.all) {
             assertTrue("${v.title} 缺少适配说明 ${v.doc}", File(repo, v.doc).isFile)
@@ -354,7 +355,8 @@ class VehiclesTest {
         assertEquals(LinkSpec.KoveBle, Vehicles.KOVE_450RR_MAN_ISLAND_2.link)
         assertNull(wifi(Vehicles.KOVE_800X_HARD).namePattern)
         assertEquals("192.168.13.1", wifi(Vehicles.KOVE_800X_HARD).hotspot?.gateway)
-        assertTrue(family.all { it.experimental })
+        assertFalse(Vehicles.KOVE_450RR_MAN_ISLAND_2.experimental)
+        assertTrue(Vehicles.KOVE_800X_HARD.experimental)
         // 不能和同名的其他凯越车型混
         assertEquals("凯越 450RR 曼岛二代", Vehicles.KOVE_450RR_MAN_ISLAND_2.title)
         assertEquals("凯越 800X 硬汉", Vehicles.KOVE_800X_HARD.title)

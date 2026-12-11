@@ -314,7 +314,7 @@ object Vehicles {
         VideoSpec(640, 352, 30, 2_000_000, h264Profile = VideoSpec.H264Profile.MAIN),
         KoveTcpParams(),
         prepareHint = LinkSpec.KoveBle.prepareHint,
-    ).copy(link = LinkSpec.KoveBle)
+    ).copy(link = LinkSpec.KoveBle, status = VehicleProfile.Status.VERIFIED)
     // 注意：这是 800X 硬汉（凯越 TCP），不是 800X（思骑仪表，[KOVE_800X]）
     val KOVE_800X_HARD = koveTcp(
         "kove-800x-hard", "800X 硬汉",

@@ -61,6 +61,7 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 |---|---|
 | 凯越 450RR 曼岛一代（亿连仪表） | MotoDeck 实车验证通过，记录了蓝牙配网、出画、持续投屏与结束连接。[验证记录](docs/validation/m2-real-bike-450rr.md) |
 | 凯越 450R 24 款（亿连仪表） | 车友实车验证通过。现有可查记录是在 CarWithin 上完成仪表连接，MotoDeck 的实车日志待补。[验证记录](docs/validation/kove-450r-2024-rider.md) |
+| 凯越 450RR 曼岛二代（凯越 TCP） | 用户确认已验证。[验证记录](docs/validation/kove-450rr-man-island-2-owner.md) |
 
 其余车型仍待实车验证，在车型列表中标为「实验」。
 
