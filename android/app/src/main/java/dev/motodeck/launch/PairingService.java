@@ -130,30 +130,23 @@ public class PairingService extends Service {
             List<Integer> ports;
             synchronized (pairingPorts) { ports = new ArrayList<>(pairingPorts); }
             if (ports.isEmpty()) ports = AdbMdns.discoverPorts(this, AdbMdns.PAIRING, 8_000);
-            Exception last = null;
-            boolean refused = false;
-            for (int port : ports) {
-                try {
-                    AppLog.i("尝试配对 127.0.0.1:" + port);
-                    boolean ok = MotoAdbManager.get(this).pair("127.0.0.1", port, code);
-                    if (ok) {
-                        paired = true;
-                        PairingProgress.set(Stage.IDLE);
-                        Pairing.onPairingSucceeded(this);
-                        AppLog.i("✅ 配对成功（端口 " + port + "）。系统「已配对的设备」里应出现 MotoDeck");
-                        notifyText("配对成功，点此返回", "回到 MotoDeck 会自动启动后台服务");
-                        SystemClock.sleep(4000);
-                        stopForeground(STOP_FOREGROUND_REMOVE);
-                        stopSelf();
-                        return;
-                    }
-                    AppLog.i("配对返回失败（端口 " + port + "）");
-                    refused = true;
-                } catch (Exception e) {
-                    last = e;
-                    AppLog.e("配对异常（端口 " + port + "）", e);
+            Attempt a = tryPorts(ports, code);
+            if (a.ok) return;
+            if (!ports.isEmpty() && !a.codeRejected && PairingProgress.classify(a.last) == Failure.DIALOG_CLOSED) {
+                // 记下的端口全连不上：弹窗被重新打开过（新弹窗换了端口和配对码），用户输的多半是新弹窗上的码。
+                // 马上找一次现在的端口，用同一个配对码再试，不用用户重输（以前要失败一两次才对上）
+                List<Integer> fresh = AdbMdns.discoverPorts(this, AdbMdns.PAIRING, 8_000);
+                fresh.removeAll(ports);
+                if (!fresh.isEmpty()) {
+                    AppLog.i("记下的配对端口 " + ports + " 已关闭，改用新端口 " + fresh + " 重试");
+                    synchronized (pairingPorts) { pairingPorts.clear(); pairingPorts.addAll(fresh); }
+                    ports = fresh;
+                    a = tryPorts(ports, code);
+                    if (a.ok) return;
                 }
             }
+            boolean refused = a.codeRejected;
+            Exception last = a.last;
             // 任何一个端口明确拒绝了配对码，就按配对码不对处理；否则看异常
             Failure f = ports.isEmpty() ? Failure.DIALOG_CLOSED
                     : refused ? Failure.WRONG_CODE : PairingProgress.classify(last);
@@ -170,6 +163,43 @@ public class PairingService extends Service {
                 notifyInput("配对没成功，请重新输入", msg);
             }
         }, "pair").start();
+    }
+
+    /** 一轮配对尝试的结果。 */
+    private static final class Attempt {
+        boolean ok;
+        /** 有端口明确拒绝了配对码（配对码不对）。 */
+        boolean codeRejected;
+        Exception last;
+    }
+
+    /** 依次在这些端口上配对；成功时收尾（通知、停服务）并返回 ok。 */
+    private Attempt tryPorts(List<Integer> ports, String code) {
+        Attempt a = new Attempt();
+        for (int port : ports) {
+            try {
+                AppLog.i("尝试配对 127.0.0.1:" + port);
+                boolean ok = MotoAdbManager.get(this).pair("127.0.0.1", port, code);
+                if (ok) {
+                    paired = true;
+                    PairingProgress.set(Stage.IDLE);
+                    Pairing.onPairingSucceeded(this);
+                    AppLog.i("✅ 配对成功（端口 " + port + "）。系统「已配对的设备」里应出现 MotoDeck");
+                    notifyText("配对成功，点此返回", "回到 MotoDeck 会自动启动后台服务");
+                    SystemClock.sleep(4000);
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                    stopSelf();
+                    a.ok = true;
+                    return a;
+                }
+                AppLog.i("配对返回失败（端口 " + port + "）");
+                a.codeRejected = true;
+            } catch (Exception e) {
+                a.last = e;
+                AppLog.e("配对异常（端口 " + port + "）", e);
+            }
+        }
+        return a;
     }
 
     /** 每条配对通知都带「取消」：常驻通知，以前找弹窗时和超时后没有按钮，用户关不掉。 */
