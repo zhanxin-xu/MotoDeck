@@ -77,4 +77,10 @@ interface IMotoDeckDaemon {
      * App 弹自己的键盘前先调用这个。返回是否找到了 MotoDeck 的输入框。
      */
     boolean returnInputFocus();
+
+    /**
+     * App 这边结束了编号为 fieldId 的输入（用户收起键盘、键盘弹不出来）。之后同一个输入框再获得焦点
+     * （比如对方应用回到搜索页、复用了同一个输入框）算新的一次输入，会再通知 App。
+     */
+    void endInput(int displayId, int fieldId);
 }

@@ -241,6 +241,11 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
 
     override fun returnInputFocus(): Boolean = textFields.returnFocusToApp()
 
+    override fun endInput(displayId: Int, fieldId: Int) {
+        synchronized(this) { own(displayId) }
+        textFields.end(displayId, fieldId)
+    }
+
     // ---------------- 生命周期 ----------------
 
     override fun shutdown() {

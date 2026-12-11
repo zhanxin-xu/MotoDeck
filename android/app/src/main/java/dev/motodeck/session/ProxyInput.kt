@@ -101,7 +101,13 @@ object ProxyInput {
 
     /** 用户收起了键盘，或键盘一直弹不出来：结束这次输入。虚拟屏上的输入框保持原样。 */
     fun dismiss(f: Field) {
-        _field.compareAndSet(f, null)
+        if (!_field.compareAndSet(f, null)) return
+        // 先写完还没写出去的内容，再告诉守护进程这次输入结束了（同一个输入框再获得焦点算新的输入）
+        worker.execute {
+            flush()
+            runCatching { DaemonClient.get()?.endInput(f.displayId, f.fieldId) }
+                .onFailure { AppLog.e("代理输入：结束输入失败", it) }
+        }
     }
 
     private fun flush() {

@@ -108,6 +108,7 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 | `setFocusedText` | displayId、输入编号、文字（最长 500 字） | 写进该屏当前获得焦点的可编辑输入框，写完把焦点还给 MotoDeck 的输入框；输入编号不是最近一次焦点通知给的就不写。协议版本 6 起 |
 | `submitFocusedText` | displayId、输入编号 | 对该屏的焦点输入框执行输入法动作（搜索 / 完成）；编号不对不执行。协议版本 6 起 |
 | `returnInputFocus` | — | 把焦点还给手机主屏上 MotoDeck 获得焦点的输入框，弹键盘前调用。协议版本 6 起 |
+| `endInput` | displayId、输入编号 | App 结束了这次输入（收起键盘、键盘弹不出来）；之后同一个输入框再获得焦点算新的输入。协议版本 6 起 |
 
 接口只暴露上面这些固定能力，**不提供执行任意 shell 命令的接口**。
 
@@ -204,6 +205,7 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
 - App 让手机主屏上一个**看不见的输入框**拿焦点、弹系统键盘。用户打的字（拼音组字中的部分除外）由守护进程用 `ACTION_SET_TEXT` 实时写进对方输入框，在预览里直接看到。键盘上的搜索键对应 `ACTION_IME_ENTER`；收起键盘即结束这次输入；光标始终在末尾。
 - 系统对每个无障碍动作都会先把目标窗口设为焦点（AOSP `performAccessibilityActionInternal` → `requestWindowFocus`），所以每次写完立即对 MotoDeck 的输入框 `ACTION_FOCUS`，把焦点拿回来。虚拟屏策略必须保持 `FALLBACK_DISPLAY`：`HIDE` 下焦点一过去系统就收起键盘。
 - 每次输入框获得焦点，守护进程给一个输入编号，App 写入、执行时带上，对不上就不做；App 换输入框时丢掉还在排队的旧内容。这样切换输入框时，上一个输入框的内容不会写进新输入框。
+- 用户收起键盘或执行搜索后，守护进程忘掉这次输入：对方应用回到搜索页、复用同一个输入框时，再获得焦点算新的输入。结束后 1 秒内同一个输入框的焦点通知（写入、搜索带来的焦点来回）不算。
 - 密码框不把现有内容发给 App（读到的多半是圆点），隐形输入框从空白开始，打第一个字就整体替换原密码。
 - 输入法只确认组字、不改文字时，也补一次同步。键盘连试 3 次都弹不出来就结束这次输入，不让隐形输入框占着焦点。
 - 只在预览显示时监听。同一时间系统只允许一个 UiAutomation，监听期间电脑上的 `uiautomator dump` 会失败。

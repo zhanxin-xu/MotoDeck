@@ -46,6 +46,12 @@ internal class TextFieldBridge(
     /** 最近一次报告给 App 的输入编号，0 表示没有。每次报告都换新的。 */
     private var fieldId = 0
     private var nextFieldId = 1
+    /**
+     * 刚结束的那次输入的输入框和结束时间。结束后这个输入框紧接着报的「获得焦点」是写入、执行搜索带来的
+     * 焦点来回，不是用户又点了它，[QUIET_MS] 内不当作新的输入。
+     */
+    private var ended: AccessibilityNodeInfo? = null
+    private var endedAt = 0L
     /** 这次输入的目标输入框（虚拟屏上）和 MotoDeck 自己的输入框（主屏上）。提前拿好，写入和拉回焦点才能紧挨着。 */
     private var target: AccessibilityNodeInfo? = null
     private var mine: AccessibilityNodeInfo? = null
@@ -95,7 +101,22 @@ internal class TextFieldBridge(
         // 执行完焦点留在虚拟屏上的应用：用户点了「搜索」，键盘本来就该收起
         val ok = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         Dlog.i("代理输入：屏 $displayId 执行输入法动作 ok=$ok")
+        finish()
         return ok
+    }
+
+    /** App 结束了这次输入：忘掉它，同一个输入框之后再获得焦点算新的输入。 */
+    @Synchronized
+    fun end(displayId: Int, id: Int) {
+        if (id == 0 || id != fieldId || displayId != focusedDisplay) return
+        Dlog.i("代理输入：屏 $displayId 输入 #$id 结束")
+        finish()
+    }
+
+    private fun finish() {
+        ended = target
+        endedAt = SystemClock.uptimeMillis()
+        forget()
     }
 
     @Synchronized
@@ -163,7 +184,10 @@ internal class TextFieldBridge(
             if (node.isEditable && node.isFocused) {
                 // 同一个输入框再次报告获得焦点（每次写入后焦点来回一次，窗口重新获得焦点时也会报）不算新的输入，
                 // 否则 App 会重置输入、打断正在组字的拼音。再次被点击则算：用户收起键盘后想接着输入
-                if (focusedDisplay == display && node == target && type == AccessibilityEvent.TYPE_VIEW_FOCUSED) return
+                if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+                    if (focusedDisplay == display && node == target) return
+                    if (node == ended && SystemClock.uptimeMillis() - endedAt < QUIET_MS) return
+                }
                 val text = if (node.isShowingHintText || node.isPassword) "" else node.text?.toString().orEmpty()
                 focusedDisplay = display
                 fieldId = nextFieldId++
@@ -180,6 +204,11 @@ internal class TextFieldBridge(
                 runCatching { l.onTextFieldCleared(display, id) }
             }
         }
+    }
+
+    private companion object {
+        /** 结束输入后，写入、执行搜索带来的焦点来回都在几十毫秒内；留足余量。 */
+        const val QUIET_MS = 1000L
     }
 
     private fun forget() {
