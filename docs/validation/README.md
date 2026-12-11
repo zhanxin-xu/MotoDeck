@@ -12,5 +12,6 @@
 | [kove-450r-2024-rider.md](kove-450r-2024-rider.md) | 2026-12-09 | 凯越 450R 24 款（亿连仪表）：车友实车验证（据用户告知与 CarWithin PR #298），MotoDeck 自己的日志待补 |
 | [landscape-letterbox.md](landscape-letterbox.md) | 2026-12-10 | 横屏虚拟屏高德 1.22 letterbox 死锁排查、高 dp 瞬时破局脉冲、全量 47 车型核查、预览比例同步与跨 DPI 布局边界 |
 | [same-dpi-render.md](same-dpi-render.md) | 2026-12-10 | 布局乱与导航被结束的根因是 dpi 变化；同 dpi 渲染 + GPU 缩放、宽高对调破局、首页 / 导航 / 百度 / 纯竖屏应用全场景与装机复测 |
+| [vd-ime-proxy.md](vd-ime-proxy.md) | 2026-12-11 | 预览里键盘时有时无的根因（主屏键盘控制目标的遗留状态）；代理输入：无障碍写入抢焦点与还焦点、高德 / 百度真机打字实时同步 |
 | [pairing-cancel.md](pairing-cancel.md) | 2026-12-11 | 取消配对后后台不再找弹窗、不再重新弹出配对通知；取消后重新开始正常 |
 | [pairing-flow.md](pairing-flow.md) | 2026-12-11 | 配对引导：输错码、弹窗已关、弹窗重开后换端口重试；正确配对码成功流程本轮未重测 |
