@@ -198,6 +198,9 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
 - 仪表上的触摸和按键，换算成虚拟屏坐标后，由守护进程通过 `InputManagerGlobal.injectInputEvent` 并 `setDisplayId` 注入，实测点击和拖动都有效。
 - 需要为每款仪表建立坐标映射（缩放、裁边、旋转）和按键映射。
 - App 自己的预览窗口如果要支持点击透传，窗口必须是 `FLAG_NOT_FOCUSABLE`，否则会把输入法焦点从虚拟屏抢回主屏（CarWithin #271 的经验）。
+  - 现象（2026-12-11，小米 17 Pro / HyperOS 4.0）：在主界面预览里点高德搜索框，键盘时有时无。日志里点预览时焦点先落到主屏的 MotoDeck 窗口，系统替它发出收起键盘（`HIDE_UNSPECIFIED_WINDOW`），随后高德的弹键盘请求被中止（`ABORT_SHOW_IME_POST_LAYOUT`）。
+  - 做法：预览（`VdPreview`）显示在屏上时给 Activity 窗口加 `FLAG_NOT_FOCUSABLE`，离屏时清掉。诊断页有 MotoDeck 自己的输入框，不加。弹窗是独立窗口，不受影响。
+  - 代价：主界面不可聚焦时，系统返回手势可能作用到虚拟屏而不是退出 MotoDeck；`onWindowFocusChanged` 不再触发，运行检查只在 `onResume` 时重检。修复后还没上真机复测。
 
 ## 8. 守护进程生命周期
 
@@ -450,7 +453,7 @@ flowchart LR
 
 | PR | 内容 | MotoDeck |
 |---|---|---|
-| #271 | 非全屏预览时不抢虚拟屏输入法焦点 | 原则已在第 7 节；M3 做预览点击透传时落实 |
+| #271 | 非全屏预览时不抢虚拟屏输入法焦点 | 已落实：预览在屏时窗口不可聚焦（第 7 节） |
 | #276 | 亿连蓝牙建网轮询、Wi-Fi 直连组复用 / 清理、BUSY 重试、停播释放热点 | **已移植**（连接层与 `ClusterSession.stop()`） |
 | #277 | CarLife 高清画布按目标尺寸转码 | 不适用：MotoDeck 不解码 CarLife，虚拟屏按仪表宽高比直接建 |
 | #278 | CarLife 音频缓冲 | 不适用：没有 CarLife |

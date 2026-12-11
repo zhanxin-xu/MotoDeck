@@ -2,11 +2,16 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.provider.Settings
+import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +47,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,23 +58,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.ui.res.painterResource
-import android.view.MotionEvent
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.input.pointer.RequestDisallowInterceptTouchEvent
-import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.RequestDisallowInterceptTouchEvent
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,16 +79,16 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.motodeck.auto.AutoLaunch
+import dev.motodeck.check.RunChecks
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.ClusterSession
 import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.dock.LandscapeMode
+import dev.motodeck.dock.QuickApps
 import dev.motodeck.garage.ClusterConnect
 import dev.motodeck.garage.Garage
 import dev.motodeck.garage.SavedVehicle
-import dev.motodeck.check.RunChecks
-import dev.motodeck.dock.LandscapeMode
-import dev.motodeck.dock.QuickApps
 import dev.motodeck.launch.AppLog
 import dev.motodeck.launch.DebugToggles
 import dev.motodeck.launch.Launcher
@@ -357,16 +361,27 @@ private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen:
     }
 }
 
-/** 虚拟屏实时画面，按帧原比例居中缩放（绝不拉伸），点击、拖动按实际画面区域透传。App 不在前台时停止预览（交互设计 5.4）。 */
+/**
+ * 虚拟屏实时画面，按帧原比例居中缩放（绝不拉伸），点击、拖动按实际画面区域透传。App 不在前台时停止预览（交互设计 5.4）。
+ *
+ * [keepVdIme]：预览在屏上时把 MotoDeck 的窗口设为不可聚焦（白皮书 6.3）。否则一点预览，焦点先落到手机主屏的 MotoDeck 上，
+ * 系统替 MotoDeck 发一次「收起键盘」，虚拟屏里高德的弹键盘请求随后被系统中止，键盘时有时无。
+ * 页面上有 MotoDeck 自己的输入框时传 false（诊断页），否则那个输入框弹不出键盘。弹窗是独立窗口，不受影响。
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun VdPreview(s: DisplaySession, modifier: Modifier) {
+fun VdPreview(s: DisplaySession, modifier: Modifier, keepVdIme: Boolean = true) {
     val frame by s.preview.collectAsState()
     val spec by s.specState.collectAsState()
     var size by remember { mutableStateOf(IntSize.Zero) }
     LifecycleStartEffect(s) {
         s.previewEnabled = true
         onStopOrDispose { s.previewEnabled = false }
+    }
+    val window = LocalContext.current.findActivity()?.window
+    DisposableEffect(window, keepVdIme) {
+        if (keepVdIme) window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        onDispose { if (keepVdIme) window?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) }
     }
     // 按下时不让外层（主界面的上下滚动）接管手势，否则在预览上拖动会被当成滚动页面、拖不动地图
     val disallow = remember { RequestDisallowInterceptTouchEvent() }
@@ -393,6 +408,12 @@ fun VdPreview(s: DisplaySession, modifier: Modifier) {
             filterQuality = FilterQuality.Low,
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 internal data class FitRect(val left: Int, val top: Int, val width: Int, val height: Int)
