@@ -90,6 +90,7 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 
 - QQ 群：1139587363（版本发布提醒机器人由 [serverless-agent-gateway](https://github.com/zhanxin-xu/serverless-agent-gateway) 提供支持）
 - 问题反馈：[GitHub Issues](https://github.com/zhanxin-xu/MotoDeck/issues)
+- 社区友链：[LINUX DO](https://linux.do/)
 
 ## 许可
 
