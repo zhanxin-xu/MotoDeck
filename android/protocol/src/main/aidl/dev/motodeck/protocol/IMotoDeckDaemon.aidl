@@ -2,6 +2,8 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.protocol;
 
+import dev.motodeck.protocol.IMotoDeckInputListener;
+
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -53,4 +55,25 @@ interface IMotoDeckDaemon {
 
     /** 本守护进程建的虚拟屏顶层 Activity 当前是否被系统裁成 letterbox（协议版本 5 起）。 */
     boolean isDisplayLetterboxed(int displayId);
+
+    /**
+     * 代理输入（协议版本 6 起，白皮书 6.3）：传非 null 时开始监听本守护进程建的屏上的输入框焦点，传 null 停止。
+     * 只在 App 显示预览时开着；监听期间系统里算有一个无障碍连接。
+     */
+    void setInputListener(IMotoDeckInputListener listener);
+
+    /**
+     * 把 text 写进本守护进程建的屏 displayId 上当前获得焦点的可编辑输入框，写完把焦点还给手机主屏上
+     * MotoDeck 自己的输入框，键盘不收起。text 最长 Protocol.MAX_PROXY_TEXT 个字符。返回是否写成功。
+     */
+    boolean setFocusedText(int displayId, String text);
+
+    /** 对该屏当前获得焦点的输入框执行输入法动作（搜索 / 完成 / 前往），返回是否执行成功。 */
+    boolean submitFocusedText(int displayId);
+
+    /**
+     * 把焦点还给手机主屏上 MotoDeck 自己获得焦点的输入框。在预览里点输入框时，注入的点击会把焦点带到虚拟屏，
+     * App 弹自己的键盘前先调用这个。返回是否找到了 MotoDeck 的输入框。
+     */
+    boolean returnInputFocus();
 }

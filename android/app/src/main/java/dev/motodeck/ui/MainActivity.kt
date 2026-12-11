@@ -8,6 +8,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -69,7 +71,8 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             MotoTheme {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize()) { Column {
+                  Box(Modifier.weight(1f)) {
                     // 引导没做完就从没完成的那一步继续（交互设计 4.8）
                     var page by remember { mutableStateOf<Page>(if (initialStep == Onboarding.Step.DONE) Page.Main else Page.Guide) }
                     val back = { page = Page.Main }
@@ -83,10 +86,13 @@ class MainActivity : ComponentActivity() {
                         is Page.VehicleSettings -> VehicleSettingsScreen(p.id, open = { page = it }, onBack = back)
                         Page.Guide -> GuideScreen(open = { page = it })
                         Page.RunCheck -> RunCheckScreen(guide = false, open = { page = it }, onBack = back)
-                        Page.Pair -> PairScreen(guide = false, onBack = back, onPaired = { Starter.launch(this); page = Page.Main })
+                        Page.Pair -> PairScreen(guide = false, onBack = back, onPaired = { Starter.launch(this@MainActivity); page = Page.Main })
                         Page.Settings -> SettingsScreen(open = { page = it }, onBack = back)
                     }
-                }
+                  }
+                  // 代理输入栏：在任一页面的预览里点了投屏应用的输入框时出现（白皮书 6.3）
+                  ProxyInputBar()
+                } }
             }
         }
     }
