@@ -7,9 +7,13 @@ package dev.motodeck.protocol;
  * 只报告 MotoDeck 自己建的屏。方法顺序决定 transaction code，只能在末尾追加。
  */
 oneway interface IMotoDeckInputListener {
-    /** 虚拟屏 displayId 上一个可编辑输入框获得焦点。text 是它当前的内容（显示提示文字时为空串）。 */
-    void onTextFieldFocused(int displayId, String text, boolean password);
+    /**
+     * 虚拟屏 displayId 上一个可编辑输入框获得焦点。fieldId 是守护进程给这次输入的编号，写入、执行时带上，
+     * 对不上就不写（免得切换输入框时，还在排队的旧内容写进新输入框）。text 是它当前的内容
+     * （显示提示文字时、密码框为空串）。
+     */
+    void onTextFieldFocused(int displayId, int fieldId, String text, boolean password);
 
-    /** 虚拟屏 displayId 上的焦点离开了输入框。 */
-    void onTextFieldCleared(int displayId);
+    /** 编号为 fieldId 的那次输入，焦点离开了输入框。 */
+    void onTextFieldCleared(int displayId, int fieldId);
 }

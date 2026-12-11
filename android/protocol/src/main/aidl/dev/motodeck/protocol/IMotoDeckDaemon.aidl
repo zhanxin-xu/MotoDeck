@@ -64,12 +64,13 @@ interface IMotoDeckDaemon {
 
     /**
      * 把 text 写进本守护进程建的屏 displayId 上当前获得焦点的可编辑输入框，写完把焦点还给手机主屏上
-     * MotoDeck 自己的输入框，键盘不收起。text 最长 Protocol.MAX_PROXY_TEXT 个字符。返回是否写成功。
+     * MotoDeck 自己的输入框，键盘不收起。fieldId 必须是最近一次 onTextFieldFocused 给的编号，否则不写。
+     * text 最长 Protocol.MAX_PROXY_TEXT 个字符。返回是否写成功。
      */
-    boolean setFocusedText(int displayId, String text);
+    boolean setFocusedText(int displayId, int fieldId, String text);
 
-    /** 对该屏当前获得焦点的输入框执行输入法动作（搜索 / 完成 / 前往），返回是否执行成功。 */
-    boolean submitFocusedText(int displayId);
+    /** 对编号为 fieldId 的输入框执行输入法动作（搜索 / 完成 / 前往），编号不是当前的就不执行。返回是否执行成功。 */
+    boolean submitFocusedText(int displayId, int fieldId);
 
     /**
      * 把焦点还给手机主屏上 MotoDeck 自己获得焦点的输入框。在预览里点输入框时，注入的点击会把焦点带到虚拟屏，

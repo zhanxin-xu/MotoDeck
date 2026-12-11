@@ -73,28 +73,30 @@ class MainActivity : ComponentActivity() {
         setContent {
             MotoTheme {
                 // 全面屏下键盘弹出时窗口不缩：在最外层统一让开键盘，里面各页面的 Scaffold 看到已扣除就不会再让一次
-                Surface(Modifier.fillMaxSize()) { Column(Modifier.imePadding()) {
-                  Box(Modifier.weight(1f)) {
-                    // 引导没做完就从没完成的那一步继续（交互设计 4.8）
-                    var page by remember { mutableStateOf<Page>(if (initialStep == Onboarding.Step.DONE) Page.Main else Page.Guide) }
-                    val back = { page = Page.Main }
-                    when (val p = page) {
-                        Page.Main -> MainScreen(open = { page = it })
-                        Page.AddApps -> AddAppsScreen(onBack = back)
-                        Page.Fullscreen -> FullscreenScreen(onBack = back)
-                        Page.Diagnostics -> DiagnosticsScreen(logText.value, onBack = back)
-                        Page.SelectModel -> SelectModelScreen(onBack = back, onPick = { page = Page.Connect(ConnectMode.Add(it)) })
-                        is Page.Connect -> ConnectScreen(p.mode, onBack = back)
-                        is Page.VehicleSettings -> VehicleSettingsScreen(p.id, open = { page = it }, onBack = back)
-                        Page.Guide -> GuideScreen(open = { page = it })
-                        Page.RunCheck -> RunCheckScreen(guide = false, open = { page = it }, onBack = back)
-                        Page.Pair -> PairScreen(guide = false, onBack = back, onPaired = { Starter.launch(this@MainActivity); page = Page.Main })
-                        Page.Settings -> SettingsScreen(open = { page = it }, onBack = back)
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.imePadding()) {
+                        Box(Modifier.weight(1f)) {
+                            // 引导没做完就从没完成的那一步继续（交互设计 4.8）
+                            var page by remember { mutableStateOf<Page>(if (initialStep == Onboarding.Step.DONE) Page.Main else Page.Guide) }
+                            val back = { page = Page.Main }
+                            when (val p = page) {
+                                Page.Main -> MainScreen(open = { page = it })
+                                Page.AddApps -> AddAppsScreen(onBack = back)
+                                Page.Fullscreen -> FullscreenScreen(onBack = back)
+                                Page.Diagnostics -> DiagnosticsScreen(logText.value, onBack = back)
+                                Page.SelectModel -> SelectModelScreen(onBack = back, onPick = { page = Page.Connect(ConnectMode.Add(it)) })
+                                is Page.Connect -> ConnectScreen(p.mode, onBack = back)
+                                is Page.VehicleSettings -> VehicleSettingsScreen(p.id, open = { page = it }, onBack = back)
+                                Page.Guide -> GuideScreen(open = { page = it })
+                                Page.RunCheck -> RunCheckScreen(guide = false, open = { page = it }, onBack = back)
+                                Page.Pair -> PairScreen(guide = false, onBack = back, onPaired = { Starter.launch(this@MainActivity); page = Page.Main })
+                                Page.Settings -> SettingsScreen(open = { page = it }, onBack = back)
+                            }
+                        }
+                        // 代理输入：在任一页面的预览里点了投屏应用的输入框时弹手机键盘（白皮书 6.3），本身不可见
+                        ProxyInputHost()
                     }
-                  }
-                  // 代理输入：在任一页面的预览里点了投屏应用的输入框时弹手机键盘（白皮书 6.3），本身不可见
-                  ProxyInputHost()
-                } }
+                }
             }
         }
     }

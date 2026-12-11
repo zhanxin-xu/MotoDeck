@@ -46,14 +46,19 @@ fun ProxyInputHost() {
     val edit = remember {
         ProxyEditText(
             context,
-            onChange = { ProxyInput.update(fieldNow.displayId, it) },
-            onSubmit = { ProxyInput.submit(fieldNow.displayId, it) },
+            onChange = { ProxyInput.update(fieldNow, it) },
+            onSubmit = { ProxyInput.submit(fieldNow, it) },
         )
     }
     /** 确认过这次输入的键盘弹出来了。之后键盘收起才算用户结束输入。 */
     var keyboardShown by remember(f.serial) { mutableStateOf(false) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val imeVisibleNow by rememberUpdatedState(imeVisible)
+    val end: () -> Unit = {
+        imm.hideSoftInputFromWindow(edit.windowToken, 0)
+        edit.clearFocus()
+        ProxyInput.dismiss(fieldNow)
+    }
 
     LaunchedEffect(f.serial) {
         edit.reset(f.initialText, f.password)
@@ -73,11 +78,9 @@ fun ProxyInputHost() {
                 return@LaunchedEffect
             }
         }
-    }
-    val end: () -> Unit = {
-        imm.hideSoftInputFromWindow(edit.windowToken, 0)
-        edit.clearFocus()
-        ProxyInput.dismiss()
+        // 一直弹不出来：结束这次输入，不让看不见的输入框占着焦点、吞掉返回键。用户再点一下输入框会重来
+        AppLog.i("代理输入：键盘弹不出来，结束这次输入")
+        end()
     }
     // 用户收起了键盘（键盘上的收起键、返回键）：这次输入结束。弹出前的闪现（投屏应用自己的请求）不算
     LaunchedEffect(f.serial, keyboardShown, imeVisible) {

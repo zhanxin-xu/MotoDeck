@@ -12,15 +12,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
 
 /**
- * 代理输入（白皮书 6.3）：在预览里点了虚拟屏上应用的输入框，手机主屏底部出现 MotoDeck 自己的输入栏并弹系统键盘，
- * 打的字由守护进程实时写进那个输入框，点「搜索」由守护进程替它执行。
+ * 代理输入（白皮书 6.3）：在预览里点了虚拟屏上应用的输入框，MotoDeck 在手机主屏用一个看不见的输入框弹系统键盘，
+ * 打的字由守护进程实时写进那个输入框，键盘上的搜索键由守护进程替它执行。
  *
  * 只在有预览在屏上时监听（[acquire] / [release] 计数）：监听期间系统里算有一个无障碍连接，
  * 骑行锁屏、App 在后台时不应挂着。打一个字写一次；上一次没写完时只写最新内容。
+ * 每次写入、执行都带守护进程给的输入编号（fieldId）；换了输入框，排队中的旧内容直接丢掉，守护进程也会拒绝旧编号。
  */
 object ProxyInput {
-    /** 当前要代理的输入框。serial 每次获得焦点都变，界面据此重置输入栏。 */
-    data class Field(val displayId: Int, val initialText: String, val password: Boolean, val serial: Long)
+    /** 当前要代理的输入框。fieldId 由守护进程给；serial 每次获得焦点都变，界面据此重置隐形输入框。 */
+    data class Field(val displayId: Int, val fieldId: Int, val initialText: String, val password: Boolean, val serial: Long)
 
     private val _field = MutableStateFlow<Field?>(null)
     val field: StateFlow<Field?> = _field.asStateFlow()
@@ -29,18 +30,24 @@ object ProxyInput {
     private val lock = Any()
     private var users = 0
     private var serial = 0L
-    /** 还没写出去的最新内容（displayId 到文字）。 */
-    private var pending: Pair<Int, String>? = null
+
+    /** 还没写出去的最新内容。 */
+    private class Pending(val displayId: Int, val fieldId: Int, val text: String)
+    private var pending: Pending? = null
 
     private val listener = object : IMotoDeckInputListener.Stub() {
-        override fun onTextFieldFocused(displayId: Int, text: String?, password: Boolean) {
-            val f = Field(displayId, text.orEmpty(), password, synchronized(lock) { ++serial })
-            AppLog.i("代理输入：屏 $displayId 输入框获得焦点（已有 ${f.initialText.length} 字）")
+        override fun onTextFieldFocused(displayId: Int, fieldId: Int, text: String?, password: Boolean) {
+            val f = synchronized(lock) {
+                // 换了输入框：还没写出去的是上一个输入框的内容，丢掉
+                pending = null
+                Field(displayId, fieldId, text.orEmpty(), password, ++serial)
+            }
+            AppLog.i("代理输入：屏 $displayId 输入 #$fieldId 获得焦点（已有 ${f.initialText.length} 字）")
             _field.value = f
         }
 
-        override fun onTextFieldCleared(displayId: Int) {
-            if (_field.value?.displayId == displayId) _field.value = null
+        override fun onTextFieldCleared(displayId: Int, fieldId: Int) {
+            _field.compareAndSet(_field.value?.takeIf { it.displayId == displayId && it.fieldId == fieldId } ?: return, null)
         }
     }
 
@@ -70,41 +77,41 @@ object ProxyInput {
             .onFailure { AppLog.e("代理输入：${if (on) "开始" else "停止"}监听失败", it) }
     }
 
-    /** 输入栏出现后，把焦点从虚拟屏拿回 MotoDeck，键盘才弹得出来。在后台线程调用。 */
+    /** 隐形输入框拿到焦点后，把窗口焦点从虚拟屏拿回 MotoDeck，键盘才弹得出来。在后台线程调用。 */
     fun returnFocusBlocking(): Boolean =
         runCatching { DaemonClient.get()?.returnInputFocus() == true }.getOrDefault(false)
 
-    /** 输入栏内容变了：写进虚拟屏上的输入框。只写最新的内容。 */
-    fun update(displayId: Int, text: String) {
+    /** 隐形输入框内容变了：写进虚拟屏上的输入框。 */
+    fun update(f: Field, text: String) {
         // 立即写；上一次还没写完时只留最新内容，写完接着写这一份
-        synchronized(lock) { pending = displayId to text.take(Protocol.MAX_PROXY_TEXT) }
+        synchronized(lock) { pending = Pending(f.displayId, f.fieldId, text.take(Protocol.MAX_PROXY_TEXT)) }
         worker.execute(::flush)
     }
 
-    /** 点了「搜索」：先写完最后的内容，再让对方执行，结束这次输入。 */
-    fun submit(displayId: Int, text: String) {
-        synchronized(lock) { pending = displayId to text.take(Protocol.MAX_PROXY_TEXT) }
-        _field.value = null
+    /** 按了键盘上的搜索键：先写完最后的内容，再让对方执行，结束这次输入。 */
+    fun submit(f: Field, text: String) {
+        synchronized(lock) { pending = Pending(f.displayId, f.fieldId, text.take(Protocol.MAX_PROXY_TEXT)) }
+        _field.compareAndSet(f, null)
         worker.execute {
             flush()
-            runCatching { DaemonClient.get()?.submitFocusedText(displayId) }
+            runCatching { DaemonClient.get()?.submitFocusedText(f.displayId, f.fieldId) }
                 .onFailure { AppLog.e("代理输入：执行搜索失败", it) }
         }
     }
 
-    /** 用户收起了输入栏或键盘。虚拟屏上的输入框保持原样。 */
-    fun dismiss() {
-        _field.value = null
+    /** 用户收起了键盘，或键盘一直弹不出来：结束这次输入。虚拟屏上的输入框保持原样。 */
+    fun dismiss(f: Field) {
+        _field.compareAndSet(f, null)
     }
 
     private fun flush() {
         val p = synchronized(lock) { pending.also { pending = null } } ?: return
-        runCatching { DaemonClient.get()?.setFocusedText(p.first, p.second) }
-            .onFailure { AppLog.e("代理输入：写入失败（${p.second.length} 字）", it) }
+        runCatching { DaemonClient.get()?.setFocusedText(p.displayId, p.fieldId, p.text) }
+            .onFailure { AppLog.e("代理输入：写入失败（${p.text.length} 字）", it) }
     }
 }
 
-/** 输入栏文字里哪些该同步：拼音组字中的部分（还没上屏）不写过去，免得对方按拼音字母去搜。 */
+/** 隐形输入框里的文字哪些该同步：拼音组字中的部分（还没上屏）不写过去，免得对方按拼音字母去搜。 */
 object ProxyText {
     fun committed(text: String, compositionStart: Int?, compositionEnd: Int?): String {
         if (compositionStart == null || compositionEnd == null) return text

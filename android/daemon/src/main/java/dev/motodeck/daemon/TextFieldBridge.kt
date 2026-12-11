@@ -23,7 +23,9 @@ import dev.motodeck.protocol.Protocol
  *
  * 用 shell 身份的 UiAutomation（和 uiautomator 同一套）读写别的应用的界面：
  * - 连接时带 FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES，不暂停用户已开的无障碍服务；
- * - 只处理本守护进程建的屏，只写当前获得焦点的可编辑节点；
+ * - 只处理本守护进程建的屏，只写当前获得焦点的可编辑节点；每次获得焦点给一个编号（fieldId），
+ *   写入和执行都要带上，对不上就不做：切换输入框时还在排队的旧内容不会写进新输入框；
+ * - 密码框不把现有内容发给 App（读到的多半是圆点），用户从空白开始重新输入；
  * - 系统对每个无障碍动作都会先把目标窗口设为焦点（AOSP AbstractAccessibilityServiceConnection
  *   .performAccessibilityActionInternal → requestWindowFocus），写完必须立刻把焦点还给 MotoDeck 的输入框，
  *   否则主屏的键盘会跟着焦点走。实测焦点 12~35ms 回来，键盘不收、不闪；
@@ -41,6 +43,9 @@ internal class TextFieldBridge(
     private var listener: IMotoDeckInputListener? = null
     /** 最近一次报告给 App 的焦点输入框所在的屏，-1 表示没有。 */
     private var focusedDisplay = -1
+    /** 最近一次报告给 App 的输入编号，0 表示没有。每次报告都换新的。 */
+    private var fieldId = 0
+    private var nextFieldId = 1
     /** 这次输入的目标输入框（虚拟屏上）和 MotoDeck 自己的输入框（主屏上）。提前拿好，写入和拉回焦点才能紧挨着。 */
     private var target: AccessibilityNodeInfo? = null
     private var mine: AccessibilityNodeInfo? = null
@@ -57,10 +62,18 @@ internal class TextFieldBridge(
         disconnect()
     }
 
+    /** 编号是不是当前这次输入的；不是就记一笔，调用方放弃。 */
+    private fun isCurrent(displayId: Int, id: Int, what: String): Boolean {
+        if (id != 0 && id == fieldId && displayId == focusedDisplay) return true
+        Dlog.i("代理输入：屏 $displayId 输入 #$id 已不是当前输入（当前 #$fieldId），不$what")
+        return false
+    }
+
     @Synchronized
-    fun setText(displayId: Int, text: String): Boolean {
+    fun setText(displayId: Int, id: Int, text: String): Boolean {
+        if (!isCurrent(displayId, id, "写入")) return false
         val t0 = SystemClock.uptimeMillis()
-        val node = target?.takeIf { focusedDisplay == displayId } ?: focusedEditable(displayId)?.also { target = it }
+        val node = target ?: focusedEditable(displayId)?.also { target = it }
             ?: return false.also { Dlog.i("代理输入：屏 $displayId 没有获得焦点的输入框") }
         if (mine == null) mine = findMine()
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
@@ -76,8 +89,9 @@ internal class TextFieldBridge(
     }
 
     @Synchronized
-    fun submit(displayId: Int): Boolean {
-        val node = focusedEditable(displayId) ?: return false
+    fun submit(displayId: Int, id: Int): Boolean {
+        if (!isCurrent(displayId, id, "执行")) return false
+        val node = focusedEditable(displayId) ?: target ?: return false
         // 执行完焦点留在虚拟屏上的应用：用户点了「搜索」，键盘本来就该收起
         val ok = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         Dlog.i("代理输入：屏 $displayId 执行输入法动作 ok=$ok")
@@ -150,24 +164,27 @@ internal class TextFieldBridge(
                 // 同一个输入框再次报告获得焦点（每次写入后焦点来回一次，窗口重新获得焦点时也会报）不算新的输入，
                 // 否则 App 会重置输入、打断正在组字的拼音。再次被点击则算：用户收起键盘后想接着输入
                 if (focusedDisplay == display && node == target && type == AccessibilityEvent.TYPE_VIEW_FOCUSED) return
-                val text = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+                val text = if (node.isShowingHintText || node.isPassword) "" else node.text?.toString().orEmpty()
                 focusedDisplay = display
+                fieldId = nextFieldId++
                 target = node
                 mine = null
-                Dlog.i("代理输入：屏 $display 输入框获得焦点（已有 ${text.length} 字）")
-                runCatching { l.onTextFieldFocused(display, text.take(Protocol.MAX_PROXY_TEXT), node.isPassword) }
+                Dlog.i("代理输入：屏 $display 输入 #$fieldId 获得焦点（已有 ${text.length} 字）")
+                runCatching { l.onTextFieldFocused(display, fieldId, text.take(Protocol.MAX_PROXY_TEXT), node.isPassword) }
             } else if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED && focusedDisplay == display) {
                 // 窗口重新获得焦点时根视图也会报 FOCUSED；输入框其实还拿着焦点就不算离开
                 if (focusedEditable(display) != null) return
+                val id = fieldId
                 forget()
-                Dlog.i("代理输入：屏 $display 焦点离开输入框")
-                runCatching { l.onTextFieldCleared(display) }
+                Dlog.i("代理输入：屏 $display 输入 #$id 焦点离开输入框")
+                runCatching { l.onTextFieldCleared(display, id) }
             }
         }
     }
 
     private fun forget() {
         focusedDisplay = -1
+        fieldId = 0
         target = null
         mine = null
     }
@@ -191,7 +208,7 @@ internal class TextFieldBridge(
     private fun returnFocus(): Boolean {
         var my = mine ?: findMine()
         if (my != null && !my.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
-            // 输入栏重建过，旧节点失效
+            // 隐形输入框重建过，旧节点失效
             my = findMine()
             my?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         }

@@ -42,30 +42,38 @@ class ProxyEditText(context: Context, private val onChange: (String) -> Unit, pr
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable) {
-                if (resetting) return
-                val cs = BaseInputConnection.getComposingSpanStart(s).takeIf { it >= 0 }
-                val ce = BaseInputConnection.getComposingSpanEnd(s).takeIf { it >= 0 }
-                val committed = ProxyText.committed(s.toString(), cs, ce)
-                if (committed != sent) {
-                    sent = committed
-                    onChange(committed)
-                }
-            }
+            override fun afterTextChanged(s: Editable) = sync()
         })
+    }
+
+    /** 把已上屏的部分（去掉还在组字的）同步过去；和上次写过去的一样就不写。 */
+    private fun sync() {
+        if (resetting) return
+        val s = text ?: return
+        val cs = BaseInputConnection.getComposingSpanStart(s).takeIf { it >= 0 }
+        val ce = BaseInputConnection.getComposingSpanEnd(s).takeIf { it >= 0 }
+        val committed = ProxyText.committed(s.toString(), cs, ce)
+        if (committed != sent) {
+            sent = committed
+            onChange(committed)
+        }
     }
 
     private var resetting = false
     /** 上次写过去的内容。拼音组字中内容不变，不重复写（每次写入焦点都会跳一下）。 */
     private var sent = ""
 
-    /** 新的一次输入：换成对方输入框现有的内容。不当作用户输入写回去。 */
-    fun reset(text: String, password: Boolean) {
+    /**
+     * 新的一次输入：换成对方输入框现有的内容，不当作用户输入写回去。
+     * 密码框从空白开始（读到的原内容多半是圆点，接着打会把圆点写回去），打第一个字就整体替换原密码。
+     */
+    fun reset(initial: String, password: Boolean) {
+        val t = if (password) "" else initial
         resetting = true
         inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
-        setText(text)
-        setSelection(text.length)
-        sent = text
+        setText(t)
+        setSelection(t.length)
+        sent = t
         resetting = false
     }
 
@@ -79,6 +87,9 @@ class ProxyEditText(context: Context, private val onChange: (String) -> Unit, pr
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val base = super.onCreateInputConnection(outAttrs) ?: return null
         return object : InputConnectionWrapper(base, true) {
+            // 输入法只把组字确认下来、不改文字时，文字变化监听不触发，这里补一次同步
+            override fun finishComposingText(): Boolean = super.finishComposingText().also { sync() }
+
             override fun sendKeyEvent(event: KeyEvent): Boolean {
                 val down = event.action == KeyEvent.ACTION_DOWN
                 when (event.keyCode) {

@@ -227,16 +227,16 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         textFields.setListener(listener)
     }
 
-    override fun setFocusedText(displayId: Int, text: String?): Boolean {
+    override fun setFocusedText(displayId: Int, fieldId: Int, text: String?): Boolean {
         synchronized(this) { own(displayId) }
         requireNotNull(text)
         require(text.length <= Protocol.MAX_PROXY_TEXT) { "text too long: ${text.length}" }
-        return textFields.setText(displayId, text)
+        return textFields.setText(displayId, fieldId, text)
     }
 
-    override fun submitFocusedText(displayId: Int): Boolean {
+    override fun submitFocusedText(displayId: Int, fieldId: Int): Boolean {
         synchronized(this) { own(displayId) }
-        return textFields.submit(displayId)
+        return textFields.submit(displayId, fieldId)
     }
 
     override fun returnInputFocus(): Boolean = textFields.returnFocusToApp()
