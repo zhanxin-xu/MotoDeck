@@ -19,7 +19,7 @@ import dev.motodeck.protocol.Protocol
  * 用户打的字由这里实时写进虚拟屏上的输入框。
  *
  * 为什么不直接让系统把键盘给虚拟屏上的应用：键盘显示在手机主屏（FALLBACK_DISPLAY）时，这台小米上弹不弹得出来
- * 取决于主屏的键盘控制目标是谁，是遗留状态，时有时无（docs/validation/2026-12-11-vd-ime-proxy.md）。
+ * 取决于主屏的键盘控制目标是谁，是遗留状态，时有时无（docs/validation/vd-ime-proxy.md）。
  *
  * 用 shell 身份的 UiAutomation（和 uiautomator 同一套）读写别的应用的界面：
  * - 连接时带 FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES，不暂停用户已开的无障碍服务；
@@ -147,9 +147,9 @@ internal class TextFieldBridge(
         synchronized(this) {
             val l = listener ?: return
             if (node.isEditable && node.isFocused) {
-                // 同一个输入框再次报告（每次写入后焦点来回一次，窗口重新获得焦点时也会报）不算新的输入，
-                // 否则 App 会重置输入栏、打断正在组字的拼音
-                if (focusedDisplay == display && node == target) return
+                // 同一个输入框再次报告获得焦点（每次写入后焦点来回一次，窗口重新获得焦点时也会报）不算新的输入，
+                // 否则 App 会重置输入、打断正在组字的拼音。再次被点击则算：用户收起键盘后想接着输入
+                if (focusedDisplay == display && node == target && type == AccessibilityEvent.TYPE_VIEW_FOCUSED) return
                 val text = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
                 focusedDisplay = display
                 target = node
