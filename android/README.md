@@ -27,7 +27,7 @@ adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motode
 
 | 命令 | 作用 |
 |---|---|
-| `PAIR_START`、`PAIR_CODE --es code 123456` | 开始配对、交配对码 |
+| `PAIR_START`、`PAIR_CODE --es code 123456`、`PAIR_STOP` | 开始配对、交配对码、取消配对（结束配对通知） |
 | `LAUNCH`、`STOP`、`HELLO` | 自连拉起、停止并恢复开关、握手 |
 | `PROJECT --es app <包名> --ez landscape true [--ei width 1280 --ei height 720 --ei dpi 160]`、`OPEN --es app <包名>`、`UNPROJECT` | 没有虚拟屏就建、有就调整尺寸，再打开 App；`OPEN` 只在现有虚拟屏上切应用；`UNPROJECT` 关闭虚拟屏 |
 | `REVOKE_CHECK --es id MIUI_NOTIF_STYLE` | 撤销运行检查的一项手动确认（只改 App 自己的记录），检查「去处理」 |

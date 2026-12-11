@@ -73,6 +73,7 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 
 ## 文档
 
+- [配对教程](docs/guide/pairing.md)：第一次使用时怎么和本机无线调试配对，每一步都有截图
 - [技术方案白皮书](docs/whitepaper.md)：背景、架构、通信、生命周期、安全设计、兼容性、验证结果与路线图
 - [验证记录](docs/validation/README.md)：每次真机验证的设备、版本与逐项结果
 - [Android 工程](android/README.md)：App、守护进程与 Binder 接口

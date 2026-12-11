@@ -146,7 +146,7 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
     )
 }
 
-private const val REPO_URL = "https://github.com/zhanxin-xu/MotoDeck"
+internal const val REPO_URL = "https://github.com/zhanxin-xu/MotoDeck"
 private const val QQ_GROUP = "1139587363"
 
 /** 记住的网络标识转成人能看懂的一行：没有定位权限读不到 Wi‑Fi 名称，只能显示网关或 BSSID。 */

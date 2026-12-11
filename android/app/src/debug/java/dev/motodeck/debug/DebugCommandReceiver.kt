@@ -53,6 +53,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
     private fun handle(ctx: Context, i: Intent) {
         when (i.action?.substringAfterLast('.')) {
             "PAIR_START" -> ctx.startForegroundService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_START))
+            "PAIR_STOP" -> ctx.startService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_STOP))
             "PAIR_CODE" -> ctx.startService(Intent(ctx, PairingService::class.java).setAction(PairingService.ACTION_CODE)
                 .putExtra(PairingService.KEY_CODE, i.getStringExtra("code")))
             "LAUNCH" -> {
