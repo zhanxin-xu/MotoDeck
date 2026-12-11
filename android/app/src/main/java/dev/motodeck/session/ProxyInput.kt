@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
  * 打的字由守护进程实时写进那个输入框，点「搜索」由守护进程替它执行。
  *
  * 只在有预览在屏上时监听（[acquire] / [release] 计数）：监听期间系统里算有一个无障碍连接，
- * 骑行锁屏、App 在后台时不应挂着。写入按最新内容合并，打字快时不排长队。
+ * 骑行锁屏、App 在后台时不应挂着。打一个字写一次；上一次没写完时只写最新内容。
  */
 object ProxyInput {
     /** 当前要代理的输入框。serial 每次获得焦点都变，界面据此重置输入栏。 */
@@ -76,15 +76,17 @@ object ProxyInput {
 
     /** 输入栏内容变了：写进虚拟屏上的输入框。只写最新的内容。 */
     fun update(displayId: Int, text: String) {
+        // 立即写；上一次还没写完时只留最新内容，写完接着写这一份
         synchronized(lock) { pending = displayId to text.take(Protocol.MAX_PROXY_TEXT) }
         worker.execute(::flush)
     }
 
     /** 点了「搜索」：先写完最后的内容，再让对方执行，结束这次输入。 */
     fun submit(displayId: Int, text: String) {
-        update(displayId, text)
+        synchronized(lock) { pending = displayId to text.take(Protocol.MAX_PROXY_TEXT) }
         _field.value = null
         worker.execute {
+            flush()
             runCatching { DaemonClient.get()?.submitFocusedText(displayId) }
                 .onFailure { AppLog.e("代理输入：执行搜索失败", it) }
         }
