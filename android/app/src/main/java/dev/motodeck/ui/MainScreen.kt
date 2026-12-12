@@ -156,7 +156,6 @@ fun MainScreen(open: (Page) -> Unit) {
     val vehicles by Garage.vehicles.collectAsState()
     val currentId by Garage.currentId.collectAsState()
     val current = vehicles.firstOrNull { it.id == currentId }
-    var garage by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
     // 仪表已断开：投屏中断开（如熄火），虚拟屏还在，等用户「重新连接」（交互设计 5.2）
     val end = lastEnd
@@ -225,7 +224,7 @@ fun MainScreen(open: (Page) -> Unit) {
             if (cluster != null) confirmClose = true else work { ProjectionService.clearLastEnd(); ProjectionService.closeDisplay(ctx) }
         })
         VehicleRow(current?.name, phase, cluster?.streamingSince ?: 0L, disconnected, tick) {
-            if (current == null) open(Page.SelectModel) else garage = true
+            if (current == null) open(Page.SelectModel()) else open(Page.Garage)
         }
         if (phase == ClusterSession.Phase.CONNECTING || phase == ClusterSession.Phase.RECOVERING) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -249,7 +248,6 @@ fun MainScreen(open: (Page) -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
     }
-    if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
     if (confirmClose) AlertDialog(
         onDismissRequest = { confirmClose = false },
         title = { Text("关闭虚拟屏？") },
@@ -624,7 +622,7 @@ private fun MainButton(
         }
         hasCluster && streaming -> Triple("断开仪表", true) { work { ProjectionService.detachCluster() } }
         hasCluster -> Triple("取消", true) { work { ProjectionService.detachCluster() } }
-        vehicle == null -> Triple("添加车辆", true) { open(Page.SelectModel) }
+        vehicle == null -> Triple("添加车辆", true) { open(Page.SelectModel()) }
         // 已绑定车辆统一在主界面原地一键直连（不跳二级页），出问题时下方给「重新扫描」进连接页排查
         disconnected -> Triple("重新连接", true) { onConnectCurrent() }
         connectFailed -> Triple("重试连接", true) { onConnectCurrent() }

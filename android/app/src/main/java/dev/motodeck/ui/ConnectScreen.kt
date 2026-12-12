@@ -77,7 +77,7 @@ private sealed interface Step {
  * 已绑定时按记住的仪表直连不扫描；添加和重新绑定时扫描，附近只有一块按名称规则认出的仪表就直接连，不让用户选。
  */
 @Composable
-fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
+fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit) {
     val saved = when (mode) {
         is ConnectMode.Bound -> Garage.byId(mode.vehicleId)
         is ConnectMode.Rebind -> Garage.byId(mode.vehicleId)
@@ -135,11 +135,13 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
         return
     }
     // 从「我的车辆」添加或重新绑定可以绕过首页的「启动」。先建好后台服务再申请仪表权限、扫码或扫描。
+    val chooseAgain: (() -> Unit)? = if (thinker != null && mode !is ConnectMode.Bound) ({ wifiOnly = null }) else null
+    val previous = chooseAgain ?: onBack
     val daemon by DaemonClient.state.collectAsState()
     val launching by Starter.launching.collectAsState()
     val readiness = connectionReadiness(daemon?.let { DaemonClient.isCurrent(it) } == true, launching)
     if (readiness != ConnectionReadiness.READY) {
-        ConnectionStartup(profile.title, readiness, onBack)
+        ConnectionStartup(profile.title, readiness, previous)
         return
     }
     val selected = if (thinker != null) {
@@ -147,7 +149,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
         base.withThinkerScreen(shape).copy(link = thinker.copy(wifiOnly = wifiOnly == true, requestWifi = mode is ConnectMode.Bound && saved?.thinkerNetwork != null), layoutDpi = profile.layoutDpi)
     } else profile
     key(selected.id, selected.link) {
-        ConnectFlow(mode, saved, selected, onBack, if (thinker != null && mode !is ConnectMode.Bound) ({ wifiOnly = null }) else null)
+        ConnectFlow(mode, saved, selected, onBack = previous, onConnected = onConnected, canChooseAgain = chooseAgain != null)
     }
 }
 
@@ -187,7 +189,7 @@ private fun ConnectionStartup(title: String, readiness: ConnectionReadiness, onB
 @Composable
 private fun ConnectFlow(
     mode: ConnectMode, saved: dev.motodeck.garage.SavedVehicle?, profile: VehicleProfile,
-    onBack: () -> Unit, chooseAgain: (() -> Unit)?,
+    onBack: () -> Unit, onConnected: () -> Unit, canChooseAgain: Boolean,
 ) {
     val ctx = LocalContext.current
     val shape = (profile.protocol as? ProtocolSpec.ThinkerRide)?.params?.manualScreen
@@ -278,7 +280,7 @@ private fun ConnectFlow(
                 Garage.touch(mode.vehicleId)
             }
         }
-        onBack()
+        onConnected()
     }
     // 失败：会话在出画面前就结束了
     LaunchedEffect(lastEnd) {
@@ -289,10 +291,10 @@ private fun ConnectFlow(
     }
 
     val cancel: () -> Unit = {
-        if (step is Step.Connecting && !succeeded) {
-            work { ProjectionService.detachCluster() }
+        if (!streamed.value) {
+            if (step is Step.Connecting) work { ProjectionService.detachCluster() }
             onBack()
-        } else (chooseAgain ?: onBack)()
+        }
     }
     BackHandler(onBack = cancel)
 
@@ -302,9 +304,9 @@ private fun ConnectFlow(
     ) {
         TopBar(
             when (mode) { is ConnectMode.Add -> "添加车辆 · ${profile.title}"; is ConnectMode.Rebind -> "重新绑定 · ${saved?.name}"; is ConnectMode.Bound -> saved?.name ?: profile.title },
-            onBack = cancel, glyph = "✕", subtitle = if (mode is ConnectMode.Add) "第一次连接" else null,
+            onBack = cancel, subtitle = if (mode is ConnectMode.Add) "第一次连接" else null,
         )
-        if (chooseAgain != null && step !is Step.Connecting) Link("‹ 切换连接方式", onClick = chooseAgain)
+        if (canChooseAgain && step !is Step.Connecting) Link("‹ 切换连接方式", onClick = cancel)
         // 第一次连接把提示讲全，以后缩成一行（体验约定 4）
         Text(
             if (thinkerRide || mode is ConnectMode.Bound) "${spec.prepareHint}。" else "${spec.prepareHint}，并先退出其他投屏 App（如亿连骑行、CarWithin）。",

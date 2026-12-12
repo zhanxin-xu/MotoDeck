@@ -68,7 +68,6 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
     val launching by Starter.launching.collectAsState()
     val display by ProjectionService.current.collectAsState()
     val vehicles by Garage.vehicles.collectAsState()
-    var garage by remember { mutableStateOf(false) }
     var confirmStop by remember { mutableStateOf(false) }
     val missing = remember(tick, rev) { RunChecks.requiredMissing(ctx) }
     val outdoorMissing = remember(tick, rev) { RunChecks.outdoorMissing(ctx).size }
@@ -81,7 +80,7 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
 
         Section("车辆")
         Entry("我的车辆", if (vehicles.isEmpty()) "还没有车" else "${vehicles.size} 台") {
-            if (vehicles.isEmpty()) open(Page.SelectModel) else garage = true
+            if (vehicles.isEmpty()) open(Page.SelectModel()) else open(Page.Garage)
         }
 
         Section("检查")
@@ -133,7 +132,6 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
     }
-    if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
     if (confirmStop) AlertDialog(
         onDismissRequest = { confirmStop = false },
         title = { Text("停止后台服务？") },

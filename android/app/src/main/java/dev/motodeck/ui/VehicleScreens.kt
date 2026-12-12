@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,10 +53,10 @@ private fun VehicleProfile.subtitle() = listOfNotNull(screenInch?.let { "${it.to
 
 /** B1 选车型（交互设计 4.7）：品牌 → 车型两级，搜索时直接列结果；顶部「接着添加」。 */
 @Composable
-fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
-    BackHandler(onBack = onBack)
-    var query by remember { mutableStateOf("") }
-    var brand by remember { mutableStateOf<String?>(null) }
+fun SelectModelScreen(brand: String?, onBack: () -> Unit, onBrand: (String) -> Unit, onPick: (String) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val back = { if (query.isNotEmpty()) query = "" else onBack() }
+    BackHandler(onBack = back)
     var notListed by remember { mutableStateOf(false) }
     val vehicles by Garage.vehicles.collectAsState()
     val pick = { id: String -> Garage.lastPickedModel = id; onPick(id) }
@@ -63,7 +64,7 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TopBar("选车型", onBack)
+        TopBar(brand?.let { "选车型 · $it" } ?: "选车型", back)
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索品牌或车型，如 450RR") }, singleLine = true)
         when {
             query.isNotBlank() -> {
@@ -72,7 +73,7 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
                 hits.forEach { ModelRow(it, showBrand = true) { pick(it.profile.id) } }
             }
             brand != null -> {
-                Link("‹ 全部品牌") { brand = null }
+                Link("‹ 全部品牌", onClick = onBack)
                 VehicleCatalog.byBrand[brand].orEmpty().forEach { ModelRow(it, showBrand = false) { pick(it.profile.id) } }
             }
             else -> {
@@ -82,7 +83,7 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
                     Text("全部品牌", fontSize = 13.sp, color = Moto.TextDim)
                 }
                 VehicleCatalog.byBrand.forEach { (b, models) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).clickable { brand = b }.padding(16.dp)) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).clickable { onBrand(b) }.padding(16.dp)) {
                         Text(b, Modifier.weight(1f), fontSize = 16.sp)
                         Text("${models.size} 款 ›", color = Moto.TextDim)
                     }
@@ -95,7 +96,7 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
         onDismissRequest = { notListed = false },
         title = { Text("暂不支持") },
         text = { Text("这款车的仪表还没有适配。虚拟屏仍然可以在手机上使用。") },
-        confirmButton = { TextButton(onClick = { notListed = false; onBack() }) { Text("知道了") } },
+        confirmButton = { TextButton(onClick = { notListed = false }) { Text("知道了") } },
     )
 }
 
@@ -126,7 +127,7 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
     val v = vehicles.firstOrNull { it.id == id } ?: return Column(Modifier.safeDrawingPadding().padding(16.dp)) {
         BackHandler(onBack = onBack); Text("这台车已删除"); Link("返回", onClick = onBack)
     }
-    var name by remember(id) { mutableStateOf(v.name) }
+    var name by rememberSaveable(id) { mutableStateOf(v.name) }
     // 返回（顶部或系统返回键）时保存改过的名称
     val leave = { if (name.isNotBlank() && name.trim() != v.name) Garage.update(v.copy(name = name.trim())); onBack() }
     BackHandler(onBack = leave)
@@ -200,7 +201,6 @@ fun GarageSheet(onDismiss: () -> Unit, open: (Page) -> Unit) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .clickable {
                         if (v.id == currentId) {
-                            onDismiss()
                             open(Page.VehicleSettings(v.id))
                             return@clickable
                         }
@@ -211,11 +211,11 @@ fun GarageSheet(onDismiss: () -> Unit, open: (Page) -> Unit) {
                         Text(v.name, fontSize = 16.sp)
                         Text(v.model?.title ?: v.modelId, fontSize = 12.sp, color = Moto.TextDim)
                     }
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable { onDismiss(); open(Page.VehicleSettings(v.id)) },
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable { open(Page.VehicleSettings(v.id)) },
                         contentAlignment = Alignment.CenterEnd) { Text("›", fontSize = 20.sp, color = Moto.TextDim) }
                 }
             }
-            Link("＋ 添加车辆") { onDismiss(); open(Page.SelectModel) }
+            Link("＋ 添加车辆") { open(Page.SelectModel()) }
             Spacer(Modifier.height(16.dp))
         }
     }

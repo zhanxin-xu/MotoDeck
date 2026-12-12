@@ -102,7 +102,7 @@ fun GuideScreen(open: (Page) -> Unit) {
         Onboarding.Step.PAIR -> PairScreen(guide = true, onBack = { next(Onboarding.Step.CHECK) }, onPaired = { next(Onboarding.Step.LAUNCH) })
         Onboarding.Step.LAUNCH -> FirstLaunchScreen(onBack = { next(Onboarding.Step.PAIR) }, onDone = { next(Onboarding.Step.READY) })
         Onboarding.Step.READY -> ReadyScreen(
-            onAddCar = { next(Onboarding.Step.DONE); open(Page.SelectModel) },
+            onAddCar = { next(Onboarding.Step.DONE); open(Page.SelectModel()) },
             onLater = { next(Onboarding.Step.DONE); open(Page.Main) },
         )
         Onboarding.Step.DONE -> LaunchedEffect(Unit) { open(Page.Main) }
