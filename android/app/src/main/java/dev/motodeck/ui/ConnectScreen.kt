@@ -9,6 +9,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +35,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,17 +44,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.ClusterSession
 import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.link.KoveBleLink
 import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.cluster.vehicle.ProtocolSpec
+import dev.motodeck.BuildConfig
+import dev.motodeck.cluster.protocol.thinkerride.THINKER_REVISION
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerNetwork
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.garage.ClusterConnect
 import dev.motodeck.garage.Garage
+import dev.motodeck.launch.AppLog
 import dev.motodeck.session.ProjectionService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private sealed interface Step {
     data object Scanning : Step
@@ -60,12 +75,11 @@ private sealed interface Step {
 /**
  * 连接仪表（交互设计 7.3）：外框（顶部栏、成功 / 失败 / 取消、保存绑定）由 App 统一，
  * 中间内容按连接方式决定（亿连蓝牙配网扫蓝牙；仪表 Wi‑Fi 扫直连设备，支持热点的车型另有「用热点连接」；
- * ThinkerRide 扫仪表蓝牙，网络用手机当前连着的仪表热点）。
+ * ThinkerRide 用仪表热点，按配置决定是否扫描蓝牙）。
  * 已绑定时按记住的仪表直连不扫描；添加和重新绑定时扫描，附近只有一块按名称规则认出的仪表就直接连，不让用户选。
  */
 @Composable
-fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
-    val ctx = LocalContext.current
+fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit) {
     val saved = when (mode) {
         is ConnectMode.Bound -> Garage.byId(mode.vehicleId)
         is ConnectMode.Rebind -> Garage.byId(mode.vehicleId)
@@ -77,18 +91,122 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
             Text("这台车的车型已不受支持")
             Link("返回", onClick = onBack)
         }
+    val thinker = profile.link as? LinkSpec.ThinkerRide
+    var shape by rememberSaveable(profile.id) { mutableStateOf(saved?.thinkerShape) }
+    var wifiOnly by rememberSaveable(profile.id, mode is ConnectMode.Bound) {
+        mutableStateOf(if (mode is ConnectMode.Bound) thinker?.wifiOnly else null)
+    }
+    if (thinker != null && wifiOnly == null) {
+        BackHandler(onBack = onBack)
+        Column(
+            Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            TopBar("选择连接方式", onBack)
+            Text(profile.title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Text("请先退出思骑等投屏 App。两种方式都通过仪表热点传输画面。", color = Moto.TextDim, fontSize = 14.sp)
+            for (only in listOf(thinker.wifiOnly, !thinker.wifiOnly)) {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Moto.Card)
+                        .clickable { wifiOnly = only }.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val badge = if (only != thinker.wifiOnly) "" else if (saved != null) " · 上次使用" else " · 推荐"
+                    Text((if (only) "Wi‑Fi 连接" else "蓝牙辅助投屏") + badge + "  ›", color = Moto.Accent, fontSize = 17.sp)
+                    Text(if (only) "若未连接仪表热点，将打开扫码。也可手动选择热点。" else "先选择仪表蓝牙。画面仍走 Wi‑Fi，可扫码指定热点。", fontSize = 14.sp)
+                }
+            }
+            var expanded by remember { mutableStateOf(false) }
+            val selectedSize = shape?.let(ThinkerRideFrames::screenSize)
+            val label = selectedSize?.let { "${it.width}×${it.height}" } ?: "自动（默认 1280×640）"
+            Link("投屏尺寸 · $label  ▾") { expanded = !expanded }
+            if (expanded) {
+                Text("画面拉伸或方向不对时，选择与仪表匹配的尺寸。", fontSize = 13.sp, color = Moto.TextDim)
+                Link("自动") { shape = null; expanded = false }
+                for (row in listOf(0, 7, 8, 3, 2, 1, 6, 4).chunked(2)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        for (code in row) {
+                            val dim = checkNotNull(ThinkerRideFrames.screenSize(code))
+                            Link("${dim.width}×${dim.height}") { shape = code; expanded = false }
+                        }
+                    }
+                }
+            }
+            Text("开始推流后记住本次选择。可在车辆设置里切换。", color = Moto.TextDim, fontSize = 13.sp)
+        }
+        return
+    }
+    // 从「我的车辆」添加或重新绑定可以绕过首页的「启动」。先建好后台服务再申请仪表权限、扫码或扫描。
+    val chooseAgain: (() -> Unit)? = if (thinker != null && mode !is ConnectMode.Bound) ({ wifiOnly = null }) else null
+    val previous = chooseAgain ?: onBack
+    val daemon by DaemonClient.state.collectAsState()
+    val launching by Starter.launching.collectAsState()
+    val readiness = connectionReadiness(daemon?.let { DaemonClient.isCurrent(it) } == true, launching)
+    if (readiness != ConnectionReadiness.READY) {
+        ConnectionStartup(profile.title, readiness, previous)
+        return
+    }
+    val selected = if (thinker != null) {
+        val base = checkNotNull(Vehicles.byId(profile.id))
+        base.withThinkerScreen(shape).withThinkerActivated(saved?.thinkerActivated == true).copy(link = thinker.copy(wifiOnly = wifiOnly == true, requestWifi = mode is ConnectMode.Bound && saved?.thinkerNetwork != null), layoutDpi = profile.layoutDpi)
+    } else profile
+    key(selected.id, selected.link) {
+        ConnectFlow(mode, saved, selected, onBack = previous, onConnected = onConnected, canChooseAgain = chooseAgain != null)
+    }
+}
+
+internal enum class ConnectionReadiness { NEEDS_START, STARTING, READY }
+
+internal fun connectionReadiness(current: Boolean, launching: Boolean) = when {
+    launching -> ConnectionReadiness.STARTING
+    current -> ConnectionReadiness.READY
+    else -> ConnectionReadiness.NEEDS_START
+}
+
+@Composable
+private fun ConnectionStartup(title: String, readiness: ConnectionReadiness, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val error by Starter.lastError.collectAsState()
+    BackHandler(onBack = onBack)
+    Column(
+        Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        TopBar("准备投屏", onBack)
+        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        if (readiness == ConnectionReadiness.STARTING) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("正在启动后台服务，启动后将继续连接。", fontSize = 15.sp)
+        } else {
+            Text("后台服务尚未就绪。请先连接可信的 Wi‑Fi，启动服务后再连接仪表。", fontSize = 15.sp)
+            error?.let { Text(it, fontSize = 14.sp, color = Moto.Red) }
+            WifiSettingsLink()
+            Button(onClick = { Starter.launch(ctx) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                Text(if (error == null) "启动后台服务" else "重试启动")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectFlow(
+    mode: ConnectMode, saved: dev.motodeck.garage.SavedVehicle?, profile: VehicleProfile,
+    onBack: () -> Unit, onConnected: () -> Unit, canChooseAgain: Boolean,
+) {
+    val ctx = LocalContext.current
+    val shape = (profile.protocol as? ProtocolSpec.ThinkerRide)?.params?.manualScreen
     val spec = profile.link
     val wifi = spec as? LinkSpec.ClusterWifi
-    // ThinkerRide：扫的是仪表蓝牙，网络用手机当前连着的仪表 Wi‑Fi
     val thinkerRide = spec is LinkSpec.ThinkerRide
     val koveBle = spec is LinkSpec.KoveBle
     // 没有可靠名称规则的车型只能列出附近全部设备，由用户自己选
     val mustShowAll = wifi != null && wifi.namePattern == null
     var showAll by remember { mutableStateOf(mustShowAll) }
-    val scanner = remember { ClusterLinks.scanner(ctx.applicationContext, spec) }
-    val scan by scanner.state.collectAsState()
+    val scanner = remember(spec) { ClusterLinks.scanner(ctx.applicationContext, spec) }
+    val scan = scanner?.state?.collectAsState()?.value
     var granted by remember { mutableStateOf(ClusterLinks.hasPermissions(ctx, spec)) }
     var step by remember { mutableStateOf<Step>(Step.Scanning) }
+    var scanned by remember { mutableStateOf<ThinkerNetwork?>(null) }
     val streamed = remember { MutableStateFlow(false) }
     val succeeded by streamed.collectAsState()
     val cluster by ProjectionService.cluster.collectAsState()
@@ -97,11 +215,38 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
     // 进页面前留下的结束记录不算这次的失败
     val staleEnd = remember { ProjectionService.lastEnd.value }
 
+    val scope = rememberCoroutineScope()
     fun connect(device: ClusterDevice) {
-        scanner.stop()
-        step = Step.Connecting(device)
+        if (step is Step.Connecting) return
+        scanner?.stop()
+        if (spec is LinkSpec.ThinkerRide) {
+            val modeLabel = if (spec.wifiOnly) "Wi‑Fi" else "蓝牙辅助"
+            AppLog.i("ThinkerRide：开始连接 $THINKER_REVISION · $modeLabel · 尺寸 ${shape ?: "自动"}")
+        }
+        val attempt = Step.Connecting(device)
+        step = attempt
         streamed.value = false
-        work { ClusterConnect.attach(ctx, profile, device) { streamed.value = true } }
+        // 虚拟屏或默认应用启动失败时还没有 ClusterSession，不能只等 lastEnd。
+        scope.launch {
+            val error = withContext(Dispatchers.IO) {
+                try {
+                    ClusterConnect.attach(ctx, profile, device) { streamed.value = true }
+                    null
+                } catch (e: Exception) {
+                    if (thinkerRide) AppLog.i("ThinkerRide：准备投屏失败（${e.javaClass.simpleName}）")
+                    AppLog.e("准备投屏失败", e)
+                    e
+                }
+            }
+            if (error != null && step === attempt && !streamed.value) {
+                step = Step.Failed("准备投屏失败：${error.message ?: error.javaClass.simpleName}。请检查后台服务和默认应用后重试。", device)
+            }
+        }
+    }
+
+    fun withNetwork(device: ClusterDevice, network: ThinkerNetwork): ClusterDevice {
+        val id = if (device.isHotspot && network.binding != null) "hotspot:${profile.id}:${network.binding}" else device.address
+        return device.copy(address = id, thinkerNetwork = network)
     }
 
     fun begin() {
@@ -110,7 +255,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
             connect(binding)
         } else {
             step = Step.Scanning
-            scanner.start(showAll)
+            scanner?.start(showAll)
         }
     }
 
@@ -119,63 +264,80 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
         if (granted) begin()
     }
     LaunchedEffect(Unit) { if (granted) begin() else ask.launch(ClusterLinks.permissions(spec)) }
-    DisposableEffect(Unit) { onDispose { scanner.stop() } }
+    DisposableEffect(Unit) { onDispose { scanner?.stop() } }
 
     // 附近只有一块符合的仪表时直接连（体验约定 2）
-    LaunchedEffect(scan.scanning, scan.devices.size) {
-        if (step == Step.Scanning && !showAll && !koveBle && wifi?.autoConnect != false && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
+    LaunchedEffect(scan?.scanning, scan?.devices?.size) {
+        if (scan != null && step == Step.Scanning && !showAll && !koveBle && !thinkerRide && wifi?.autoConnect != false && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
     }
     // 成功：添加车辆时这时才保存；重新绑定时替换；回主界面
     LaunchedEffect(succeeded) {
         if (!succeeded) return@LaunchedEffect
         val device = (step as? Step.Connecting)?.device ?: return@LaunchedEffect
+        val activated = ProjectionService.cluster.value?.thinkerActivated == true
         when (mode) {
             is ConnectMode.Add -> {
-                val (v, existed) = Garage.addOrSwitch(mode.modelId, device)
+                val (v, existed) = Garage.addOrSwitch(mode.modelId, device, shape)
+                if (activated) Garage.markThinkerActivated(v.id)
                 Garage.lastPickedModel = null
                 if (existed) Toast.makeText(ctx, "这块仪表已经是「${v.name}」", Toast.LENGTH_LONG).show()
             }
-            is ConnectMode.Rebind -> Garage.rebind(mode.vehicleId, device)
-            is ConnectMode.Bound -> if (koveBle && saved?.device != device) {
-                Garage.rebind(mode.vehicleId, device)
+            is ConnectMode.Rebind -> Garage.rebind(mode.vehicleId, device, shape)
+            is ConnectMode.Bound -> if ((koveBle || thinkerRide) && saved?.device != device) {
+                Garage.rebind(mode.vehicleId, device, shape)
             } else {
                 Garage.touch(mode.vehicleId)
             }
         }
-        onBack()
+        if (activated) when (mode) {
+            is ConnectMode.Rebind -> Garage.markThinkerActivated(mode.vehicleId)
+            is ConnectMode.Bound -> Garage.markThinkerActivated(mode.vehicleId)
+            is ConnectMode.Add -> {}
+        }
+        onConnected()
     }
     // 失败：会话在出画面前就结束了
     LaunchedEffect(lastEnd) {
         val e = lastEnd ?: return@LaunchedEffect
         if (e === staleEnd) return@LaunchedEffect
         val s = step
-        if (s is Step.Connecting && !e.end.everStreamed) step = Step.Failed(clusterFailureText(e.end, saved?.name, thinkerRide), s.device)
+        if (s is Step.Connecting && !e.end.everStreamed) {
+            if (thinkerRide) AppLog.i("ThinkerRide：连接失败（${if (e.end.linkLost) "网络或蓝牙断开" else "未开始推流"}）")
+            step = Step.Failed(clusterFailureText(e.end, saved?.name, thinkerRide), s.device)
+        }
     }
 
-    val cancel = {
-        if (step is Step.Connecting && !succeeded) work { ProjectionService.detachCluster() }
-        onBack()
+    val cancel: () -> Unit = {
+        if (!streamed.value) {
+            if (step is Step.Connecting) work { ProjectionService.detachCluster() }
+            onBack()
+        }
     }
     BackHandler(onBack = cancel)
 
     Column(
-        Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp),
+        Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TopBar(
             when (mode) { is ConnectMode.Add -> "添加车辆 · ${profile.title}"; is ConnectMode.Rebind -> "重新绑定 · ${saved?.name}"; is ConnectMode.Bound -> saved?.name ?: profile.title },
-            onBack = cancel, glyph = "✕", subtitle = if (mode !is ConnectMode.Bound) "第一次连接" else null,
+            onBack = cancel, subtitle = if (mode is ConnectMode.Add) "第一次连接" else null,
         )
+        if (thinkerRide && BuildConfig.DEBUG) {
+            Text("$THINKER_REVISION · 按思骑 3.7.1 核对的测试版", fontSize = 13.sp, color = Moto.TextDim)
+        }
+        if (canChooseAgain && step !is Step.Connecting) Link("‹ 切换连接方式", onClick = cancel)
         // 第一次连接把提示讲全，以后缩成一行（体验约定 4）
         Text(
-            if (mode is ConnectMode.Bound) "${spec.prepareHint}。" else "${spec.prepareHint}，并先退出其他投屏 App（如亿连骑行、CarWithin）。",
+            if (thinkerRide || mode is ConnectMode.Bound) "${spec.prepareHint}。" else "${spec.prepareHint}，并先退出其他投屏 App（如亿连骑行、CarWithin）。",
             fontSize = if (mode is ConnectMode.Bound) 14.sp else 16.sp, color = Moto.Text,
         )
         if (!granted) {
             Text(
                 when {
                     wifi != null -> "需要「附近设备」权限来找仪表、建立 Wi‑Fi 直连。"
-                    thinkerRide -> "需要「附近设备」权限来找仪表的蓝牙、和仪表配对。"
+                    spec is LinkSpec.ThinkerRide && spec.wifiOnly -> "需要「附近设备」权限来连接已保存的仪表热点。"
+                    thinkerRide -> "需要「附近设备」权限来找仪表蓝牙并配对。"
                     else -> "需要「附近设备」权限来找仪表的蓝牙、建立直连网络。"
                 },
                 fontSize = 13.sp, color = Moto.TextDim,
@@ -184,7 +346,18 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
             return@Column
         }
         when (val s = step) {
-            Step.Scanning -> {
+            Step.Scanning -> if (scanner == null || scan == null) {
+                Text("思骑出行 · Wi‑Fi 连接", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("请确认手机连的是自己仪表的热点，提示无法上网时选择保持连接。", fontSize = 14.sp, color = Moto.TextDim)
+                ThinkerQrOption(scanIfOffline = mode !is ConnectMode.Bound) {
+                    connect(withNetwork(ClusterDevice.hotspot(profile.id), it))
+                }
+                WifiSettingsLink()
+                Button(
+                    onClick = { connect(ClusterDevice.hotspot(profile.id)) },
+                    modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
+                ) { Text("已连接仪表热点，开始投屏") }
+            } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (scan.scanning) scan.status else "", Modifier.weight(1f), fontSize = 13.sp, color = Moto.TextDim)
                     Link("重新扫描", Modifier.padding(start = 12.dp), enabled = !scan.scanning) { scanner.start(showAll) }
@@ -197,7 +370,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
                 for (device in scan.devices) {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card)
-                            .clickable { connect(device) }.padding(16.dp),
+                            .clickable { connect(scanned?.let { withNetwork(device, it) } ?: device) }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(device.name, Modifier.weight(1f), fontSize = 16.sp)
@@ -213,20 +386,36 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
                     },
                     fontSize = 14.sp, color = Moto.Yellow,
                 )
-                if (thinkerRide) WifiSettingsLink()
+                if (thinkerRide) {
+                    ThinkerQrOption { scanned = it }
+                    if (scanned != null) {
+                        Text("已指定热点，请选择仪表蓝牙。")
+                        Link("改用当前 Wi‑Fi") { scanned = null }
+                    }
+                    WifiSettingsLink()
+                }
                 wifi?.hotspot?.let { hotspot -> HotspotOption(hotspot) { connect(ClusterDevice.hotspot(profile.id)) } }
             }
             is Step.Connecting -> {
                 Text("仪表：${s.device.name}", fontSize = 14.sp, color = Moto.TextDim)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(clusterState ?: "准备连接…", fontSize = 15.sp)
+                Text(clusterState ?: "正在准备虚拟屏和默认应用…", fontSize = 15.sp)
+                cluster?.let { ThinkerActivationPrompt(it) }
+                if (thinkerRide && s.device.thinkerNetwork == null) WifiSettingsLink()
             }
             is Step.Failed -> {
                 Text(s.reason, fontSize = 15.sp, color = Moto.Red)
                 if (s.device.isHotspot || thinkerRide) WifiSettingsLink()
-                Button(onClick = { begin() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
+                if (thinkerRide) {
+                    ThinkerQrOption { connect(withNetwork(s.device, it)) }
+                    if (s.device.thinkerNetwork != null) {
+                        Link("仅用当前 Wi‑Fi 连接") { connect(s.device.copy(thinkerNetwork = null)) }
+                    }
+                }
+                Button(onClick = { if (scanner == null) connect(s.device) else begin() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
             }
         }
+        if (step is Step.Connecting || step is Step.Failed) CopyDebugLog()
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -252,7 +441,7 @@ private fun HotspotOption(hotspot: LinkSpec.ClusterWifi.Hotspot, onConnect: () -
 }
 
 @Composable
-private fun WifiSettingsLink() {
+internal fun WifiSettingsLink() {
     val ctx = LocalContext.current
     Link("打开 Wi‑Fi 设置") { ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
@@ -264,7 +453,7 @@ private const val RETRY_FAILED = "画面推送恢复失败（"
 internal fun clusterFailureText(end: ClusterSession.End, vehicleName: String?, thinkerRide: Boolean): String {
     val r = end.reason
     return when {
-        // ThinkerRide 的报错已经写明在仪表上做什么（按连接方式判断，不按措辞，免得截走亿连蓝牙的报错）
+        // 思骑连接层自行处理通道重接，显示具体原因。
         thinkerRide -> (if (r.startsWith(RETRY_FAILED) && r.endsWith("）")) r.substring(RETRY_FAILED.length, r.length - 1) else r) + "。"
         // 亿连 Wi‑Fi 族的连接层报错已经写明该做什么
         "仪表热点" in r || "Wi‑Fi 直连" in r || "直连组" in r -> "$r。"

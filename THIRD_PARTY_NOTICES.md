@@ -35,9 +35,9 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `protocol/pxc/PxcVendorSession.kt` | `TailingConnection.java` 的非 EasyConn 路径（`handle()`、`auxiliary()`、`phoneInfo()`、`zeehoKeepalive()`、`send()`、`sendAvc()`、`finishMedia()`）、`MirrorSession.runTailing()` | 按车型的判断改成 `PxcVendorVariant` 参数 |
 | `vehicle/PxcVendorDialects.kt` | `StreamProfile`（`isZeeho()`、`adaptiveZeeho()`、`usesNewZeehoMedia()`、`acceptsMediaSize()`）、`DeviceCatalog` | 展开成每种方言一份 `PxcVendorVariant`，"新一代"不再按宽高推断 |
 | `video/JpegEncoder.kt` | `MirrorSession.runTailing()` 的 `Bitmap.compress` | 画面不变时复用上一张 |
-| `protocol/thinkerride/ThinkerRideFrames.kt` | `ThinkerRideProtocol.java` | 握手设备名由调用方传入；没有移植没有车型启用的 ByteCat 分帧 |
-| `protocol/thinkerride/ThinkerRideSession.kt` | `ThinkerRideConnection.java`、`MirrorSession.java` 的 ThinkerRide 部分 | 端口、握手名、等待时长成为参数；蓝牙经接口注入 |
-| `protocol/thinkerride/ThinkerRideBle.kt` | `ThinkerRideBle.kt` | 实现 MotoDeck 的扫描器接口；只保留原始分块 |
+| `protocol/thinkerride/ThinkerRideFrames.kt` | `ThinkerRideProtocol.java` | 控制状态和放行条件按思骑 3.7.1 的行为重写；连接名称固定为 MotoDeck；蓝牙 104 字节封包按思骑 3.7.1 的行为独立实现 |
+| `protocol/thinkerride/ThinkerRideSession.kt` | `ThinkerRideConnection.java`、`MirrorSession.java` 的 ThinkerRide 部分 | 端口和等待时长可配置，蓝牙在连接层处理，未激活时不断开只不推流，退出导航后继续投屏 |
+| `protocol/thinkerride/ThinkerRideBle.kt` | `ThinkerRideBle.kt` | 实现 MotoDeck 的扫描器接口；写入改为 104 字节封包、包序与重发 |
 | `vehicle/Vehicles.kt`（`thinkerRide()`） | `InstrumentOutput.kt` 的 `KOVE_450R`、`KOVE_450_RALLY`、`KOVE_800X`，`StreamProfile.thinkerRide()` | 改写成车辆配置 |
 | `protocol/ninebot/NinebotFrames.kt` | `NinebotProtocol.java`、`NinebotJpegProtocol.java`、`NinebotJpegHeartbeat.java`（CarWithin 注明来自其维护者的 Ninebot Pro） | 只改成 Kotlin |
 | `protocol/ninebot/NinebotSession.kt` | `MirrorSession.java` 的九号部分（`socket()`、UDP / KCP 分支、`runJpeg()`） | 三种画面方式成为参数；心跳与 KCP 确认放到后台线程 |
@@ -103,6 +103,11 @@ CarWithin 自身收录的上游里，引入了 MOTO-HUB 的 ThinkerRide 与 Yunm
 | Jetpack Compose UI、Material 3（BOM 2026.02.01） | Copyright The Android Open Source Project | Apache-2.0 | 界面 |
 
 仅单元测试使用、不进 APK：JUnit 4.13.2（EPL-1.0）、org.json 20240303（Public Domain，代替 Android 自带的 `org.json` 在 JVM 上跑测试）。
+
+## 思骑热点扫码
+
+- [ZXing Core 3.5.3](https://github.com/zxing/zxing) 和 [ZXing Android Embedded 4.3.0](https://github.com/journeyapps/zxing-android-embedded) 通过 Gradle 引入，仅用于在手机本地识别仪表二维码。两者均采用 [Apache License 2.0](LICENSES/Apache-2.0.txt)。
+- 思骑 3.7.1 仅用于核对设备通信行为。MotoDeck 使用自己的连接界面和实现，未打包思骑程序、资源或服务器配置。
 
 ## 计划引入（尚未收录）
 

@@ -156,7 +156,6 @@ fun MainScreen(open: (Page) -> Unit) {
     val vehicles by Garage.vehicles.collectAsState()
     val currentId by Garage.currentId.collectAsState()
     val current = vehicles.firstOrNull { it.id == currentId }
-    var garage by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
     // 仪表已断开：投屏中断开（如熄火），虚拟屏还在，等用户「重新连接」（交互设计 5.2）
     val end = lastEnd
@@ -225,12 +224,13 @@ fun MainScreen(open: (Page) -> Unit) {
             if (cluster != null) confirmClose = true else work { ProjectionService.clearLastEnd(); ProjectionService.closeDisplay(ctx) }
         })
         VehicleRow(current?.name, phase, cluster?.streamingSince ?: 0L, disconnected, tick) {
-            if (current == null) open(Page.SelectModel) else garage = true
+            if (current == null) open(Page.SelectModel()) else open(Page.Garage)
         }
         if (phase == ClusterSession.Phase.CONNECTING || phase == ClusterSession.Phase.RECOVERING) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(clusterState ?: "正在连接仪表…", fontSize = 12.sp, color = Moto.TextDim)
+                cluster?.let { ThinkerActivationPrompt(it) }
             }
         }
         Dock(display, onAdd = { open(Page.AddApps) })
@@ -249,7 +249,6 @@ fun MainScreen(open: (Page) -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
     }
-    if (garage) GarageSheet(onDismiss = { garage = false }, open = open)
     if (confirmClose) AlertDialog(
         onDismissRequest = { confirmClose = false },
         title = { Text("关闭虚拟屏？") },
@@ -624,7 +623,7 @@ private fun MainButton(
         }
         hasCluster && streaming -> Triple("断开仪表", true) { work { ProjectionService.detachCluster() } }
         hasCluster -> Triple("取消", true) { work { ProjectionService.detachCluster() } }
-        vehicle == null -> Triple("添加车辆", true) { open(Page.SelectModel) }
+        vehicle == null -> Triple("添加车辆", true) { open(Page.SelectModel()) }
         // 已绑定车辆统一在主界面原地一键直连（不跳二级页），出问题时下方给「重新扫描」进连接页排查
         disconnected -> Triple("重新连接", true) { onConnectCurrent() }
         connectFailed -> Triple("重试连接", true) { onConnectCurrent() }
@@ -636,13 +635,14 @@ private fun MainButton(
         shape = RoundedCornerShape(14.dp),
         colors = if (hasCluster) ButtonDefaults.buttonColors(containerColor = Moto.CardHigh, contentColor = Moto.Text) else ButtonDefaults.buttonColors(),
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+    val rebindLabel = if (vehicle?.profile?.link is LinkSpec.ThinkerRide) "切换连接方式" else "重新扫描"
     if (disconnected && !hasCluster && vehicle != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 (if (retryFailed) "没连上仪表。" else "") + (hint?.let { "$it，然后点「重新连接」" } ?: ""),
                 Modifier.weight(1f), fontSize = 12.sp, color = if (retryFailed) Moto.Yellow else Moto.TextDim,
             )
-            Link("重新扫描", Modifier.padding(start = 12.dp), fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
+            Link(rebindLabel, Modifier.padding(start = 12.dp), fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
             Link("结束投屏", Modifier.padding(start = 12.dp), color = Moto.TextDim, fontSize = 13.sp) { ProjectionService.clearLastEnd() }
         }
     } else if (connectFailed && !hasCluster && vehicle != null && lastEnd != null) {
@@ -654,7 +654,7 @@ private fun MainButton(
                     ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
-            Link("重新扫描", fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
+            Link(rebindLabel, fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
             Link("忽略", color = Moto.TextDim, fontSize = 13.sp) { ProjectionService.clearLastEnd() }
         }
     }

@@ -9,9 +9,11 @@ import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecInfo.CodecCapabilities
+import android.media.MediaCodecInfo.EncoderCapabilities
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Bundle
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.vehicle.VideoSpec
 
 /**
@@ -25,29 +27,56 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
     private var csd = ByteArray(0)
 
     init {
+        val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+        val adaptive = spec.h264Profile == VideoSpec.H264Profile.ADAPTIVE
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(MediaFormat.KEY_PRIORITY, 0)
-            setInteger(MediaFormat.KEY_LATENCY, 1)
-            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-            setInteger(
-                MediaFormat.KEY_PROFILE,
-                if (spec.h264Profile == VideoSpec.H264Profile.MAIN) CodecProfileLevel.AVCProfileMain else CodecProfileLevel.AVCProfileBaseline,
-            )
-            setInteger(
-                MediaFormat.KEY_LEVEL,
-                when (avcLevel(width, height, spec.fps)) {
-                    30 -> CodecProfileLevel.AVCLevel3
-                    31 -> CodecProfileLevel.AVCLevel31
-                    else -> CodecProfileLevel.AVCLevel4
-                },
-            )
+            if (adaptive) {
+                setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_VBR)
+                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+                setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, spec.fps.toFloat())
+                // 仅在编码器明确列出 High 4.1 时指定，否则让系统选择。
+                val high41 = codecs.codecInfos.any { info ->
+                    info.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in info.supportedTypes &&
+                        runCatching {
+                            info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).profileLevels.any {
+                                it.profile == CodecProfileLevel.AVCProfileHigh && it.level == CodecProfileLevel.AVCLevel41
+                            }
+                        }.getOrDefault(false)
+                }
+                if (high41) {
+                    setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.AVCProfileHigh)
+                    setInteger(MediaFormat.KEY_LEVEL, CodecProfileLevel.AVCLevel41)
+                }
+            } else {
+                setInteger(MediaFormat.KEY_PRIORITY, 0)
+                setInteger(MediaFormat.KEY_LATENCY, 1)
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                setInteger(
+                    MediaFormat.KEY_PROFILE,
+                    if (spec.h264Profile == VideoSpec.H264Profile.MAIN) CodecProfileLevel.AVCProfileMain else CodecProfileLevel.AVCProfileBaseline,
+                )
+                setInteger(
+                    MediaFormat.KEY_LEVEL,
+                    when (avcLevel(width, height, spec.fps)) {
+                        30 -> CodecProfileLevel.AVCLevel3
+                        31 -> CodecProfileLevel.AVCLevel31
+                        else -> CodecProfileLevel.AVCLevel4
+                    },
+                )
+            }
         }
-        val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format)
-            ?: throw IllegalStateException("手机没有支持 ${width}×$height 的 H.264 Surface 编码器")
+        var name = codecs.findEncoderForFormat(format)
+        if (name == null && adaptive && format.containsKey(MediaFormat.KEY_PROFILE)) {
+            format.removeKey(MediaFormat.KEY_PROFILE)
+            format.removeKey(MediaFormat.KEY_LEVEL)
+            name = codecs.findEncoderForFormat(format)
+        }
+        if (name == null) throw IllegalStateException("手机没有支持 ${width}×$height 的 H.264 Surface 编码器")
+        if (adaptive) log("思骑编码配置：" + if (format.containsKey(MediaFormat.KEY_PROFILE)) "High 4.1" else "系统默认")
         codec = MediaCodec.createByCodecName(name)
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -68,6 +97,11 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
     }
 
     /** 取出所有已编码好的帧；关键帧前面补上 SPS/PPS。 */
+    /** 上一个 IDR 是空白帧时为 true，期间的帧都不推。只在 drain 线程上读写。 */
+    private var blankIdr = false
+    /** ADAPTIVE 下配置包是否已经交给协议。 */
+    private var csdDelivered = false
+
     override fun drain(onFrame: (ByteArray) -> Unit) {
         while (true) {
             val index = codec.dequeueOutputBuffer(info, 0)
@@ -88,9 +122,21 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             codec.releaseOutputBuffer(index, false)
             if (info.size == 0) continue
             data = Avc.annexB(data)
-            if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) { csd = data; continue }
+            val adaptive = spec.h264Profile == VideoSpec.H264Profile.ADAPTIVE
+            if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                csd = data
+                // 思骑把配置包单独交出，由协议决定何时写（每条视频连接一次）
+                if (adaptive) { onFrame(data); csdDelivered = true }
+                continue
+            }
             val key = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-            if (key && (!Avc.hasNal(data, 7) || !Avc.hasNal(data, 8))) data = Avc.join(csd, data)
+            // 和思骑 3.7.1 一样：遇到空白 IDR 后一直丢帧，到下一个正常的 IDR 再恢复推送
+            if (adaptive) {
+                if (key && Avc.hasNal(data, 5)) blankIdr = ThinkerRideFrames.blankIdr(data)
+                if (blankIdr) continue
+                // 编码器只在输出格式里给 csd、没交配置包时，补交一次
+                if (!csdDelivered && csd.isNotEmpty()) { onFrame(csd); csdDelivered = true }
+            } else if (key && (!Avc.hasNal(data, 7) || !Avc.hasNal(data, 8))) data = Avc.join(csd, data)
             onFrame(data)
         }
     }

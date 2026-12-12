@@ -7,6 +7,7 @@ import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 import dev.motodeck.cluster.protocol.shouqu.ShouquParams
 import dev.motodeck.cluster.protocol.ninebot.NinebotParams
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideParams
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.yunmo.YunmoParams
 import dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams
 
@@ -38,6 +39,23 @@ data class VehicleProfile(
     val reconnect: RetrySpec = RetrySpec(),
 ) {
     val title get() = "$brand $model"
+
+    /** 用户选定的尺寸优先于仪表提示。自动时保留车型默认值。 */
+    fun withThinkerScreen(shape: Int?): VehicleProfile {
+        val thinker = protocol as? ProtocolSpec.ThinkerRide ?: return this
+        val chosen = shape?.let(ThinkerRideFrames::screenSize) ?: return this
+        return copy(
+            video = video.copy(width = chosen.width, height = chosen.height, bitrate = chosen.width * chosen.height * 3),
+            protocol = thinker.copy(params = thinker.params.copy(manualScreen = shape)),
+        )
+    }
+
+    /** 思骑：这台车在本机记过「已激活」时，连接不等版本和激活结果（见 ThinkerRideSession）。 */
+    fun withThinkerActivated(known: Boolean): VehicleProfile {
+        val thinker = protocol as? ProtocolSpec.ThinkerRide ?: return this
+        if (!known) return this
+        return copy(protocol = thinker.copy(params = thinker.params.copy(knownActivated = true)))
+    }
 
     /** 还没实车验证的车型在列表里标「实验」。 */
     val experimental get() = status != Status.VERIFIED
@@ -77,7 +95,7 @@ data class VideoSpec(
      */
     val jpegMaxBytes: Int? = null,
 ) {
-    enum class H264Profile { BASELINE, MAIN }
+    enum class H264Profile { BASELINE, MAIN, ADAPTIVE }
 
     enum class Codec {
         /** Annex-B H.264，每帧 4 字节起始码；关键帧前带 SPS/PPS。 */
@@ -209,15 +227,14 @@ sealed interface LinkSpec {
         )
     }
 
-    /**
-     * ThinkerRide（CarWithin 移植自 MOTO-HUB）：用户先在系统 Wi‑Fi 里连上仪表所在的 Wi‑Fi（仪表热点，名称不固定），
-     * 连接页扫描并记住的是**仪表蓝牙**（按 ThinkerRide 服务 UUID 找）。网络就是手机当前的 Wi‑Fi，
-     * 不要求默认路由、事先不知道仪表地址；蓝牙配对在协议握手里做（必须先在手机上监听好端口）。
-     */
+    /** Wi‑Fi 负责视频，蓝牙单独配对。只有指定网络请求需要附近 Wi‑Fi 权限。 */
     data class ThinkerRide(
-        override val prepareHint: String = "先在系统 Wi‑Fi 里连上仪表的热点，再在仪表上打开手机互联页面",
+        val wifiOnly: Boolean = false,
+        val requestWifi: Boolean = false,
     ) : LinkSpec {
-        override val label get() = "蓝牙 + 仪表热点"
+        override val prepareHint get() = if (wifiOnly) "打开仪表互联页，扫码或手动连仪表热点"
+            else "打开仪表互联页，选择仪表蓝牙。可先扫码指定热点，也可在配对时手动连热点"
+        override val label get() = if (wifiOnly) "Wi‑Fi 连接 / 蓝牙辅助" else "蓝牙辅助 / Wi‑Fi 连接"
     }
 }
 
@@ -229,7 +246,7 @@ sealed interface ProtocolSpec {
     /** PXC 厂商自家 App 分支（台铃 / 极核）。 */
     data class PxcVendor(val variant: PxcVendorVariant) : ProtocolSpec
 
-    /** ThinkerRide（凯越 450R / 450 Rally / 800X 的仪表方案）：手机监听、仪表回连，手机推送 H.264。 */
+    /** ThinkerRide：手机监听、仪表回连，手机推送 H.264。 */
     data class ThinkerRide(val params: ThinkerRideParams = ThinkerRideParams()) : ProtocolSpec
 
     /** 九号（4.3 / 5 / 7 寸）：手机加入仪表的 Wi‑Fi 直连组后往仪表推 UDP。 */

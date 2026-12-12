@@ -53,7 +53,7 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 
 ## 支持的车型
 
-目前适配 PXC（亿连等）、ThinkerRide、九号、首驱、Yunmo、凯越 TCP 六套协议、47 款车型。完整列表、各车型参数和来源见[车辆适配说明](docs/vehicles/README.md)。
+目前适配 PXC（亿连等）、ThinkerRide、九号、首驱、Yunmo、凯越 TCP 六套协议、45 个车型和通用档位。思骑仪表请选[思骑出行通用（实验）](docs/vehicles/thinkerride.md)，支持 Wi‑Fi 连接和蓝牙辅助投屏。完整列表、各车型参数和来源见[车辆适配说明](docs/vehicles/README.md)。
 
 ## 实车验证
 

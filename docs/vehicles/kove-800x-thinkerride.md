@@ -1,5 +1,7 @@
 # 凯越 800X（思骑仪表）
 
+> **历史配置，已从列表撤下。** 请改选[思骑出行通用（实验）](thinkerride.md)。以下保留旧版参数与测试来源，现行流程见[协议说明](thinkerride-family.md)。
+
 - 车辆配置：`Vehicles.KOVE_800X`（id `kove-800x-thinkerride`）
 - 协议族：ThinkerRide（TCP 推送 + 蓝牙配对）；连接方式：手机先连上仪表热点，连接页扫描并记住仪表蓝牙
 - 来源：CarWithin（xmz28，AGPL-3.0）上游 `4e2ebf2` + #271~#280 的 `InstrumentOutput.kt` 中 `KOVE_800X`（标题「凯越 800X（实验）」）、`StreamProfile.thinkerRide(600, 1024)`；CarWithin 的 ThinkerRide 实现移植自 MOTO-HUB（`16b14b8`，Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors，AGPL-3.0）

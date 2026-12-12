@@ -17,3 +17,4 @@
 | [pairing-flow.md](pairing-flow.md) | 2026-12-11 | 配对引导：输错码、弹窗已关、弹窗重开后换端口重试；正确配对码成功流程本轮未重测 |
 | [preview7-acceptance.md](preview7-acceptance.md) | 2026-12-11 | 0.1.0-preview.7 发版前验收：代理输入、配对取消与输错码、用户本人配对成功 |
 | [kove-450rr-man-island-2-owner.md](kove-450rr-man-island-2-owner.md) | 2026-12-11（反馈日期） | 凯越 450RR 曼岛二代：用户确认已验证，测试版本与分项结果未提供 |
+| [kove-525x-2022-thinkerride.md](kove-525x-2022-thinkerride.md) | 2026-12-12（反馈日期） | 凯越 525X 22 款思骑仪表：控制和视频回连的脱敏日志、R2 复测目标及 R3、R4 更正（版本命令字识别错误，兼容握手已删除；R4 对齐视频重连与蓝牙），实车出画待确认 |

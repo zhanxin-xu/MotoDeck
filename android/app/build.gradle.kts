@@ -86,6 +86,9 @@ android {
 dependencies {
     implementation(project(":daemon"))
     implementation(libs.androidx.core.ktx)
+    implementation("com.google.zxing:core:3.5.3")
+    // 使用 Activity Result 扫码入口，核心库和 AndroidX 版本由本项目指定。
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)

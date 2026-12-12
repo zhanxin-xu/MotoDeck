@@ -3,6 +3,8 @@
 package dev.motodeck.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -84,6 +86,7 @@ fun DiagnosticsScreen(log: String, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TopBar("诊断与日志", onBack)
+        CopyDebugLog()
         Text(
             daemon?.let { "守护进程：pid ${it.pid}，uid ${it.uid}，协议 ${it.protocol}，已运行 ${it.uptimeMs / 1000}s" + if (DaemonClient.isCurrent(it)) "" else "（旧版本）" }
                 ?: "守护进程：未运行",
@@ -136,42 +139,62 @@ fun DiagnosticsScreen(log: String, onBack: () -> Unit) {
     }
 }
 
-/** 投到仪表（M2）：目前只有一款车，扫描仪表蓝牙后点设备即连接并投屏。 */
+@Composable
+internal fun CopyDebugLog() {
+    val ctx = LocalContext.current
+    OutlinedButton(onClick = {
+        // 界面只预览末尾 60 行，复制时重新读取 MotoDeck 完整内存日志，不按协议或连接次数筛选；
+        // 复制出去的内容常被转发给别人，先去掉 IP、MAC 和热点名。
+        val report = LogRedaction.redact(AppLog.snapshot())
+        if (report.isEmpty()) {
+            android.widget.Toast.makeText(ctx, "暂无 MotoDeck 日志", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            val clip = ClipData.newPlainText("MotoDeck Debug 日志", report)
+            clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        }
+    }) { Text("复制全部 Debug 日志") }
+}
+
+/** 优先显示当前投屏会话。无会话时保留原来的亿连手动测试入口。 */
 @Composable
 private fun ClusterCard(component: String, landscape: Boolean, daemonReady: Boolean) {
     val ctx = LocalContext.current
+    val cluster by ProjectionService.cluster.collectAsState()
+    cluster?.let { active ->
+        val state by active.state.collectAsState()
+        Text("当前仪表：${active.vehicle.title}", style = MaterialTheme.typography.titleSmall)
+        Text(state, fontSize = 13.sp)
+        OutlinedButton(onClick = { work { ProjectionService.detachCluster() } }) { Text("断开仪表（虚拟屏保留）") }
+        return
+    }
     val vehicle = Vehicles.KOVE_450RR_MAN_ISLAND_1
     val spec = vehicle.link as LinkSpec.EasyConnBle
     val scanner = remember { EasyConnBleLink.Scanner(ctx.applicationContext, spec) }
     val scan by scanner.state.collectAsState()
-    val cluster by ProjectionService.cluster.collectAsState()
-    val clusterState = cluster?.state?.collectAsState()
     var granted by remember { mutableStateOf(EasyConnBleLink.hasPermissions(ctx, scan = true)) }
     val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         granted = EasyConnBleLink.hasPermissions(ctx, scan = true)
     }
     DisposableEffect(Unit) { onDispose { scanner.stop() } }
 
-    Text("仪表：${vehicle.title}（${vehicle.status.label}）", style = MaterialTheme.typography.titleSmall)
+    Text("手动测试入口：${vehicle.title}", style = MaterialTheme.typography.titleSmall)
     Text("请让仪表停在「连接设置 → WIFI连接」页面，并先退出亿连骑行、CarWithin 等其他投屏 App", fontSize = 12.sp)
-    clusterState?.let { Text(it.value, fontSize = 13.sp) }
     if (!granted) {
         Button(onClick = { askPermissions.launch(EasyConnBleLink.permissions(scan = true)) }) { Text("授权蓝牙与附近设备") }
         return
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(enabled = cluster == null && !scan.scanning, onClick = { scanner.start() }) { Text("扫描仪表蓝牙") }
+        OutlinedButton(enabled = !scan.scanning, onClick = { scanner.start() }) { Text("扫描仪表蓝牙") }
         Text(scan.status, fontSize = 12.sp)
     }
-    if (cluster != null) {
-        OutlinedButton(onClick = { work { ProjectionService.detachCluster() } }) { Text("断开仪表（虚拟屏保留）") }
-    } else {
-        for (device in scan.devices) {
-            Button(enabled = daemonReady, onClick = {
-                scanner.stop()
-                work { ProjectionService.attachCluster(ctx, vehicle, device, resolveComponent(ctx, component), landscape) }
-            }) { Text("连接 ${device.name} 并投屏") }
-        }
+    for (device in scan.devices) {
+        Button(enabled = daemonReady, onClick = {
+            scanner.stop()
+            work { ProjectionService.attachCluster(ctx, vehicle, device, resolveComponent(ctx, component), landscape) }
+        }) { Text("连接 ${device.name} 并投屏") }
     }
 }
 

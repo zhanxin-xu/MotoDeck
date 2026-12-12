@@ -2,6 +2,7 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.cluster
 
+import android.app.ActivityManager
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -18,13 +19,14 @@ import dev.motodeck.cluster.protocol.pxc.PhoneInfo
 import dev.motodeck.cluster.protocol.pxc.PrefsPxcIdentityStore
 import dev.motodeck.cluster.protocol.pxc.PxcSession
 import dev.motodeck.cluster.protocol.pxc.PxcVendorSession
-import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideBle
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideSession
 import dev.motodeck.cluster.protocol.yunmo.YunmoSession
 import dev.motodeck.cluster.protocol.kovetcp.KoveTcpSession
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
+import dev.motodeck.cluster.vehicle.VideoSpec
 import dev.motodeck.cluster.video.FrameEncoder
 import dev.motodeck.launch.AppLog
 import dev.motodeck.session.DisplaySession
@@ -59,6 +61,14 @@ class ClusterSession(
     val state: StateFlow<String> = _state.asStateFlow()
     private val _phase = MutableStateFlow(Phase.CONNECTING)
     val phase: StateFlow<Phase> = _phase.asStateFlow()
+    /** 思骑：仪表一直不回版本和激活结果，连接页要问用户是否已在思骑出行激活过。 */
+    private val _thinkerAsk = MutableStateFlow(false)
+    val thinkerAsk: StateFlow<Boolean> = _thinkerAsk.asStateFlow()
+    /** 思骑：本次确认过激活（仪表回复，或用户确认），连接成功后记进车辆绑定。 */
+    @Volatile var thinkerActivated = false
+        private set
+    /** 用户确认过；重新握手新建会话时沿用。 */
+    @Volatile private var thinkerTrusted = false
     /** 开始出画面的时刻（elapsedRealtime），主界面显示已连接时长。 */
     @Volatile var streamingSince = 0L
         private set
@@ -101,10 +111,13 @@ class ClusterSession(
                     route, ps.variant, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) },
                 )
-                // 蓝牙对象只能用一次，每次握手新建；设备就是连接页选的仪表蓝牙
+                // 思骑蓝牙属于连接层，不参与视频握手和重建。
                 is ProtocolSpec.ThinkerRide -> ThinkerRideSession(
-                    route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
-                    ThinkerRideBle(app, device.address) { AppLog.i(it) }, { AppLog.i(it) }, { status(it) },
+                    route, ps.params.copy(knownActivated = ps.params.knownActivated || thinkerTrusted),
+                    ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
+                    { AppLog.i(it) }, { status(it) }, debug = dev.motodeck.BuildConfig.DEBUG,
+                    askActivation = { _thinkerAsk.value = it },
+                    activated = { thinkerActivated = true },
                 )
                 is ProtocolSpec.Ninebot -> NinebotSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
@@ -134,7 +147,17 @@ class ClusterSession(
                 // 虚拟屏比例与输出尺寸跟随仪表实际分辨率：不同就就地调整（dpi 不变，只换比例），不重建
                 val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
                 display.resize(vd)
-                encoder = FrameEncoder.create(size.width, size.height, vehicle.video) { AppLog.i(it) }
+                val encoding = if (vehicle.protocol is ProtocolSpec.ThinkerRide) {
+                    val memory = ActivityManager.MemoryInfo()
+                    app.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
+                    val bytes = memory.totalMem.takeIf { it > 0 } ?: (10L shl 30)
+                    vehicle.video.copy(
+                        width = size.width, height = size.height,
+                        bitrate = ThinkerRideFrames.bitrate(size.width, size.height, bytes),
+                        h264Profile = VideoSpec.H264Profile.ADAPTIVE,
+                    )
+                } else vehicle.video
+                encoder = FrameEncoder.create(size.width, size.height, encoding) { AppLog.i(it) }
                 streamingSince = SystemClock.elapsedRealtime()
                 streamingAt = streamingSince
                 _phase.value = Phase.STREAMING
@@ -182,7 +205,11 @@ class ClusterSession(
         var warnedNoFrame = false
         while (!stopped) {
             val now = SystemClock.elapsedRealtime()
-            if (now >= nextKey) { encoder.requestKeyFrame(); nextKey = now + vehicle.video.keyFrameRequestMs }
+            if (vehicle.protocol !is ProtocolSpec.ThinkerRide && now >= nextKey) {
+                encoder.requestKeyFrame()
+                nextKey = now + vehicle.video.keyFrameRequestMs
+            }
+            if (p.keyFrameWanted()) encoder.requestKeyFrame()
             val submitted = display.withLatestFrame { bitmap, version ->
                 encoder.submit(bitmap, (System.nanoTime() - began) / 1000, version != uploadedVersion)
                 uploadedVersion = version
@@ -200,6 +227,13 @@ class ClusterSession(
             val wait = next - System.nanoTime()
             if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt()) else next = System.nanoTime()
         }
+    }
+
+    /** 用户在连接页确认这台思骑仪表已在思骑出行激活过：本次立即放行，之后重新握手也沿用。 */
+    fun trustThinkerActivation() {
+        thinkerTrusted = true
+        _thinkerAsk.value = false
+        (protocol as? ThinkerRideSession)?.trustActivation()
     }
 
     fun stop() {
