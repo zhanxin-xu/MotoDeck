@@ -165,6 +165,21 @@ object Vehicles {
         reconnect = RetrySpec(maxAttempts = 0),
     )
 
+    /**
+     * 亿连骑行通用：用亿连骑行（net.easyconn.carman.easyride）投屏的仪表，协议行为按亿连骑行 5.3.0，
+     * 不按车型写死方言。第一阶段只走蓝牙配网 + 手机建 Wi‑Fi 直连组（和 450RR 曼岛一代同一条连接）。
+     * 画面尺寸以媒体协商为准，这里的 640×352 只是协商前的初值。见 docs/vehicles/easyride.md
+     */
+    val EASYRIDE = VehicleProfile(
+        id = "easyride", brand = "通用仪表", model = "亿连骑行通用",
+        video = VideoSpec(width = 640, height = 352, fps = 30, bitrate = 4_194_304),
+        // 亿连骑行列出附近所有有名字的蓝牙设备；这里先认亿连服务 UUID 和常见名字，找不到时用「显示全部」
+        link = LinkSpec.EasyConnBle(namePrefixes = listOf("KY")),
+        protocol = ProtocolSpec.EasyRide(),
+        status = VehicleProfile.Status.PORTED_UNTESTED,
+        doc = "docs/vehicles/easyride.md",
+    )
+
     /** 旧车型只在读保存记录时迁移，车型列表不再重复显示。 */
     fun currentId(id: String): String = when (id) {
         "kove-450r-thinkerride", "kove-450-rally", "kove-525x-2022", "kove-800x-thinkerride" -> THINKER_RIDE.id
@@ -341,7 +356,7 @@ object Vehicles {
         TAILING_43,
         ZEEHO_62, ZEEHO_AE5I_PRO, ZEEHO_SE_PLUS, ZEEHO_AE2_PRO, ZEEHO_AE4I_PRO_PLUS, ZEEHO_AE3, ZEEHO_AE6,
         QJ_SAI450,
-        THINKER_RIDE,
+        THINKER_RIDE, EASYRIDE,
         NINEBOT_43, NINEBOT_5, NINEBOT_7,
         SHOUQU_43, SHOUQU_5, SHOUQU_5_JPEG, SHOUQU_62,
         KOVE_625X, MORINI_X_CAPE_1200,

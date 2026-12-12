@@ -495,6 +495,7 @@ flowchart LR
 | PXC，亿连 Wi‑Fi 族的 6 种方言（[说明](vehicles/easyconn-family.md)） | 手机加入仪表的 Wi‑Fi 直连组；部分车型也可连仪表热点 | 本田 / 新大洲本田 4 款、赛科龙 RT150E、春风 7 款、贝纳利 2 款、无极 2 款、升仕 4 款、钱江 SRT550、凯越 450RR 高性能版，共 22 款（[车型表](vehicles/README.md)） | 已移植，待实车测试（实验） |
 | PXC 厂商自家 App 分支，5 种方言（[说明](vehicles/pxc-vendor-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 台铃 4.3 寸（JPEG）、极核 6.2 寸 / AE5i Pro / SE+ / AE2 Pro / AE4i Pro+ / AE3 / AE6、钱江赛 450 / 骁 650，共 9 款 | 已移植，待实车测试（实验） |
 | [思骑出行通用](vehicles/thinkerride.md)（TCP 推送） | 手机连接仪表热点，按需启用蓝牙辅助 | 通用仪表及 6 个品牌入口置顶，共用同一档位，支持扫码和手动选尺寸。放行条件、版本识别和蓝牙封包按思骑出行 3.7.1 的行为核对，思骑凭账号放行已激活仪表的那一条改为本机记录加用户确认（[协议说明](vehicles/thinkerride-family.md)） | 实验，待实车测试 |
+| [亿连骑行通用](vehicles/easyride.md)（PXC） | 亿连蓝牙配网，手机建 Wi‑Fi 直连组（扫码等其他连法待做） | 通用仪表入口。回包按仪表自己报的字段走，与亿连骑行 5.3.0 一致，不按车型分方言；与 450RR 做法不同的每一项都能在 Debug 版里切换，用于实车对照 | 实验，待实车测试 |
 | 九号 UDP（类 RTP，7 寸再套 KCP，[说明](vehicles/ninebot-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 九号 4.3 寸（JPEG）/ 5 寸 / 7 寸，共 3 款 | 已移植，待实车测试（实验）；车辆蓝牙唤醒未移植 |
 | 首驱（PXC 式控制帧，手机发投屏请求后仪表回连，[说明](vehicles/shouqu-family.md)） | 手机连仪表的 Wi‑Fi 直连或热点 | 首驱 4.3 寸 / 5 寸（H.264、JPEG 两档）/ 6.2 寸，共 4 款 | 已移植，待实车测试（实验） |
 | Yunmo（TCP 推 JPEG、逐张确认，[说明](vehicles/yunmo-family.md)） | 手机连仪表热点（网关 192.168.4.1）或加入仪表的 Wi‑Fi 直连组 | 凯越 625X、摩托莫里尼 X-Cape 1200，共 2 款 | 已移植，待实车测试（实验） |

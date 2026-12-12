@@ -38,7 +38,8 @@ adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motode
 | `TAP --ef x 640 --ef y 360`、`STATS` | 注入点击、帧统计 |
 | `AUTO_ENABLE --ez on true`、`AUTO_SCHEDULE`、`AUTO_RUN` | 开关自动拉起、排任务（模拟开机）、立即执行检查 |
 | `CLUSTER_SCAN --ei seconds 8 [--ez all true]` | 扫描仪表蓝牙（`all` 列出所有有名字的设备）；HyperOS 锁屏时扫描会被拒 |
-| `CLUSTER_CONNECT [--es address AA:BB:..] [--es app <包名>]`、`CLUSTER_STATUS`、`CLUSTER_STOP` | 虚拟屏没有就按车辆配置建、有就调整到仪表分辨率，连接仪表并投屏；不给地址时先扫描取第一个。`CLUSTER_STOP` 只断开仪表，虚拟屏保留 |
+| `CLUSTER_CONNECT [--es address AA:BB:..] [--es app <包名>] [--es vehicle easyride]`、`CLUSTER_STATUS`、`CLUSTER_STOP` | 虚拟屏没有就按车辆配置建、有就调整到仪表分辨率，连接仪表并投屏；不给地址时先扫描取第一个；`vehicle` 是车型 id，默认 450RR 曼岛一代。`CLUSTER_STOP` 只断开仪表，虚拟屏保留 |
+| `EASYRIDE [--es preset official\|kove\|clear] [--es encoder FIXED_3] …` | 亿连骑行通用：下一次连接按亿连骑行或 450RR 做法，可逐项切换（见 [easyride.md](../docs/vehicles/easyride.md)） |
 | `ENCODER_SELFTEST [--es app <包名>] [--ei seconds 4] [--ez existing true]` | 不接仪表，按车辆配置建虚拟屏并编码几秒，码流写到 `files/encoder-selftest.h264`；`existing` 用现有虚拟屏、结束后不关 |
 | `IME_POLICY --ei policy 1` | 当前虚拟屏的输入法显示位置：0 虚拟屏，1 手机主屏（默认），2 不显示 |
 | `P2P_SELFTEST --el holdMs 8000` | 不接仪表，单独验证建 5GHz Wi-Fi 直连组、在组地址监听 10920~10922、释放组 |

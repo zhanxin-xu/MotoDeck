@@ -15,6 +15,7 @@ import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.protocol.ClusterProtocol
 import dev.motodeck.cluster.protocol.ninebot.NinebotSession
 import dev.motodeck.cluster.protocol.shouqu.ShouquSession
+import dev.motodeck.cluster.protocol.pxc.EasyRideSession
 import dev.motodeck.cluster.protocol.pxc.PhoneInfo
 import dev.motodeck.cluster.protocol.pxc.PrefsPxcIdentityStore
 import dev.motodeck.cluster.protocol.pxc.PxcSession
@@ -107,6 +108,9 @@ class ClusterSession(
         while (!stopped) {
             val p = when (val ps = vehicle.protocol) {
                 is ProtocolSpec.Pxc -> PxcSession(route, ps.variant, PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) })
+                is ProtocolSpec.EasyRide -> EasyRideSession(
+                    route, EasyRideSession.debugOverride ?: ps.options, PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) },
+                )
                 is ProtocolSpec.PxcVendor -> PxcVendorSession(
                     route, ps.variant, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) },

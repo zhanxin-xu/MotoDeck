@@ -2,6 +2,7 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.cluster.vehicle
 
+import dev.motodeck.cluster.protocol.pxc.EasyRideOptions
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 import dev.motodeck.cluster.protocol.shouqu.ShouquParams
@@ -242,6 +243,9 @@ sealed interface LinkSpec {
 sealed interface ProtocolSpec {
     /** PXC 亿连（RV 投屏）分支。 */
     data class Pxc(val variant: PxcVariant) : ProtocolSpec
+
+    /** PXC 亿连骑行通用：回包按仪表上报的字段走，和亿连骑行 5.3.0 一致（docs/vehicles/easyride.md）。 */
+    data class EasyRide(val options: EasyRideOptions = EasyRideOptions()) : ProtocolSpec
 
     /** PXC 厂商自家 App 分支（台铃 / 极核）。 */
     data class PxcVendor(val variant: PxcVendorVariant) : ProtocolSpec
