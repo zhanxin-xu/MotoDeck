@@ -137,6 +137,8 @@ internal class ThinkerBlePacketQueue {
     private val packets = ArrayList<ByteArray>()
     /** 每个缓存包属于第几条消息。 */
     private val owners = ArrayList<Int>()
+    /** 每个缓存包是否写过包序发出去过。 */
+    private val sent = ArrayList<Boolean>()
     private var messages = 0
     var next = 0
         private set
@@ -148,6 +150,7 @@ internal class ThinkerBlePacketQueue {
         for (packet in ThinkerRideFrames.blePackets(json)) {
             packets += packet
             owners += message
+            sent += false
         }
     }
 
@@ -157,33 +160,38 @@ internal class ThinkerBlePacketQueue {
         if (next > 0xFFFF) {
             packets.subList(0, next).clear()
             owners.subList(0, next).clear()
+            sent.subList(0, next).clear()
             next = 0
         }
         return ThinkerRideFrames.stampSequence(packets[next], next)
     }
 
-    fun advance() { next++ }
+    fun advance() { sent[next] = true; next++ }
 
     /** 从包序 [from] 起重发。0 表示仪表重新计数，清空缓存；比已缓存的还大时用空 JSON 包补齐中间的包序。 */
     fun resend(from: Int) {
-        if (from == 0) { packets.clear(); owners.clear() }
+        if (from == 0) { packets.clear(); owners.clear(); sent.clear() }
         while (packets.size < from) add("{}")
         next = from
     }
 
     /**
      * 仪表报告第 [lost] 包丢了：丢掉它所在的整条消息及之前的缓存，从下一条消息的第一包起
-     * 以包序 0 重新发送（已发过的也重发）；一个包都还没发时，前面这些包挪到末尾照发。
+     * 以包序 0 重新发送（已发过的也重发）；开头连续几个从没发过的包挪到末尾照发。
      * 丢的是最后一条消息或包序超出缓存时不处理，返回 false。
      */
     fun dropLost(lost: Int): Boolean {
         if (lost >= packets.size) return false
         val message = owners[lost]
         val from = (lost + 1 until packets.size).firstOrNull { owners[it] != message } ?: return false
-        val unsent = if (next == 0) packets.subList(0, from).toList() to owners.subList(0, from).toList() else null
+        val keep = (0 until from).takeWhile { !sent[it] }
+        val moved = keep.map { packets[it] } to keep.map { owners[it] }
         packets.subList(0, from).clear()
         owners.subList(0, from).clear()
-        unsent?.let { (p, o) -> packets += p; owners += o }
+        sent.subList(0, from).clear()
+        packets += moved.first
+        owners += moved.second
+        repeat(keep.size) { sent += false }
         next = 0
         return true
     }

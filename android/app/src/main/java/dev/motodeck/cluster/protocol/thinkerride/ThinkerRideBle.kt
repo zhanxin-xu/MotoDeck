@@ -325,6 +325,9 @@ class ThinkerRideBle(
         if (stopping) return@current
         for (message in assembler.append(value)) {
             handshake.observe(message)
+            if (message.optInt("msg_id") == 27 && message.optString("func") == "TUC" && message.optString("act") == "SEND") {
+                log("ThinkerRide 蓝牙：仪表回复激活状态 tucs=${message.opt("tucs")}")
+            }
             ThinkerBleHandshake.resendFrom(message)?.let { resend(it) }
             ThinkerBleHandshake.lossAt(message)?.let { dropLost(it) }
             ThinkerBleHandshake.timeReply(message, now())?.let { enqueue(it) }
@@ -346,7 +349,8 @@ class ThinkerRideBle(
         if (confirmed || stopping || ended) return
         confirmed = true
         handler.removeCallbacks(pairingTimeout)
-        handler.removeCallbacks(pairPoll)
+        // 旧版绑定没存广播标志，仪表可能从不回 send_pairinfo：只有这种情况就绪后停查
+        if (flags == null) handler.removeCallbacks(pairPoll)
         log("ThinkerRide 蓝牙：配对完成")
         ready?.invoke()
         // 和思骑一样：每 500 ms 查一次版本，同时查一次激活状态；10 秒内没有版本就断开

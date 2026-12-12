@@ -26,7 +26,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-internal const val THINKER_REVISION = "思骑 R3"
+internal const val THINKER_REVISION = "思骑 R4"
 
 /**
  * 三个端口独立监听。和思骑 3.7.1 一样，仪表已激活（或版本不要求激活）且视频已接入才推流；
