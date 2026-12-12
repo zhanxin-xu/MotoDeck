@@ -29,6 +29,19 @@ class VehiclesTest {
     }
 
     @Test
+    fun genericDashboardAndBrandShortcutsAppearFirst() {
+        val groups = VehicleCatalog.byBrand
+        assertEquals("通用仪表", groups.keys.first())
+        assertEquals(Vehicles.THINKER_RIDE, groups.values.first().first().profile)
+        val otherBrands = (Vehicles.all.map { it.brand } + listOf("高金", "力帆·派方", "天鹰", "新世纪"))
+            .distinct().filterNot { it == "通用仪表" }
+        assertEquals(otherBrands, groups.keys.drop(1))
+        for (rows in groups.values.filter { entries -> entries.any { it.referenceModels != null } }) {
+            assertEquals(Vehicles.THINKER_RIDE, rows.first().profile)
+        }
+    }
+
+    @Test
     fun thinkerRideSearchFindsTheMatchingBrandAndKeepsVersionHints() {
         for (name in listOf("思琪", "思骑出行通用")) {
             assertEquals("通用仪表", VehicleCatalog.search(name).single().brand)

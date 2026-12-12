@@ -84,8 +84,13 @@ fun SelectModelScreen(brand: String?, onBack: () -> Unit, onBrand: (String) -> U
                 }
                 VehicleCatalog.byBrand.forEach { (b, models) ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).clickable { onBrand(b) }.padding(16.dp)) {
-                        Text(b, Modifier.weight(1f), fontSize = 16.sp)
-                        Text("${models.size} 款 ›", color = Moto.TextDim)
+                        Column(Modifier.weight(1f)) {
+                            Text(b, fontSize = 16.sp)
+                            if (b == Vehicles.THINKER_RIDE.brand) {
+                                Text(models.joinToString("、") { it.profile.model }, fontSize = 13.sp, color = Moto.TextDim)
+                            }
+                        }
+                        Text("${models.size} 款 ›", Modifier.align(Alignment.CenterVertically), color = Moto.TextDim)
                     }
                 }
             }

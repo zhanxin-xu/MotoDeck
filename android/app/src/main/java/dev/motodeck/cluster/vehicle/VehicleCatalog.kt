@@ -22,7 +22,11 @@ internal object VehicleCatalog {
         VehicleEntry(Vehicles.THINKER_RIDE, "春风", "250NK（演示仪表，原厂配置待确认）"),
     )
 
-    val byBrand = (Vehicles.all.map { VehicleEntry(it) } + shortcuts).groupBy { it.brand }
+    // 通用仪表排在品牌列表首位，各品牌内优先展示通用入口，其余车型保持原顺序。
+    val byBrand = (Vehicles.all.map { VehicleEntry(it) } + shortcuts)
+        .sortedByDescending { it.brand == Vehicles.THINKER_RIDE.brand }
+        .groupBy { it.brand }
+        .mapValues { (_, entries) -> entries.sortedByDescending { it.referenceModels != null } }
 
     private fun String.searchKey() = replace("思琪", "思骑").filterNot { it.isWhitespace() || it == '·' }.lowercase()
 
