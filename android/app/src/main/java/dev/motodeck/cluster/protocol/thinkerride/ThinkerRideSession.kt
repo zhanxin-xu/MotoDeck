@@ -71,6 +71,12 @@ class ThinkerRideSession(
     private var closed = false
     private var failure: IOException? = null
     private var keyFrameSeen = false
+    /** 编码器的 SPS/PPS。思骑每条视频连接在视频头后单独发一次，之后的 IDR 不再带。 */
+    private var codecConfig: ByteArray? = null
+    /** 刚写完视频头：思骑此时会新建编码器，头后紧跟 SPS/PPS 和 IDR，这里改为马上要一个关键帧。 */
+    private var keyFrameWanted = false
+    /** 已接入的视频和镜像连接。控制连接断开时一起关掉，仪表要重连并重新收视频头（思骑会重启全部端口）。 */
+    private val channelSockets = HashMap<Int, Socket>()
     private var framesSent = 0L
 
     override fun start(): ClusterProtocol.VideoSize {
@@ -156,7 +162,11 @@ class ThinkerRideSession(
                 checkHealth()
                 val socket = accept(listener)
                 try {
+                    // 与思骑相同的 socket 选项
                     socket.tcpNoDelay = true
+                    socket.sendBufferSize = 32768
+                    socket.keepAlive = true
+                    if (port != params.controlPort) synchronized(lock) { channelSockets[port] = socket }
                     val output = socket.getOutputStream()
                     log("ThinkerRide：端口 $port 已接入")
                     when (port) {
@@ -175,8 +185,11 @@ class ThinkerRideSession(
                     runCatching { socket.close() }
                     synchronized(lock) {
                         sockets.remove(socket)
+                        if (channelSockets[port] === socket) channelSockets.remove(port)
                         if (port == params.controlPort) {
                             controlPhase = Control.DISCONNECTED
+                            // 思骑在控制连接断开时重启全部监听端口，视频、镜像连接随之断开
+                            for (other in channelSockets.values) runCatching { other.close() }
                         }
                         if (port == params.videoPort) {
                             mediaConnected = false
@@ -254,6 +267,7 @@ class ThinkerRideSession(
             }
             while (!negotiated) {
                 checkHealth()
+                if (socket.isClosed) throw IOException("视频连接已关闭")
                 lock.wait()
             }
             checkHealth()
@@ -269,6 +283,7 @@ class ThinkerRideSession(
             write(output, ThinkerRideFrames.videoHeader(selected.width, selected.height))
             synchronized(lock) {
                 headerSent = true
+                keyFrameWanted = true
                 connectionChanged()
             }
         }
@@ -295,7 +310,7 @@ class ThinkerRideSession(
             }
         }
         send(ThinkerRideFrames.activationQuery())
-        send(ThinkerRideFrames.wifiIntroduction())
+        for (packet in ThinkerRideFrames.wifiIntroductionPackets()) send(packet)
         log("ThinkerRide：已主动查询版本并发送设备类型和连接名称")
         // 读取线程与轮询线程都可能改变握手状态。旧连接的定时器不得更改新连接的状态。
         fun updateHandshake() = synchronized(state) {
@@ -392,19 +407,33 @@ class ThinkerRideSession(
         }
     }
 
-    /** 推送一帧 Annex-B；仪表只能从关键帧开始解码，之前的帧丢掉。 */
+    override fun keyFrameWanted(): Boolean = synchronized(lock) {
+        keyFrameWanted.also { keyFrameWanted = false }
+    }
+
+    /**
+     * 推送一帧 Annex-B；仪表只能从关键帧开始解码，之前的帧丢掉。
+     * 只含 SPS/PPS 的配置包先存着，每条视频连接在第一个 IDR 前单独写一次（和思骑一样）。
+     */
     override fun sendFrame(frame: ByteArray) {
+        var config: ByteArray? = null
         val output = synchronized(lock) {
             checkHealth()
+            if (Avc.hasNal(frame, 7) && !Avc.hasNal(frame, 5)) {
+                codecConfig = frame
+                return
+            }
             if (!negotiated) return
             val active = video ?: return
             if (!keyFrameSeen) {
                 if (!Avc.hasNal(frame, 5)) return
                 keyFrameSeen = true
+                if (!Avc.hasNal(frame, 7)) config = codecConfig
             }
             active
         }
         try {
+            config?.let { write(output, it) }
             write(output, frame)
         } catch (e: IOException) {
             checkHealth()

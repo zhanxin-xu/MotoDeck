@@ -198,6 +198,7 @@ class ClusterSession(
                 encoder.requestKeyFrame()
                 nextKey = now + vehicle.video.keyFrameRequestMs
             }
+            if (p.keyFrameWanted()) encoder.requestKeyFrame()
             val submitted = display.withLatestFrame { bitmap, version ->
                 encoder.submit(bitmap, (System.nanoTime() - began) / 1000, version != uploadedVersion)
                 uploadedVersion = version

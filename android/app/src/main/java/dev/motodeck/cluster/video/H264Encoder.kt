@@ -99,6 +99,8 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
     /** 取出所有已编码好的帧；关键帧前面补上 SPS/PPS。 */
     /** 上一个 IDR 是空白帧时为 true，期间的帧都不推。只在 drain 线程上读写。 */
     private var blankIdr = false
+    /** ADAPTIVE 下配置包是否已经交给协议。 */
+    private var csdDelivered = false
 
     override fun drain(onFrame: (ByteArray) -> Unit) {
         while (true) {
@@ -120,14 +122,21 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             codec.releaseOutputBuffer(index, false)
             if (info.size == 0) continue
             data = Avc.annexB(data)
-            if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) { csd = data; continue }
+            val adaptive = spec.h264Profile == VideoSpec.H264Profile.ADAPTIVE
+            if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                csd = data
+                // 思骑把配置包单独交出，由协议决定何时写（每条视频连接一次）
+                if (adaptive) { onFrame(data); csdDelivered = true }
+                continue
+            }
             val key = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
             // 和思骑 3.7.1 一样：遇到空白 IDR 后一直丢帧，到下一个正常的 IDR 再恢复推送
-            if (spec.h264Profile == VideoSpec.H264Profile.ADAPTIVE) {
+            if (adaptive) {
                 if (key && Avc.hasNal(data, 5)) blankIdr = ThinkerRideFrames.blankIdr(data)
                 if (blankIdr) continue
-            }
-            if (key && (!Avc.hasNal(data, 7) || !Avc.hasNal(data, 8))) data = Avc.join(csd, data)
+                // 编码器只在输出格式里给 csd、没交配置包时，补交一次
+                if (!csdDelivered && csd.isNotEmpty()) { onFrame(csd); csdDelivered = true }
+            } else if (key && (!Avc.hasNal(data, 7) || !Avc.hasNal(data, 8))) data = Avc.join(csd, data)
             onFrame(data)
         }
     }

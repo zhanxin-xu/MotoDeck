@@ -15,6 +15,9 @@ interface ClusterProtocol : AutoCloseable {
      */
     fun sendFrame(frame: ByteArray)
 
+    /** 仪表刚重新接入、需要马上从关键帧开始时返回 true（读一次就清掉）。 */
+    fun keyFrameWanted(): Boolean = false
+
     /** 唤醒正阻塞在 [sendFrame] 里的读，用于停止。 */
     fun cancel()
 

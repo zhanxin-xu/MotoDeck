@@ -104,13 +104,15 @@ object ThinkerRideFrames {
      */
     const val CONNECT_NAME = "MotoDeck"
 
-    /** Wi‑Fi 路径先发版本查询、设备类型、连接名称，不等待仪表先说话。 */
-    fun wifiIntroduction(): ByteArray = ByteBuffer.allocate(278).apply {
-        put(versionQuery())
-        putShort(0x0117).putInt(4).putInt(2)
-        putShort(0x010C).putInt(256)
-        put(CONNECT_NAME.toByteArray(Charsets.UTF_8).copyOf(256))
-    }.array()
+    /** Wi‑Fi 路径先发版本查询、设备类型、连接名称，不等待仪表先说话。和思骑一样每个包单独写。 */
+    fun wifiIntroductionPackets(): List<ByteArray> = listOf(
+        versionQuery(),
+        ByteBuffer.allocate(10).putShort(0x0117).putInt(4).putInt(2).array(),
+        ByteBuffer.allocate(262).putShort(0x010C).putInt(256).put(CONNECT_NAME.toByteArray(Charsets.UTF_8).copyOf(256)).array(),
+    )
+
+    /** [wifiIntroductionPackets] 依次写出后的 278 字节。 */
+    fun wifiIntroduction(): ByteArray = wifiIntroductionPackets().reduce { a, b -> a + b }
 
     /** 只读本端发送的包头。控制包可以合并写入，JSON 包另有一字节尾标。 */
     internal fun commandSummary(bytes: ByteArray): String {

@@ -372,7 +372,7 @@ class ThinkerRideProtocolTest {
                         assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
                         assertFalse(started.isDone)
                         assertTrue(events.any { "控制收包 0x010f" in it })
-                        assertTrue(events.any { "控制发包 0x0101/0 0x0117/4 0x010c/256" in it })
+                        assertTrue(listOf("0x0101/0", "0x0117/4", "0x010c/256").all { cmd -> events.any { "控制发包 $cmd" in it } })
                         output.write(firmware("VE=PRIVATE_TUC=1"))
                         var count = 0
                         while (events.none { "等待激活确认" in it } && count++ < 100) Thread.sleep(10)
@@ -591,6 +591,43 @@ class ThinkerRideProtocolTest {
                             socket.soTimeout = 250
                             assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
                         }
+                    }
+                }
+            }
+        } finally { session.close() }
+    }
+
+    @Test fun controlLossClosesVideoAndEachConnectionGetsHeaderConfigThenIdr() {
+        val params = params(38_200)
+        val listening = CountDownLatch(1)
+        val session = ThinkerRideSession(route(null), params, size, {}, { listening.countDown() })
+        val started = start(session, listening)
+        val config = byteArrayOf(0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2)
+        val idr = byteArrayOf(0, 0, 0, 1, 0x65, 3)
+        try {
+            repeat(2) { round ->
+                connect(params.controlPort).use { control ->
+                    val input = DataInputStream(control.getInputStream())
+                    readJsonPacket(input)
+                    read(input, 278)
+                    if (round == 0) readInitialPoll(input)
+                    control.getOutputStream().write(firmware("VE=TEST") + addressReply())
+                    connect(params.videoPort).use { socket ->
+                        val media = DataInputStream(socket.getInputStream())
+                        assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(media, 69))
+                        assertEquals(size, started.get(2, TimeUnit.SECONDS))
+                        assertTrue("写完视频头要马上要关键帧", session.keyFrameWanted())
+                        assertFalse(session.keyFrameWanted())
+                        // 配置包先缓存，第一个 IDR 前单独写一次；之后的 IDR 不再带
+                        session.sendFrame(config)
+                        session.sendFrame(idr)
+                        assertArrayEquals(config + idr, read(media, config.size + idr.size))
+                        session.sendFrame(idr)
+                        assertArrayEquals(idr, read(media, idr.size))
+                        control.close()
+                        // 控制断开：视频连接被手机关掉，仪表要重连
+                        socket.soTimeout = 3000
+                        while (media.read() >= 0) Unit
                     }
                 }
             }
