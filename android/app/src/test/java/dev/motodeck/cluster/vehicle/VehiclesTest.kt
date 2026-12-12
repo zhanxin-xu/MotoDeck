@@ -16,6 +16,36 @@ import org.junit.Test
 import java.io.File
 
 class VehiclesTest {
+    @Test
+    fun thinkerRideShortcutsUseOneProfileAndPreserveOtherModels() {
+        val groups = VehicleCatalog.byBrand
+        val shortcuts = groups.values.flatten().filter { it.referenceModels != null }
+        assertEquals(listOf("凯越", "春风", "高金", "力帆·派方", "天鹰", "新世纪").sorted(), shortcuts.map { it.brand }.sorted())
+        assertTrue(shortcuts.all { it.profile === Vehicles.THINKER_RIDE })
+        assertEquals(Vehicles.all.groupBy { it.brand }, groups.mapValues { (_, rows) ->
+            rows.filter { it.referenceModels == null }.map { it.profile }
+        }.filterValues { it.isNotEmpty() })
+        assertTrue(VehicleCatalog.search("800X").any { it.profile === Vehicles.KOVE_800X_HARD })
+    }
+
+    @Test
+    fun thinkerRideSearchFindsTheMatchingBrandAndKeepsVersionHints() {
+        for (name in listOf("思琪", "思骑出行通用")) {
+            assertEquals("通用仪表", VehicleCatalog.search(name).single().brand)
+        }
+        for (name in listOf("凯越 525x", "321RR", "450Rally", "510F", "510X", "凯越 思琪")) {
+            val row = VehicleCatalog.search(name).single()
+            assertEquals("凯越", row.brand)
+            val hint = row.referenceModels.orEmpty()
+            assertTrue("22 / 23 款" in hint && "意大利版" in hint && "海外版" in hint)
+        }
+        assertEquals("高金", VehicleCatalog.search("索尔1000").single().brand)
+        assertEquals("力帆·派方", VehicleCatalog.search("派方引力").single().brand)
+        assertEquals("天鹰", VehicleCatalog.search("tt150").single().brand)
+        assertEquals("新世纪", VehicleCatalog.search("火牙 400").single().brand)
+        assertTrue("原厂配置待确认" in VehicleCatalog.search("250NK").single().referenceModels.orEmpty())
+    }
+
     private fun variant(v: VehicleProfile) = (v.protocol as ProtocolSpec.Pxc).variant
     private fun wifi(v: VehicleProfile) = v.link as LinkSpec.ClusterWifi
 

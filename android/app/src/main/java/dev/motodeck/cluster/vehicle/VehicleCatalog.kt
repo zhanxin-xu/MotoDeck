@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+package dev.motodeck.cluster.vehicle
+
+/** 选车型页的展示入口。品牌快捷入口只改变列表和搜索，绑定仍使用原配置的 ID。 */
+internal data class VehicleEntry(
+    val profile: VehicleProfile,
+    val brand: String = profile.brand,
+    val referenceModels: String? = null,
+) {
+    val title get() = "$brand ${profile.model}"
+}
+
+internal object VehicleCatalog {
+    // 仅列出有配套或演示记录的车型，来源与版本限制见 docs/vehicles/thinkerride.md。
+    private val shortcuts = listOf(
+        VehicleEntry(Vehicles.THINKER_RIDE, "凯越", "525X（22 / 23 款）、321RR、450 Rally、510F / 510X（意大利版）、800X（海外版）"),
+        VehicleEntry(Vehicles.THINKER_RIDE, "高金", "索尔 1000"),
+        VehicleEntry(Vehicles.THINKER_RIDE, "力帆·派方", "引力"),
+        VehicleEntry(Vehicles.THINKER_RIDE, "天鹰", "TT150"),
+        VehicleEntry(Vehicles.THINKER_RIDE, "新世纪", "火牙 400"),
+        VehicleEntry(Vehicles.THINKER_RIDE, "春风", "250NK（演示仪表，原厂配置待确认）"),
+    )
+
+    val byBrand = (Vehicles.all.map { VehicleEntry(it) } + shortcuts).groupBy { it.brand }
+
+    private fun String.searchKey() = replace("思琪", "思骑").filterNot { it.isWhitespace() || it == '·' }.lowercase()
+
+    fun search(query: String): List<VehicleEntry> {
+        val key = query.searchKey()
+        if (key.isEmpty()) return emptyList()
+        return byBrand.values.flatten().filter { entry ->
+            // 只搜「思骑」时保留原来的通用入口，搜品牌或具体车型时才展示对应快捷入口。
+            val models = entry.referenceModels
+            if (models == null) return@filter key in entry.title.searchKey()
+            val names = models.searchKey()
+            key in names || (entry.brand.split('·') + entry.brand).any { name ->
+                val brand = name.searchKey()
+                key in brand || (key.startsWith(brand) && key.removePrefix(brand).let {
+                    it in names || it in entry.profile.model.searchKey()
+                })
+            }
+        }
+    }
+}

@@ -2,6 +2,21 @@
 
 在「添加车辆 → 通用仪表」选择「思骑出行通用」，也可直接搜索“思骑”或“思琪”。适用于使用思骑出行投屏的仪表。旧版 450R 思骑、450 Rally、800X 思骑和 525X 22 款合并到此处。亿连和凯越硬汉仍是独立车型。
 
+## 按品牌查找
+
+以下品牌也有同一个通用入口。品牌页和车型搜索结果用小字列出参考车型。以实际仪表是否使用「思骑出行」投屏为准，配套记录不代表 MotoDeck 已通过实车测试。
+
+| 品牌 | 参考车型 | 依据 |
+| --- | --- | --- |
+| 凯越 | 525X（22 / 23 款）、321RR、450 Rally、510F / 510X（意大利版）、800X（海外版） | 22 款 525X 另有车友提供的仪表资料，参见[量产记录](https://www.thinkerride.com/embed/)和[思骑配套记录](https://www.thinkerride.com/about_siqi/) |
+| 高金 | 索尔 1000 | [思骑配套记录](https://www.thinkerride.com/about_siqi/) |
+| 力帆·派方 | 引力 | [思骑配套记录](https://www.thinkerride.com/about_siqi/) |
+| 天鹰 | TT150 | [思骑量产记录](https://www.thinkerride.com/embed/)，全屏投屏能力待确认 |
+| 新世纪 | 火牙 400 | [思骑产品说明](https://www.thinkerride.com/2022/03/22/information-products/) |
+| 春风 | 250NK | [思骑演示仪表](https://www.thinkerride.com/video-list/)，原厂配置待确认 |
+
+这些入口都选中 `thinkerride`。搜索“思骑”或“思琪”只显示通用仪表入口。搜索“800X”时还会显示独立的硬汉版，请按仪表选择。
+
 ## 连接步骤
 
 1. 停车后打开仪表互联页面，退出思骑等投屏 App。如提示未激活，请先用官方 App 完成激活。

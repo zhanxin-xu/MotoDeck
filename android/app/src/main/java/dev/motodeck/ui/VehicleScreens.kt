@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.motodeck.cluster.vehicle.DisplaySpec
+import dev.motodeck.cluster.vehicle.VehicleCatalog
+import dev.motodeck.cluster.vehicle.VehicleEntry
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.garage.Garage
@@ -65,21 +67,21 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索品牌或车型，如 450RR") }, singleLine = true)
         when {
             query.isNotBlank() -> {
-                val hits = Vehicles.all.filter { it.title.contains(query.trim().replace("思琪", "思骑"), true) }
+                val hits = VehicleCatalog.search(query)
                 if (hits.isEmpty()) Text("没有找到「$query」", color = Moto.TextDim)
-                hits.forEach { ModelRow(it, showBrand = true) { pick(it.id) } }
+                hits.forEach { ModelRow(it, showBrand = true) { pick(it.profile.id) } }
             }
             brand != null -> {
                 Link("‹ 全部品牌") { brand = null }
-                Vehicles.all.filter { it.brand == brand }.forEach { ModelRow(it, showBrand = false) { pick(it.id) } }
+                VehicleCatalog.byBrand[brand].orEmpty().forEach { ModelRow(it, showBrand = false) { pick(it.profile.id) } }
             }
             else -> {
                 if (resume.isNotEmpty()) {
                     Text("接着添加", fontSize = 13.sp, color = Moto.TextDim)
-                    resume.forEach { ModelRow(it, showBrand = true) { pick(it.id) } }
+                    resume.forEach { ModelRow(VehicleEntry(it), showBrand = true) { pick(it.id) } }
                     Text("全部品牌", fontSize = 13.sp, color = Moto.TextDim)
                 }
-                Vehicles.all.groupBy { it.brand }.forEach { (b, models) ->
+                VehicleCatalog.byBrand.forEach { (b, models) ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).clickable { brand = b }.padding(16.dp)) {
                         Text(b, Modifier.weight(1f), fontSize = 16.sp)
                         Text("${models.size} 款 ›", color = Moto.TextDim)
@@ -98,15 +100,20 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun ModelRow(v: VehicleProfile, showBrand: Boolean, onClick: () -> Unit) {
+private fun ModelRow(entry: VehicleEntry, showBrand: Boolean, onClick: () -> Unit) {
+    val v = entry.profile
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card).clickable(onClick = onClick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (showBrand) v.title else v.model, fontSize = 16.sp)
+                Text(if (showBrand) entry.title else v.model, fontSize = 16.sp, modifier = Modifier.weight(1f, fill = false))
                 if (v.experimental) Text(if (v.link is LinkSpec.ThinkerRide) "（实验）" else "  实验", fontSize = 11.sp, color = Moto.Yellow)
             }
             Text(v.subtitle(), fontSize = 12.sp, color = Moto.TextDim)
+            if (v.link is LinkSpec.ThinkerRide) {
+                val hint = entry.referenceModels?.let { "参考车型 · $it" } ?: "适用于使用「思骑出行」App 投屏的仪表"
+                Text(hint, Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 18.sp, color = Moto.TextDim)
+            }
         }
         Text("›", color = Moto.TextDim, fontSize = 18.sp)
     }
