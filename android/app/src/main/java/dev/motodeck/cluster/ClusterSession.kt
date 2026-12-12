@@ -2,6 +2,7 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.cluster
 
+import android.app.ActivityManager
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -19,12 +20,14 @@ import dev.motodeck.cluster.protocol.pxc.PrefsPxcIdentityStore
 import dev.motodeck.cluster.protocol.pxc.PxcSession
 import dev.motodeck.cluster.protocol.pxc.PxcVendorSession
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideBle
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideSession
 import dev.motodeck.cluster.protocol.yunmo.YunmoSession
 import dev.motodeck.cluster.protocol.kovetcp.KoveTcpSession
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
+import dev.motodeck.cluster.vehicle.VideoSpec
 import dev.motodeck.cluster.video.FrameEncoder
 import dev.motodeck.launch.AppLog
 import dev.motodeck.session.DisplaySession
@@ -101,10 +104,11 @@ class ClusterSession(
                     route, ps.variant, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) },
                 )
-                // 蓝牙对象只能用一次，每次握手新建；设备就是连接页选的仪表蓝牙
+                // 仅 Wi‑Fi 模式不创建蓝牙对象；需要蓝牙时每次握手新建
                 is ProtocolSpec.ThinkerRide -> ThinkerRideSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
-                    ThinkerRideBle(app, device.address) { AppLog.i(it) }, { AppLog.i(it) }, { status(it) },
+                    if (device.isHotspot) null else ThinkerRideBle(app, device.address, device.thinkerFlags) { AppLog.i(it) },
+                    { AppLog.i(it) }, { status(it) },
                 )
                 is ProtocolSpec.Ninebot -> NinebotSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
@@ -134,7 +138,17 @@ class ClusterSession(
                 // 虚拟屏比例与输出尺寸跟随仪表实际分辨率：不同就就地调整（dpi 不变，只换比例），不重建
                 val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
                 display.resize(vd)
-                encoder = FrameEncoder.create(size.width, size.height, vehicle.video) { AppLog.i(it) }
+                val encoding = if (vehicle.protocol is ProtocolSpec.ThinkerRide) {
+                    val memory = ActivityManager.MemoryInfo()
+                    app.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
+                    val bytes = memory.totalMem.takeIf { it > 0 } ?: (10L shl 30)
+                    vehicle.video.copy(
+                        width = size.width, height = size.height,
+                        bitrate = ThinkerRideFrames.bitrate(size.width, size.height, bytes),
+                        h264Profile = VideoSpec.H264Profile.ADAPTIVE,
+                    )
+                } else vehicle.video
+                encoder = FrameEncoder.create(size.width, size.height, encoding) { AppLog.i(it) }
                 streamingSince = SystemClock.elapsedRealtime()
                 streamingAt = streamingSince
                 _phase.value = Phase.STREAMING

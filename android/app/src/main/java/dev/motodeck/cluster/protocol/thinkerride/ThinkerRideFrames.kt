@@ -4,9 +4,10 @@
 // 部分代码来自 CarWithin（xmz28，AGPL-3.0）：ThinkerRideProtocol.java（上游 4e2ebf2 + #271~#280），
 // CarWithin 又移植自 MOTO-HUB ThinkerRideProtocol.kt（16b14b8）：
 // Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors（AGPL-3.0）。
-// 帧格式与字节逐项保留；改动：握手里的设备名由调用方传入；没有移植没有车型启用的 ByteCat 蓝牙分帧。
+// 按思骑 3.7.1 连接顺序主动查询固件和产品形态，连接名称仅使用 MotoDeck；没有移植没有车型启用的 ByteCat 蓝牙分帧。
 package dev.motodeck.cluster.protocol.thinkerride
 
+import dev.motodeck.cluster.protocol.ClusterProtocol.VideoSize
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -20,7 +21,7 @@ import java.nio.ByteBuffer
  * ThinkerRide 的帧（**大端**，和 PXC 的小端相反）：
  * - 控制 JSON：`EE FD` + 4 字节长度 + UTF-8 JSON + `FF`；
  * - 心跳：`02 01 00 00 00 00`（6 字节，控制 / 镜像 / 视频三个通道共用）；
- * - 握手：290 字节，第 22 字节起 256 字节是手机设备名；
+ * - 连接信息：278 字节，含版本查询、设备类型和 256 字节名称；
  * - 视频头：69 字节，第 1 字节起 `android`，第 65 字节起大端宽高；之后视频通道直接写 Annex-B。
  */
 object ThinkerRideFrames {
@@ -34,28 +35,48 @@ object ThinkerRideFrames {
         return ByteBuffer.allocate(7 + body.size).putShort(JSON.toShort()).putInt(body.size).put(body).put(0xFF.toByte()).array()
     }
 
-    fun activationQuery() = controlJson("{\"act\":\"GET\",\"func\":\"TUC\",\"msg_id\":27}")
+    fun activationQuery() = controlJson("{\"msg_id\":27,\"func\":\"TUC\",\"act\":\"GET\"}")
 
-    fun navigationQuery(query: Int) = controlJson("{\"func\":\"INSIDENAVI\",\"msg_id\":27,\"query\":$query}")
+    fun navigationQuery(query: Int) = controlJson("{\"msg_id\":27,\"func\":\"INSIDENAVI\",\"query\":$query}")
 
     /** 读一个控制包；返回 true 表示这是仪表心跳、要回一个心跳。仪表报「互联未激活」时抛异常。 */
     @Throws(IOException::class)
-    fun readControl(input: DataInputStream): Boolean {
+    fun readControl(
+        input: DataInputStream,
+        onScreen: (Int) -> Unit = {},
+        onProduct: (Int) -> Unit = {},
+        onVersion: (String) -> Unit = {},
+        onActivated: () -> Unit = {},
+    ): Boolean {
         val marker = input.readUnsignedShort()
         val length = input.readInt()
         if (length < 0 || length > MAX_CONTROL_BODY) throw IOException("ThinkerRide 控制长度异常")
         if (marker == 0x0201 && length == 0) return true
-        if (marker != JSON && (marker ushr 8) != 1) throw IOException("ThinkerRide 未知控制帧")
+        val version = (marker == 0x0101 || marker == 0x0201) && length >= 256
+        val product = (marker == 0x0109 || marker == 0x0209) && length == 4
+        val metadata = marker == 0x0208 || marker == 0x020A
+        if (marker != JSON && (marker ushr 8) != 1 && !version && !product && !metadata) throw IOException("ThinkerRide 未知控制帧")
         val body = ByteArray(length)
         input.readFully(body)
+        // 版本体包含设备标识，不记录原文。产品形态和屏幕类型不是同一个字段。
+        if (version) {
+            val value = String(body, 0, 128, Charsets.UTF_8).trim { it <= ' ' }
+            if (value.isNotEmpty()) onVersion(value)
+        }
+        if (product) onProduct(ByteBuffer.wrap(body).int)
         if (marker == JSON) {
             if (input.readUnsignedByte() != 0xFF) throw IOException("ThinkerRide 控制尾标记异常")
             try {
                 when (val json = JSONTokener(String(body, Charsets.UTF_8)).nextValue()) {
                     is JSONObject -> {
                         val active = json.opt("tucs")
-                        if (json.optString("func") == "TUC" && (active == false || (active is Number && active.toInt() != 1)))
-                            throw IOException("仪表互联尚未激活，请先用官方 App 完成激活")
+                        if (json.optString("func") == "TUC" && active != null) {
+                            if (active != true && json.optInt("tucs", -1) != 1)
+                                throw IOException("仪表互联尚未激活，请先用官方 App 完成激活")
+                            onActivated()
+                        }
+                        // 个别固件可能主动上报，未证实所有仪表都带此字段。
+                        if (json.has("screenShape")) onScreen(json.optInt("screenShape", -1))
                     }
                     is JSONArray -> {}
                     else -> throw IOException("ThinkerRide 控制 JSON 无效")
@@ -67,15 +88,40 @@ object ThinkerRideFrames {
         return false
     }
 
-    /** 290 字节握手；[name] 是报给仪表的手机设备名（ASCII，最多 256 字节）。 */
-    fun handshake(name: String): ByteArray {
-        val packet = ByteBuffer.allocate(290)
-        packet.put(byteArrayOf(1, 1, 0, 0, 0, 0, 1, 0x17, 0, 0, 0, 4, 0, 0, 0, 2, 1, 0x12, 0, 0, 1, 0))
-        val nameEnd = packet.position() + 256
-        packet.put(name.toByteArray(Charsets.US_ASCII).copyOf(minOf(256, name.length)))
-        packet.position(nameEnd)
-        packet.put(byteArrayOf(1, 0x0E, 0, 0, 0, 0, 1, 0x11, 0, 0, 0, 0))
-        return packet.array()
+    /** Wi‑Fi 路径先发版本查询、设备类型、连接名称，不等待仪表先说话。 */
+    fun wifiIntroduction(): ByteArray = ByteBuffer.allocate(278).apply {
+        put(versionQuery())
+        putShort(0x0117).putInt(4).putInt(2)
+        putShort(0x010C).putInt(256).put("MotoDeck".toByteArray(Charsets.US_ASCII))
+    }.array()
+
+    fun versionQuery() = byteArrayOf(1, 1, 0, 0, 0, 0)
+
+    fun addressQuery() = byteArrayOf(1, 17, 0, 0, 0, 0)
+
+    /** 思骑按手机物理内存选择每像素码率。 */
+    fun bitrate(width: Int, height: Int, ramBytes: Long): Int {
+        val gib = ramBytes.toFloat() / 1_073_741_824f
+        return width * height * when {
+            gib < 6 -> 1
+            gib <= 8 -> 2
+            else -> 3
+        }
+    }
+
+    fun productQuery(): ByteArray = byteArrayOf(1, 14, 0, 0, 0, 0)
+
+    /** 仅接受编码器中已知的尺寸，未知值由调用方使用车型配置。 */
+    fun screenSize(shape: Int): VideoSize? = when (shape) {
+        0 -> VideoSize(1280, 640)
+        1 -> VideoSize(480, 800)
+        2 -> VideoSize(800, 800)
+        3 -> VideoSize(800, 640)
+        4 -> VideoSize(640, 1284)
+        6 -> VideoSize(600, 1024)
+        7 -> VideoSize(1024, 600)
+        8 -> VideoSize(800, 480)
+        else -> null
     }
 
     fun videoHeader(width: Int, height: Int): ByteArray {

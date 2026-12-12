@@ -42,6 +42,7 @@ import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.garage.Garage
+import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.session.ProjectionService
 
 /** 车型列表副标题：仪表尺寸（有才写）· 连接方式。 */
@@ -64,7 +65,7 @@ fun SelectModelScreen(onBack: () -> Unit, onPick: (String) -> Unit) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("搜索品牌或车型，如 450RR") }, singleLine = true)
         when {
             query.isNotBlank() -> {
-                val hits = Vehicles.all.filter { it.title.contains(query.trim(), true) }
+                val hits = Vehicles.all.filter { it.title.contains(query.trim().replace("思琪", "思骑"), true) }
                 if (hits.isEmpty()) Text("没有找到「$query」", color = Moto.TextDim)
                 hits.forEach { ModelRow(it, showBrand = true) { pick(it.id) } }
             }
@@ -103,7 +104,7 @@ private fun ModelRow(v: VehicleProfile, showBrand: Boolean, onClick: () -> Unit)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (showBrand) v.title else v.model, fontSize = 16.sp)
-                if (v.experimental) Text("  实验", fontSize = 11.sp, color = Moto.Yellow)
+                if (v.experimental) Text(if (v.link is LinkSpec.ThinkerRide) "（实验）" else "  实验", fontSize = 11.sp, color = Moto.Yellow)
             }
             Text(v.subtitle(), fontSize = 12.sp, color = Moto.TextDim)
         }
@@ -133,10 +134,10 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
         Item("车型", model?.title ?: "${v.modelId}（已不受支持）")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("绑定的仪表", fontSize = 13.sp, color = Moto.TextDim)
+                Text(if (model?.link is LinkSpec.ThinkerRide) (if (v.device.isHotspot) "Wi‑Fi 连接" else "蓝牙辅助投屏") else "绑定的仪表", fontSize = 13.sp, color = Moto.TextDim)
                 Text(v.deviceName, fontSize = 16.sp)
             }
-            OutlinedButton(onClick = { open(Page.Connect(ConnectMode.Rebind(v.id))) }) { Text("重新绑定") }
+            OutlinedButton(onClick = { open(Page.Connect(ConnectMode.Rebind(v.id))) }) { Text(if (model?.link is LinkSpec.ThinkerRide) "切换连接方式" else "重新绑定") }
         }
         if (model != null && auto != null) {
             Text("显示大小（高级）", fontSize = 13.sp, color = Moto.TextDim)

@@ -73,13 +73,13 @@ class ThinkerRideProtocolTest {
         assertThrows(IOException::class.java) { readJson("{\"func\":\"TUC\",\"tucs\":false}") }
     }
 
-    @Test fun handshakeAndVideoHeadersMatchCarWithinFixtures() {
-        val handshake = ThinkerRideFrames.handshake("CarWithin")
-        assertEquals(290, handshake.size)
-        assertArrayEquals(byteArrayOf(1, 1, 0, 0, 0, 0, 1, 23, 0, 0, 0, 4, 0, 0, 0, 2, 1, 18, 0, 0, 1, 0), handshake.copyOf(22))
-        assertArrayEquals("CarWithin".toByteArray(), handshake.copyOfRange(22, 31))
-        assertArrayEquals(ByteArray(247), handshake.copyOfRange(31, 278))
-        assertArrayEquals(byteArrayOf(1, 14, 0, 0, 0, 0, 1, 17, 0, 0, 0, 0), handshake.copyOfRange(278, 290))
+    @Test fun introductionAndVideoHeaders() {
+        val intro = ThinkerRideFrames.wifiIntroduction()
+        assertEquals(278, intro.size)
+        assertArrayEquals(byteArrayOf(1, 1, 0, 0, 0, 0, 1, 23, 0, 0, 0, 4, 0, 0, 0, 2, 1, 12, 0, 0, 1, 0), intro.copyOf(22))
+        assertArrayEquals("MotoDeck".toByteArray(), intro.copyOfRange(22, 30))
+        assertArrayEquals(ByteArray(248), intro.copyOfRange(30, 278))
+        assertArrayEquals(byteArrayOf(1, 14, 0, 0, 0, 0), ThinkerRideFrames.productQuery())
 
         val header = ThinkerRideFrames.videoHeader(1280, 640)
         assertEquals(69, header.size)
@@ -127,13 +127,16 @@ class ThinkerRideProtocolTest {
             connect(params.mirrorPort).use { mirror ->
                 connect(params.videoPort).use { video ->
                     val controlInput = DataInputStream(control.getInputStream())
-                    assertEquals("{\"act\":\"GET\",\"func\":\"TUC\",\"msg_id\":27}", readJsonPacket(controlInput))
+                    assertEquals("{\"msg_id\":27,\"func\":\"TUC\",\"act\":\"GET\"}", readJsonPacket(controlInput))
+                    assertArrayEquals(ThinkerRideFrames.wifiIntroduction(), read(controlInput, 278))
                     val controlOutput = control.getOutputStream()
                     controlOutput.write(ThinkerRideFrames.KEEPALIVE)
                     assertArrayEquals(byteArrayOf(2, 1, 0, 0, 0, 0), read(controlInput, 6))
-                    assertArrayEquals(ThinkerRideFrames.handshake("CarWithin"), read(controlInput, 290))
-                    assertEquals("{\"func\":\"INSIDENAVI\",\"msg_id\":27,\"query\":2}", readJsonPacket(controlInput))
-                    assertEquals("{\"func\":\"INSIDENAVI\",\"msg_id\":27,\"query\":1}", readJsonPacket(controlInput))
+                    controlOutput.write(firmware("VE=TEST_MO=PANEL_TUC=1"))
+                    assertArrayEquals(ThinkerRideFrames.productQuery(), read(controlInput, 6))
+                    assertArrayEquals(byteArrayOf(1, 17, 0, 0, 0, 0), read(controlInput, 6))
+                    assertEquals("{\"msg_id\":27,\"func\":\"INSIDENAVI\",\"query\":2}", readJsonPacket(controlInput))
+                    assertEquals("{\"msg_id\":27,\"func\":\"INSIDENAVI\",\"query\":1}", readJsonPacket(controlInput))
                     controlOutput.write(ThinkerRideFrames.controlJson("{\"func\":\"TUC\",\"tucs\":1}"))
                     controlOutput.write(ThinkerRideFrames.KEEPALIVE)
                     assertArrayEquals(ThinkerRideFrames.KEEPALIVE, read(controlInput, 6))
@@ -170,6 +173,168 @@ class ThinkerRideProtocolTest {
         }
     }
 
+    /** 复现车友的控制 → 视频 → 镜像顺序，镜像通道晚到时仍可推帧。 */
+    @Test fun wifiOnlyStreamsBeforeMirrorWithoutBle() {
+        val params = params(52_600)
+        val listening = CountDownLatch(1)
+        val session = ThinkerRideSession(route(null), params, size, null, {}, { listening.countDown() })
+        val started = FutureTask { session.start() }
+        Thread(started, "thinkerride-wifi-test").start()
+        try {
+            assertTrue(listening.await(3, TimeUnit.SECONDS))
+            connect(params.controlPort).use { control ->
+                val input = DataInputStream(control.getInputStream())
+                assertTrue(readJsonPacket(input).contains("TUC"))
+                assertArrayEquals(ThinkerRideFrames.wifiIntroduction(), read(input, 278))
+                control.getOutputStream().write(firmware("VE=TEST_MO=PANEL"))
+                assertArrayEquals(ThinkerRideFrames.productQuery(), read(input, 6))
+                assertArrayEquals(ThinkerRideFrames.addressQuery(), read(input, 6))
+                repeat(2) { readJsonPacket(input) }
+                connect(params.videoPort).use { video ->
+                    val media = DataInputStream(video.getInputStream())
+                    assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(media, 69))
+                    assertEquals(size, started.get(3, TimeUnit.SECONDS))
+                    connect(params.mirrorPort).use {
+                        val frame = byteArrayOf(0, 0, 0, 1, 0x65, 0x42)
+                        session.sendFrame(frame)
+                        var data = read(media, frame.size)
+                        if (data.contentEquals(ThinkerRideFrames.KEEPALIVE)) data = read(media, frame.size)
+                        assertArrayEquals(frame, data)
+                    }
+                }
+            }
+        } finally {
+            session.close()
+            session.awaitReleased()
+        }
+    }
+
+    @Test fun controlSeparatesProductFromScreenAndHandlesFirmware() {
+        var product = -1
+        var version = false
+        var shape = -1
+        val stream = input(byteArrayOf(1, 9, 0, 0, 0, 4, 0, 0, 0, 6) +
+            firmware("VE=TEST_MO=PANEL") + ThinkerRideFrames.controlJson("""{"screenShape":8}"""))
+        ThinkerRideFrames.readControl(stream, { shape = it }, { product = it })
+        assertEquals(6, product)
+        assertEquals(-1, shape)
+        ThinkerRideFrames.readControl(stream, onVersion = { version = it == "VE=TEST_MO=PANEL" })
+        assertTrue(version)
+        ThinkerRideFrames.readControl(stream, { shape = it })
+        assertEquals(8, shape)
+        assertEquals(ClusterProtocol.VideoSize(800, 480), ThinkerRideFrames.screenSize(shape))
+        assertEquals(null, ThinkerRideFrames.screenSize(999))
+    }
+
+    private fun firmware(value: String) = byteArrayOf(1, 1, 0, 0, 1, 0) + value.toByteArray().copyOf(256)
+
+    @Test fun bitrateDependsOnPhysicalMemoryAndActualSize() {
+        val pixels = 600 * 1024
+        for ((gib, multiplier) in listOf(4 to 1, 6 to 2, 8 to 2, 12 to 3)) {
+            assertEquals(pixels * multiplier, ThinkerRideFrames.bitrate(600, 1024, gib.toLong() shl 30))
+        }
+    }
+
+    @Test fun taggedVersionRetriesTucAndOnlyQueriesMetadataOnce() {
+        // 由系统选出三个不同的空闲回环端口，避开其他进程占用的临时端口。
+        val params = ServerSocket(0, 1, local).use { control ->
+            ServerSocket(0, 1, local).use { mirror ->
+                ServerSocket(0, 1, local).use { video ->
+                    ThinkerRideParams(control.localPort, mirror.localPort, video.localPort)
+                }
+            }
+        }
+        val listening = CountDownLatch(1)
+        val session = ThinkerRideSession(route(null), params, size, null, {}, { listening.countDown() })
+        val started = FutureTask { session.start() }
+        Thread(started, "thinkerride-tuc-test").start()
+        try {
+            if (!listening.await(3, TimeUnit.SECONDS)) {
+                started.get(1, TimeUnit.SECONDS)
+                error("仪表监听未启动")
+            }
+            connect(params.videoPort).use { video ->
+                connect(params.controlPort).use { control ->
+                    val input = DataInputStream(control.getInputStream())
+                    val output = control.getOutputStream()
+                    val query = readJsonPacket(input)
+                    read(input, 278)
+                    output.write(firmware("") + ThinkerRideFrames.KEEPALIVE)
+                    assertArrayEquals(ThinkerRideFrames.KEEPALIVE, read(input, 6))
+                    val packet = firmware("VE=1_MO=PANEL_TUC=1")
+                    output.write(packet + packet)
+                    assertArrayEquals(ThinkerRideFrames.productQuery() + ThinkerRideFrames.addressQuery(), read(input, 12))
+                    repeat(2) { readJsonPacket(input) }
+                    output.write(byteArrayOf(2, 8, 0, 0, 0, 6) + ByteArray(6))
+                    assertEquals(query, readJsonPacket(input))
+                    assertFalse(started.isDone)
+                    output.write(ThinkerRideFrames.controlJson("""{"func":"TUC","tucs":1}"""))
+                    assertEquals(size, started.get(3, TimeUnit.SECONDS))
+                    assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(DataInputStream(video.getInputStream()), 69))
+                }
+            }
+        } finally { session.close() }
+    }
+
+    @Test fun earlyVideoUsesScreenHintOrManualChoice() {
+        for (manual in listOf(null, 0)) {
+            val params = params(if (manual == null) 52_800 else 52_900).copy(manualScreen = manual)
+            val listening = CountDownLatch(1)
+            val session = ThinkerRideSession(route(null), params, size, null, {}, { listening.countDown() })
+            val started = FutureTask { session.start() }
+            Thread(started, "thinkerride-screen-test").start()
+            try {
+                assertTrue(listening.await(3, TimeUnit.SECONDS))
+                connect(params.videoPort).use { video ->
+                    connect(params.controlPort).use { control ->
+                        val input = DataInputStream(control.getInputStream())
+                        readJsonPacket(input)
+                        read(input, 278)
+                        control.getOutputStream().write(ThinkerRideFrames.controlJson("""{"func":"TUC","tucs":1,"screenShape":6}"""))
+                        val expected = if (manual == null) ClusterProtocol.VideoSize(600, 1024) else size
+                        assertEquals(expected, started.get(3, TimeUnit.SECONDS))
+                        assertArrayEquals(ThinkerRideFrames.videoHeader(expected.width, expected.height),
+                            read(DataInputStream(video.getInputStream()), 69))
+                    }
+                }
+            } finally { session.close() }
+        }
+    }
+
+    @Test fun qrAcceptsOnlyExpectedHotspotFields() {
+        val host = "http://update.support.thinkerride.com/"
+        val sample = "?TEST_AP&test-only&ap=1"
+        val info = checkNotNull(ThinkerHotspot.parse(host + sample))
+        assertTrue(info.ap)
+        assertEquals("TEST_AP", info.ssid)
+        assertEquals("test-only", info.password)
+        assertFalse(info.toString().contains(info.password))
+        assertEquals(null, ThinkerHotspot.parse("https://invalid.example/" + sample))
+        assertEquals(null, ThinkerHotspot.parse(host + sample + "&other=1"))
+        assertEquals(null, ThinkerHotspot.parse(host + "?&test-only&ap=1"))
+    }
+
+    @Test fun bleAdvertisementAndPairingBranches() {
+        val ad = byteArrayOf(2, 1, 6, 3, 0x16, 0, 3, 0)
+        assertEquals(3, ThinkerPairing.flags(ad, false))
+        assertEquals(7, ThinkerPairing.flags(ad, true))
+        assertEquals(0, ThinkerPairing.flags(ad.copyOf(6), false))
+        fun accepts(raw: String) = ThinkerPairing.accepted(org.json.JSONObject(raw))
+        assertTrue(accepts("""{"act":"send_pairinfo","info":1}"""))
+        assertTrue(accepts("""{"act":"send_pairresult","result":2}"""))
+        assertTrue(accepts("""{"act":"send_pairresult","result":1}"""))
+        assertFalse(accepts("""{"act":"send_pairresult","result":0}"""))
+        assertFalse(accepts("""{"act":"other","result":1}"""))
+    }
+
+    @Test fun wifiOnlyTimeoutNamesMissingChannels() {
+        val params = params(52_700).copy(readyTimeoutMs = 250)
+        val session = ThinkerRideSession(route(null), params, size, null, {})
+        val error = assertThrows(java.net.SocketTimeoutException::class.java) { session.start() }
+        assertTrue(error.message!!.contains("控制握手、视频"))
+        assertFalse(error.message!!.contains("蓝牙"))
+    }
+
     @Test fun inactiveDashboardClosesSessionBeforeStreaming() {
         val params = params(52_100)
         val ble = TestBle(params)
@@ -179,12 +344,35 @@ class ThinkerRideProtocolTest {
         connect(params.controlPort).use { control ->
             val input = DataInputStream(control.getInputStream())
             readJsonPacket(input)
+            read(input, 278)
             control.getOutputStream().write(ThinkerRideFrames.controlJson("{\"func\":\"TUC\",\"tucs\":0}"))
             val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
             assertTrue(error.cause!!.message!!.contains("尚未激活"))
             assertTrue(ble.closed.await(1, TimeUnit.SECONDS))
             assertEquals(-1, input.read())
         }
+    }
+
+    @Test fun wifiOnlyRejectsInactiveDashboardEvenWithVideoWaiting() {
+        val params = params(51_800)
+        val listening = CountDownLatch(1)
+        val session = ThinkerRideSession(route(null), params, size, null, {}, { listening.countDown() })
+        val started = FutureTask { session.start() }
+        Thread(started, "thinkerride-activation-test").start()
+        try {
+            assertTrue(listening.await(3, TimeUnit.SECONDS))
+            connect(params.videoPort).use { video ->
+                connect(params.controlPort).use { control ->
+                    val input = DataInputStream(control.getInputStream())
+                    readJsonPacket(input)
+                    read(input, 278)
+                    control.getOutputStream().write(ThinkerRideFrames.controlJson("""{"func":"TUC","tucs":0}"""))
+                    val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
+                    assertTrue(error.cause!!.message!!.contains("未激活"))
+                    assertEquals(-1, video.getInputStream().read())
+                }
+            }
+        } finally { session.close() }
     }
 
     @Test fun bleFailureEndsTheHandshake() {
@@ -251,12 +439,11 @@ class ThinkerRideProtocolTest {
         }
     }
 
-    @Test fun defaultsMatchCarWithin() {
+    @Test fun defaultsMatchServiceAndPortNumbers() {
         val p = ThinkerRideParams()
         assertEquals(17818, p.controlPort)
         assertEquals(15457, p.mirrorPort)
         assertEquals(15456, p.videoPort)
-        assertEquals("CarWithin", p.handshakeName)
         assertEquals(90_000L, p.readyTimeoutMs)
         assertEquals("0000e0ff-3c17-d293-8e48-14fe2e4da212", ThinkerRideBle.SERVICE.toString())
     }

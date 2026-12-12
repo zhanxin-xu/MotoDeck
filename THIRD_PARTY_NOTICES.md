@@ -104,6 +104,11 @@ CarWithin 自身收录的上游里，引入了 MOTO-HUB 的 ThinkerRide 与 Yunm
 
 仅单元测试使用、不进 APK：JUnit 4.13.2（EPL-1.0）、org.json 20240303（Public Domain，代替 Android 自带的 `org.json` 在 JVM 上跑测试）。
 
+## 思骑热点扫码
+
+- [ZXing Core 3.5.3](https://github.com/zxing/zxing) 和 [ZXing Android Embedded 4.3.0](https://github.com/journeyapps/zxing-android-embedded) 通过 Gradle 引入，仅用于在手机本地识别仪表二维码。两者均采用 [Apache License 2.0](LICENSES/Apache-2.0.txt)。
+- 思骑 3.7.1 仅用于核对设备通信行为。MotoDeck 使用自己的连接界面和实现，未打包思骑程序、资源或服务器配置。
+
 ## 计划引入（尚未收录）
 
 后续移植其他车型时，可能从 CarWithin 引入更多文件。CarWithin 自身包含多个上游来源，引入哪个文件就在此登记哪个文件的来源，并随附对应许可原文。预计涉及：

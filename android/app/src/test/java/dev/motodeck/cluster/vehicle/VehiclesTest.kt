@@ -5,6 +5,7 @@
 // TailingProtocolTest、ProfileTest、PortedInstrumentProfilesTest（上游 4e2ebf2）。
 package dev.motodeck.cluster.vehicle
 
+import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.protocol.pxc.PxcVariant
 import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 import org.junit.Assert.assertEquals
@@ -204,28 +205,32 @@ class VehiclesTest {
         assertFalse(accepts(Vehicles.ZEEHO_AE2_PRO, 200, 600))
         assertEquals(1022 to 600, vendor(Vehicles.ZEEHO_AE2_PRO).mediaSize.encodeSize(1023, 601, 1024 to 480))
     }
-    /** ThinkerRide 三款（CarWithin ThinkerRideProtocolTest.presetIsIndependentOfOtherKoveTransports）。 */
-    @Test
-    fun thinkerRideFamilyMatchesCarWithinPresets() {
-        val family = Vehicles.all.filter { it.protocol is ProtocolSpec.ThinkerRide }
-        assertEquals(listOf(Vehicles.KOVE_450R, Vehicles.KOVE_450_RALLY, Vehicles.KOVE_800X), family)
-        for (v in family) {
-            assertEquals(v.title, VideoSpec(v.video.width, v.video.height, 30, v.video.width * v.video.height * 3), v.video)
-            assertEquals(v.title, LinkSpec.ThinkerRide(), v.link)
-            assertEquals(v.title, ProtocolSpec.ThinkerRide(), v.protocol)
-            // 每次握手都要骑手在仪表上操作，不自动重新握手
-            assertEquals(v.title, 0, v.reconnect.maxAttempts)
-            assertEquals("凯越", v.brand)
-        }
-        assertEquals(1280 to 640, Vehicles.KOVE_450R.video.width to Vehicles.KOVE_450R.video.height)
-        assertEquals(1280 to 640, Vehicles.KOVE_450_RALLY.video.width to Vehicles.KOVE_450_RALLY.video.height)
-        assertEquals(600 to 1024, Vehicles.KOVE_800X.video.width to Vehicles.KOVE_800X.video.height)
-        // 450R（思骑 / ThinkerRide）和用户自己的 450RR 曼岛一代（亿连蓝牙）不能混
-        assertTrue(Vehicles.KOVE_450RR_MAN_ISLAND_1.link is LinkSpec.EasyConnBle)
-        assertFalse(Vehicles.KOVE_450R.title == Vehicles.KOVE_450RR_MAN_ISLAND_1.title)
-        assertTrue(Vehicles.KOVE_450R.title.contains("思骑"))
-        assertTrue(Vehicles.KOVE_450RR_MAN_ISLAND_1.title.contains("亿连"))
+    @Test fun thinkerRideHasOneUniversalProfile() {
+        val v = Vehicles.THINKER_RIDE
+        assertEquals(listOf(v), Vehicles.all.filter { it.protocol is ProtocolSpec.ThinkerRide })
+        assertEquals("思骑出行通用", v.model)
+        assertTrue(v.experimental)
+        assertTrue(ClusterLinks.permissions(v.link).isEmpty())
+        assertEquals(ProtocolSpec.ThinkerRide(), v.protocol)
+        assertEquals(VideoSpec(1280, 640, 30, 1280 * 640 * 3), v.video)
+        assertEquals(0, v.reconnect.maxAttempts)
     }
+
+    @Test fun thinkerRideLegacyBindingsRetainConnectionAndDimensions() {
+        for (id in listOf("kove-450r-thinkerride", "kove-450-rally", "kove-525x-2022", "kove-800x-thinkerride")) {
+            val hotspot = id == "kove-525x-2022"
+            val saved = dev.motodeck.garage.SavedVehicle(
+                "id", "旧车", Vehicles.currentId(id), if (hotspot) "hotspot:$id" else "ble", "仪表",
+                thinkerShape = Vehicles.legacyShape(id),
+            )
+            val profile = checkNotNull(saved.profile)
+            assertEquals(Vehicles.THINKER_RIDE.id, profile.id)
+            assertEquals(hotspot, (profile.link as LinkSpec.ThinkerRide).wifiOnly)
+            val output = if (id == "kove-800x-thinkerride") 600 to 1024 else 1280 to 640
+            assertEquals(output, profile.video.width to profile.video.height)
+        }
+    }
+
     /** 九号三款（CarWithin InstrumentOutput / StreamProfile / DeviceCatalog，ProfileTest 的名称用例）。 */
     @Test
     fun ninebotFamilyMatchesCarWithin() {
@@ -361,7 +366,7 @@ class VehiclesTest {
         assertEquals("凯越 450RR 曼岛二代", Vehicles.KOVE_450RR_MAN_ISLAND_2.title)
         assertEquals("凯越 800X 硬汉", Vehicles.KOVE_800X_HARD.title)
         assertTrue(Vehicles.KOVE_450RR_MAN_ISLAND_1.protocol is ProtocolSpec.Pxc)
-        assertTrue(Vehicles.KOVE_800X.protocol is ProtocolSpec.ThinkerRide)
+        assertTrue(Vehicles.THINKER_RIDE.protocol is ProtocolSpec.ThinkerRide)
         assertEquals(Vehicles.all.size, Vehicles.all.map { it.title }.toSet().size)
     }
 
@@ -376,7 +381,7 @@ class VehiclesTest {
         assertEquals(a.reconnect, b.reconnect)
         assertEquals("450R 24 款（亿连仪表）", b.model)
         assertTrue((b.link as LinkSpec.EasyConnBle).namePrefixes.any { "KY3589E4".startsWith(it) })
-        assertFalse(b.title == Vehicles.KOVE_450R.title)
+        assertFalse(b.title == Vehicles.THINKER_RIDE.title)
         assertFalse(b.experimental)
     }
 }

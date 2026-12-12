@@ -4,6 +4,7 @@ package dev.motodeck.garage
 
 import android.content.Context
 import dev.motodeck.cluster.link.ClusterDevice
+import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,13 +29,18 @@ data class SavedVehicle(
     /** 「显示大小」：手动 dpi，null 表示按仪表自动算。 */
     val layoutDpi: Int? = null,
     val lastConnected: Long = 0,
+    val thinkerFlags: Int? = null,
+    val thinkerShape: Int? = null,
 ) {
-    val model: VehicleProfile? get() = Vehicles.byId(modelId)
+    val model: VehicleProfile? get() = Vehicles.byId(modelId)?.withThinkerScreen(thinkerShape)
 
-    /** 连接用的车辆配置：车型配置 + 这台车的显示大小。 */
-    val profile: VehicleProfile? get() = model?.let { m -> layoutDpi?.let { m.copy(layoutDpi = it) } ?: m }
+    /** 旧绑定也能从仪表标识还原连接方式，车型仅决定初次推荐。 */
+    val profile: VehicleProfile? get() = model?.let { m ->
+        val link = (m.link as? LinkSpec.ThinkerRide)?.copy(wifiOnly = device.isHotspot) ?: m.link
+        m.copy(link = link, layoutDpi = layoutDpi ?: m.layoutDpi)
+    }
 
-    val device get() = ClusterDevice(deviceAddress, deviceName)
+    val device get() = ClusterDevice(deviceAddress, deviceName, thinkerFlags)
 }
 
 /** 我的车辆（交互设计 7.2）。存在 SharedPreferences 里，量很小。 */
@@ -56,10 +62,12 @@ object Garage {
         _vehicles.value = (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             SavedVehicle(
-                id = o.getString("id"), name = o.getString("name"), modelId = o.getString("modelId"),
+                id = o.getString("id"), name = o.getString("name"), modelId = Vehicles.currentId(o.getString("modelId")),
+                thinkerShape = if (o.has("thinkerShape")) o.getInt("thinkerShape") else Vehicles.legacyShape(o.getString("modelId")),
                 deviceAddress = o.getString("deviceAddress"), deviceName = o.getString("deviceName"),
                 layoutDpi = if (o.has("layoutDpi")) o.getInt("layoutDpi") else null,
                 lastConnected = o.optLong("lastConnected"),
+                thinkerFlags = o.optInt("thinkerFlags", -1).takeIf { it in 0..7 },
             )
         }
         _currentId.value = prefs.getString("current", null)?.takeIf { id -> _vehicles.value.any { it.id == id } }
@@ -76,6 +84,8 @@ object Garage {
             put("deviceAddress", v.deviceAddress); put("deviceName", v.deviceName)
             v.layoutDpi?.let { put("layoutDpi", it) }
             put("lastConnected", v.lastConnected)
+            v.thinkerFlags?.let { put("thinkerFlags", it) }
+            v.thinkerShape?.let { put("thinkerShape", it) }
         })
         appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("vehicles", arr.toString()).putString("current", current).apply()
@@ -89,9 +99,9 @@ object Garage {
      * 添加车辆时第一次连接成功：新建并设为当前车辆。名称默认等于车型名，同车型已有时加序号。
      * 这块仪表已经属于另一台车时不新建，切到那台车（交互设计 4.7）；返回 true 表示是已有的车。
      */
-    fun addOrSwitch(modelId: String, device: ClusterDevice): Pair<SavedVehicle, Boolean> {
+    fun addOrSwitch(modelId: String, device: ClusterDevice, shape: Int? = null): Pair<SavedVehicle, Boolean> {
         byDevice(device.address)?.let { existing ->
-            val v = existing.copy(lastConnected = System.currentTimeMillis())
+            val v = existing.copy(thinkerShape = shape, thinkerFlags = device.thinkerFlags, lastConnected = System.currentTimeMillis())
             save(_vehicles.value.map { if (it.id == v.id) v else it }, v.id)
             return v to true
         }
@@ -100,7 +110,7 @@ object Garage {
         val v = SavedVehicle(
             id = UUID.randomUUID().toString(),
             name = if (same == 0) model.title else "${model.title} ${same + 1}",
-            modelId = modelId, deviceAddress = device.address, deviceName = device.name,
+            modelId = modelId, deviceAddress = device.address, deviceName = device.name, thinkerFlags = device.thinkerFlags, thinkerShape = shape,
             lastConnected = System.currentTimeMillis(),
         )
         save(_vehicles.value + v, v.id)
@@ -112,8 +122,8 @@ object Garage {
     fun touch(id: String) = byId(id)?.let { update(it.copy(lastConnected = System.currentTimeMillis())) }
 
     /** 重新绑定成功才替换仪表。 */
-    fun rebind(id: String, device: ClusterDevice) =
-        byId(id)?.let { update(it.copy(deviceAddress = device.address, deviceName = device.name, lastConnected = System.currentTimeMillis())) }
+    fun rebind(id: String, device: ClusterDevice, shape: Int? = null) =
+        byId(id)?.let { update(it.copy(deviceAddress = device.address, deviceName = device.name, thinkerFlags = device.thinkerFlags, thinkerShape = shape, lastConnected = System.currentTimeMillis())) }
 
     fun select(id: String) = save(_vehicles.value, id)
 
@@ -126,6 +136,6 @@ object Garage {
 
     /** 上次在 B1 选过、还没连成功的车型（交互设计 4.7「接着添加」）。 */
     var lastPickedModel: String?
-        get() = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("lastPickedModel", null)
+        get() = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("lastPickedModel", null)?.let(Vehicles::currentId)
         set(v) { appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("lastPickedModel", v).apply() }
 }

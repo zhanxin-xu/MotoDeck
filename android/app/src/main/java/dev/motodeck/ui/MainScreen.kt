@@ -636,13 +636,14 @@ private fun MainButton(
         shape = RoundedCornerShape(14.dp),
         colors = if (hasCluster) ButtonDefaults.buttonColors(containerColor = Moto.CardHigh, contentColor = Moto.Text) else ButtonDefaults.buttonColors(),
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+    val rebindLabel = if (vehicle?.profile?.link is LinkSpec.ThinkerRide) "切换连接方式" else "重新扫描"
     if (disconnected && !hasCluster && vehicle != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 (if (retryFailed) "没连上仪表。" else "") + (hint?.let { "$it，然后点「重新连接」" } ?: ""),
                 Modifier.weight(1f), fontSize = 12.sp, color = if (retryFailed) Moto.Yellow else Moto.TextDim,
             )
-            Link("重新扫描", Modifier.padding(start = 12.dp), fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
+            Link(rebindLabel, Modifier.padding(start = 12.dp), fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
             Link("结束投屏", Modifier.padding(start = 12.dp), color = Moto.TextDim, fontSize = 13.sp) { ProjectionService.clearLastEnd() }
         }
     } else if (connectFailed && !hasCluster && vehicle != null && lastEnd != null) {
@@ -654,7 +655,7 @@ private fun MainButton(
                     ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
-            Link("重新扫描", fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
+            Link(rebindLabel, fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
             Link("忽略", color = Moto.TextDim, fontSize = 13.sp) { ProjectionService.clearLastEnd() }
         }
     }

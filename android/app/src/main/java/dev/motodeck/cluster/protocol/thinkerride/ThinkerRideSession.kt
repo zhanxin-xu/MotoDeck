@@ -4,7 +4,7 @@
 // 部分代码来自 CarWithin（xmz28，AGPL-3.0）：ThinkerRideConnection.java 与 MirrorSession.java 的 ThinkerRide 部分
 // （上游 4e2ebf2 + #271~#280），CarWithin 又移植自 MOTO-HUB ThinkerRideTransport.kt（16b14b8）：
 // Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors（AGPL-3.0）。
-// 时序与字节逐项保留；改动：端口、握手设备名、等待时长成为参数；蓝牙通过 [ThinkerRideSession.Signal] 注入。
+// 两种模式统一主动请求版本和产品形态；端口和等待时长可配置；蓝牙通过 [ThinkerRideSession.Signal] 注入。
 package dev.motodeck.cluster.protocol.thinkerride
 
 import dev.motodeck.cluster.link.ClusterRoute
@@ -26,18 +26,18 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
- * ThinkerRide 会话（凯越 450R / 450 Rally / 800X 的仪表方案）。时序：
+ * ThinkerRide 会话。时序：
  * 1. 手机在本机地址监听控制 / 镜像 / 视频三个端口；
- * 2. 再通过蓝牙（[Signal]）与仪表配对、通知仪表开始镜像；骑手在仪表上确认配对、长按向上键；
- * 3. 仪表回连三个端口（三条必须来自同一地址）：控制通道手机先发激活查询，收到仪表第一个包后发握手和两条导航查询；
+ * 2. 仅蓝牙模式通过 [Signal]与仪表配对、通知仪表开始镜像；骑手在仪表上确认配对、长按向上键；
+ * 3. 仪表回连三个端口（三条必须来自同一地址）：控制通道手机先发激活查询，主动发版本查询和设备信息，首次收到版本后发产品形态、地址与导航查询；
  *    镜像通道每 200ms 发心跳；视频通道先发 69 字节视频头，之后每 2 秒心跳；
- * 4. 三者齐了、蓝牙配对确认了，开始**由手机推送** Annex-B H.264（不是仪表拉帧），从第一个关键帧开始。
+ * 4. 控制握手和视频就绪后，蓝牙模式还要配对确认，镜像通道可晚于视频接入。随后开始**由手机推送** Annex-B H.264（不是仪表拉帧），从第一个关键帧开始。
  */
 class ThinkerRideSession(
     private val route: ClusterRoute,
     private val params: ThinkerRideParams,
     private val size: ClusterProtocol.VideoSize,
-    private val signal: Signal,
+    private val signal: Signal?, // 仅 Wi‑Fi 模式没有蓝牙信令
     private val log: (String) -> Unit,
     /** 需要骑手在仪表上操作时给用户看的状态。 */
     private val status: (String) -> Unit = {},
@@ -54,12 +54,15 @@ class ThinkerRideSession(
 
     private val lock = Object()
     private val sockets = ArrayList<Closeable>()
-    private val channels = Executors.newFixedThreadPool(3)
+    private val channels = Executors.newScheduledThreadPool(4)
     private val deadlines = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     /** 仪表地址：连仪表 Wi‑Fi 时事先不知道，取第一条回连的地址，之后三条通道都必须来自它。 */
     private var peer: InetAddress? = route.remote
     private var video: OutputStream? = null
     private var paired = false
+    private var outputSize = size
+    private var headerSent = false
+    @Volatile private var versionSeen = false
     private var negotiated = false
     private var closed = false
     private var failure: IOException? = null
@@ -79,20 +82,34 @@ class ThinkerRideSession(
                 channels.execute { handle(mirror, params.mirrorPort) }
                 channels.execute { handle(media, params.videoPort) }
             }
-            log("ThinkerRide：已在 ${route.local.hostAddress} 监听 ${params.controlPort}/${params.mirrorPort}/${params.videoPort}，开始蓝牙配对")
-            status("请在仪表上确认蓝牙配对，并长按向上键（UP）开启投屏…")
-            signal.start(::paired) { message -> shutdown(IOException(message)) }
+            val ports = "${params.controlPort}/${params.mirrorPort}/${params.videoPort}"
+            if (signal == null) {
+                log("ThinkerRide：仅 Wi‑Fi，已监听 $ports，等待仪表回连")
+                status("等待仪表回连，请保持热点连接并在仪表上开启投屏…")
+            } else {
+                log("ThinkerRide：已监听 $ports，开始蓝牙配对")
+                status("如有配对提示请确认，在仪表上开启投屏…")
+                signal.start(::paired) { message -> shutdown(IOException(message)) }
+            }
             synchronized(lock) {
                 while (true) {
                     checkHealth()
-                    if (paired && negotiated && video != null) break
+                    val ready = signal == null || paired
+                    if (ready && negotiated && video != null) break
                     val remaining = deadline - System.nanoTime()
-                    if (remaining <= 0) throw SocketTimeoutException("等待仪表回连超时，请在仪表上长按向上键开启投屏")
+                    if (remaining <= 0) {
+                        if (signal != null) throw SocketTimeoutException("等待仪表回连超时，请检查仪表热点并开启投屏")
+                        val missing = listOfNotNull(
+                            "控制握手".takeUnless { negotiated }, "视频".takeIf { video == null },
+                        ).joinToString("、")
+                        throw SocketTimeoutException("等待仪表回连超时（缺少$missing），请检查仪表热点和投屏页面")
+                    }
                     TimeUnit.NANOSECONDS.timedWait(lock, remaining)
                 }
             }
-            log("ThinkerRide：仪表已回连、蓝牙已确认，推送 ${size.width}×${size.height}")
-            return size
+            val mode = if (signal == null) "仅 Wi‑Fi，控制和视频已就绪" else "仪表已回连、蓝牙已就绪"
+            log("ThinkerRide：$mode，推送 ${outputSize.width}×${outputSize.height}")
+            return outputSize
         } catch (e: Exception) {
             close()
             throw e
@@ -103,7 +120,7 @@ class ThinkerRideSession(
         synchronized(lock) {
             if (closed) return
             paired = true
-            log("ThinkerRide：蓝牙配对已确认，仪表开始镜像")
+            log("ThinkerRide：蓝牙辅助流程已就绪")
             lock.notifyAll()
         }
     }
@@ -146,9 +163,22 @@ class ThinkerRideSession(
             val output = socket.getOutputStream()
             when (port) {
                 params.controlPort -> { log("ThinkerRide：控制通道已接入"); control(socket, output) }
-                params.mirrorPort -> { log("ThinkerRide：镜像通道已接入"); pulse(output, 200) }
+                params.mirrorPort -> {
+                    log("ThinkerRide：镜像通道已接入")
+                    pulse(output, 200)
+                }
                 else -> {
-                    write(output, ThinkerRideFrames.videoHeader(size.width, size.height))
+                    // 先到的视频通道等控制握手，避免在收到屏幕参数之前写死尺寸。
+                    val selected = synchronized(lock) {
+                        while (!negotiated) {
+                            checkHealth()
+                            lock.wait()
+                        }
+                        checkHealth()
+                        headerSent = true
+                        outputSize
+                    }
+                    write(output, ThinkerRideFrames.videoHeader(selected.width, selected.height))
                     synchronized(lock) {
                         checkHealth()
                         video = output
@@ -170,19 +200,62 @@ class ThinkerRideSession(
         socket.soTimeout = 15_000
         val input = DataInputStream(socket.getInputStream())
         write(output, ThinkerRideFrames.activationQuery())
-        while (true) {
-            if (ThinkerRideFrames.readControl(input)) write(output, ThinkerRideFrames.KEEPALIVE)
-            synchronized(lock) { if (negotiated) continue }
-            Thread.sleep(100)
-            write(output, ThinkerRideFrames.handshake(params.handshakeName))
-            write(output, ThinkerRideFrames.navigationQuery(2))
-            write(output, ThinkerRideFrames.navigationQuery(1))
-            synchronized(lock) {
-                negotiated = true
-                lock.notifyAll()
-            }
-            log("ThinkerRide：已发握手")
+        write(output, ThinkerRideFrames.wifiIntroduction())
+        log("ThinkerRide：已主动查询版本并发送设备类型和连接名称")
+        // 三个监听线程可能全部阻塞。重查在第四个线程执行，不占用写超时计时器。
+        val retry = synchronized(lock) {
+            checkHealth()
+            channels.scheduleWithFixedDelay({
+                try {
+                    if (!synchronized(lock) { closed || negotiated }) {
+                        write(output, if (versionSeen) ThinkerRideFrames.activationQuery() else ThinkerRideFrames.versionQuery())
+                    }
+                } catch (e: IOException) {
+                    shutdown(e)
+                }
+            }, 2, 2, TimeUnit.SECONDS)
         }
+        var activated = false
+        var legacy = false
+        while (true) {
+            val heartbeat = ThinkerRideFrames.readControl(input,
+                onScreen = ::screenInfo,
+                onProduct = { log("ThinkerRide：仪表产品形态 $it") },
+                onVersion = { version ->
+                    if (!versionSeen) {
+                        versionSeen = true
+                        legacy = !version.contains("_TUC=")
+                        log("ThinkerRide：已收到固件版本信息，" + if (legacy) "旧版握手" else "支持 TUC")
+                        write(output, ThinkerRideFrames.productQuery())
+                        // 与仪表约定的查询顺序一致，地址回复仅消费，不记录或保存。
+                        write(output, ThinkerRideFrames.addressQuery())
+                        write(output, ThinkerRideFrames.navigationQuery(2))
+                        write(output, ThinkerRideFrames.navigationQuery(1))
+                    }
+                },
+                onActivated = { activated = true },
+            )
+            if (heartbeat) write(output, ThinkerRideFrames.KEEPALIVE)
+            synchronized(lock) {
+                if (!negotiated && (activated || legacy)) {
+                    retry.cancel(false)
+                    negotiated = true
+                    log("ThinkerRide：控制握手完成，" + if (activated) "已确认激活" else "旧版固件无 TUC 标记")
+                    lock.notifyAll()
+                }
+            }
+        }
+    }
+
+    private fun screenInfo(shape: Int) {
+        val value = ThinkerRideFrames.screenSize(shape) ?: return
+        val applied = synchronized(lock) {
+            val use = !headerSent && params.manualScreen == null
+            if (use) outputSize = value
+            use
+        }
+        val action = if (applied) "采用" else "当前尺寸已固定，仅记录"
+        log("ThinkerRide：仪表报告 screenShape=$shape，$action ${value.width}×${value.height}")
     }
 
     private fun pulse(output: OutputStream, intervalMs: Long) {
@@ -239,7 +312,7 @@ class ThinkerRideSession(
 
     override fun close() = shutdown(null)
 
-    override fun awaitReleased() = signal.awaitClosed()
+    override fun awaitReleased() { signal?.awaitClosed() }
 
     private fun shutdown(error: IOException?) {
         val resources: List<Closeable>
@@ -256,7 +329,7 @@ class ThinkerRideSession(
         for (s in resources) try { s.close() } catch (_: IOException) {}
         channels.shutdownNow()
         deadlines.shutdownNow()
-        signal.close()
+        signal?.close()
     }
 }
 
@@ -265,8 +338,7 @@ data class ThinkerRideParams(
     val controlPort: Int = 17818,
     val mirrorPort: Int = 15457,
     val videoPort: Int = 15456,
-    /** 握手里报给仪表的手机设备名；首次实车前与 CarWithin 一致。 */
-    val handshakeName: String = "CarWithin",
-    /** 从开始蓝牙配对到仪表回连齐全的最长等待（要等骑手在仪表上操作）。 */
+    /** 从开始监听到握手就绪的最长等待（要等骑手在仪表上操作）。 */
     val readyTimeoutMs: Long = 90_000,
+    val manualScreen: Int? = null,
 )

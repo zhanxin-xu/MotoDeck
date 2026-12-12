@@ -52,7 +52,7 @@ object Vehicles {
     /**
      * 24 款 450R 的亿连仪表版：与 450RR 曼岛一代同一套亿连蓝牙 + PXC，配置完全相同，只是车名不同。
      * 来源 CarWithin PR #298（车友用 CarWithin 实车通过，仪表蓝牙名 KY3589E4）。
-     * 不是 450R 思骑仪表版（[KOVE_450R]）。见 docs/vehicles/kove-450r-2024.md
+     * 不是 450R 思骑仪表版（[THINKER_RIDE]）。见 docs/vehicles/kove-450r-2024.md
      */
     val KOVE_450R_2024 = KOVE_450RR_MAN_ISLAND_1.copy(
         id = "kove-450r-2024",
@@ -155,24 +155,23 @@ object Vehicles {
     val ZEEHO_AE6 = pxcVendor("zeeho-ae6", "极核", "AE6 系列", VideoSpec(2048, 968, 25, 8_000_000), ZEEHO, PxcVendorDialects.ZEEHO_FIXED, screenInch = 6.2f)
     val QJ_SAI450 = pxcVendor("qj-sai450-xiao650", "钱江", "赛 450 / 骁 650", VideoSpec(800, 480, 25, 2_500_000), ZEEHO, PxcVendorDialects.ZEEHO_SE_PLUS)
 
-    /**
-     * ThinkerRide（凯越 450R / 450 Rally / 800X，CarWithin 4e2ebf2 移植自 MOTO-HUB）：H.264 Baseline、30fps、码率 = 宽×高×3。
-     * 每次握手都要骑手在仪表上确认配对、长按向上键，所以不自动重新握手：首次失败或画面中断都由用户点「重试」/「重新连接」
-     *（见 docs/vehicles/thinkerride-family.md）。
-     */
-    private fun thinkerRide(id: String, model: String, width: Int, height: Int) = VehicleProfile(
-        id = id, brand = "凯越", model = model,
-        video = VideoSpec(width, height, 30, width * height * 3),
-        link = LinkSpec.ThinkerRide(), protocol = ProtocolSpec.ThinkerRide(),
+    /** 思骑出行通用配置，尺寸按仪表信息或手动选择，默认横屏。 */
+    val THINKER_RIDE = VehicleProfile(
+        id = "thinkerride", brand = "通用仪表", model = "思骑出行通用",
+        video = VideoSpec(1280, 640, 30, 1280 * 640 * 3),
+        link = LinkSpec.ThinkerRide(wifiOnly = true), protocol = ProtocolSpec.ThinkerRide(),
         status = VehicleProfile.Status.PORTED_UNTESTED,
-        doc = "docs/vehicles/$id.md",
+        doc = "docs/vehicles/thinkerride.md",
         reconnect = RetrySpec(maxAttempts = 0),
     )
 
-    // 注意：这是 450R（思骑 / ThinkerRide 仪表），不是 450RR 曼岛一代（亿连蓝牙，[KOVE_450RR_MAN_ISLAND_1]）
-    val KOVE_450R = thinkerRide("kove-450r-thinkerride", "450R（思骑仪表）", 1280, 640)
-    val KOVE_450_RALLY = thinkerRide("kove-450-rally", "450 Rally", 1280, 640)
-    val KOVE_800X = thinkerRide("kove-800x-thinkerride", "800X（思骑仪表）", 600, 1024)
+    /** 旧车型只在读保存记录时迁移，车型列表不再重复显示。 */
+    fun currentId(id: String): String = when (id) {
+        "kove-450r-thinkerride", "kove-450-rally", "kove-525x-2022", "kove-800x-thinkerride" -> THINKER_RIDE.id
+        else -> id
+    }
+
+    fun legacyShape(id: String): Int? = if (id == "kove-800x-thinkerride") 6 else null
 
     /**
      * 九号（CarWithin 4e2ebf2 `NINEBOT_JPEG` / `NINEBOT_FIVE` / `NINEBOT_SEVEN`）：手机加入仪表的 Wi‑Fi 直连组，往仪表推 UDP。
@@ -315,7 +314,7 @@ object Vehicles {
         KoveTcpParams(),
         prepareHint = LinkSpec.KoveBle.prepareHint,
     ).copy(link = LinkSpec.KoveBle, status = VehicleProfile.Status.VERIFIED)
-    // 注意：这是 800X 硬汉（凯越 TCP），不是 800X（思骑仪表，[KOVE_800X]）
+    // 注意：这是 800X 硬汉（凯越 TCP），不是 800X（思骑仪表，[THINKER_RIDE]）
     val KOVE_800X_HARD = koveTcp(
         "kove-800x-hard", "800X 硬汉",
         VideoSpec(592, 800, 30, 2_500_000, h264Profile = VideoSpec.H264Profile.MAIN),
@@ -342,7 +341,7 @@ object Vehicles {
         TAILING_43,
         ZEEHO_62, ZEEHO_AE5I_PRO, ZEEHO_SE_PLUS, ZEEHO_AE2_PRO, ZEEHO_AE4I_PRO_PLUS, ZEEHO_AE3, ZEEHO_AE6,
         QJ_SAI450,
-        KOVE_450R, KOVE_450_RALLY, KOVE_800X,
+        THINKER_RIDE,
         NINEBOT_43, NINEBOT_5, NINEBOT_7,
         SHOUQU_43, SHOUQU_5, SHOUQU_5_JPEG, SHOUQU_62,
         KOVE_625X, MORINI_X_CAPE_1200,
