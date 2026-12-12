@@ -220,10 +220,11 @@ class ThinkerRideSession(
             recovery = null
             status("投屏中 · ${outputSize.width}×${outputSize.height}")
         } else if (recovery == null) {
-            status("等待仪表重新接入…")
+            status(if (controlPhase == Control.REFUSED) "$INACTIVE…" else "等待仪表重新接入…")
             recovery = deadlines.schedule({
-                val expired = synchronized(lock) { !negotiated || video == null }
-                if (expired) shutdown(SocketTimeoutException("等待仪表重新接入超时"))
+                val refused = synchronized(lock) { if (!negotiated || video == null) controlPhase == Control.REFUSED else null }
+                    ?: return@schedule
+                shutdown(if (refused) IOException(INACTIVE) else SocketTimeoutException("等待仪表重新接入超时"))
             }, params.readyTimeoutMs, TimeUnit.MILLISECONDS)
         }
     }
