@@ -407,9 +407,7 @@ private fun ConnectFlow(
                 Button(onClick = { if (scanner == null) connect(s.device) else begin() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
             }
         }
-        if (thinkerRide && (step is Step.Connecting || step is Step.Failed)) {
-            CopyThinkerLog()
-        }
+        if (step is Step.Connecting || step is Step.Failed) CopyDebugLog()
         Spacer(Modifier.height(8.dp))
     }
 }

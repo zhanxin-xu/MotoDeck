@@ -57,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.motodeck.auto.AutoLaunch
 import dev.motodeck.cluster.link.EasyConnBleLink
-import dev.motodeck.cluster.protocol.thinkerride.thinkerReport
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.client.DaemonClient
@@ -87,6 +86,7 @@ fun DiagnosticsScreen(log: String, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TopBar("诊断与日志", onBack)
+        CopyDebugLog()
         Text(
             daemon?.let { "守护进程：pid ${it.pid}，uid ${it.uid}，协议 ${it.protocol}，已运行 ${it.uptimeMs / 1000}s" + if (DaemonClient.isCurrent(it)) "" else "（旧版本）" }
                 ?: "守护进程：未运行",
@@ -135,26 +135,26 @@ fun DiagnosticsScreen(log: String, onBack: () -> Unit) {
         session?.let { DebugPreview(it) }
 
         Text("日志", style = MaterialTheme.typography.titleSmall)
-        if ("ThinkerRide：" in log) CopyThinkerLog()
         Text(log.lines().takeLast(60).joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
     }
 }
 
 @Composable
-internal fun CopyThinkerLog() {
+internal fun CopyDebugLog() {
     val ctx = LocalContext.current
     OutlinedButton(onClick = {
-        val report = thinkerReport(AppLog.snapshot())
+        // 界面只预览末尾 60 行，复制时重新读取 MotoDeck 完整内存日志，不按协议或连接次数筛选。
+        val report = AppLog.snapshot()
         if (report.isEmpty()) {
-            android.widget.Toast.makeText(ctx, "暂无思骑连接日志", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(ctx, "暂无 MotoDeck 日志", android.widget.Toast.LENGTH_SHORT).show()
         } else {
-            val clip = ClipData.newPlainText("MotoDeck 思骑连接日志", "MotoDeck ${dev.motodeck.BuildConfig.VERSION_NAME}\n$report")
+            val clip = ClipData.newPlainText("MotoDeck Debug 日志", report)
             clip.description.extras = android.os.PersistableBundle().apply {
                 putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
             }
             ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
         }
-    }) { Text("复制思骑日志") }
+    }) { Text("复制全部 Debug 日志") }
 }
 
 /** 优先显示当前投屏会话。无会话时保留原来的亿连手动测试入口。 */

@@ -501,21 +501,3 @@ data class ThinkerRideParams(
     val readyTimeoutMs: Long = 90_000,
     val manualScreen: Int? = null,
 )
-
-/** 从本次连接开始，只复制已知的诊断字段。排除第三方异常正文、网络、定位和应用启动信息。 */
-internal fun thinkerReport(snapshot: String): String {
-    val prefix = Regex("""^\d{2}:\d{2}:\d{2}\.\d{3} ThinkerRide：""")
-    val allowed = listOf(
-        "开始连接 ", "准备投屏失败（", "仪表热点已接入", "仪表蓝牙已就绪", "蓝牙第 ", "已监听 ", "端口 ",
-        "控制", "已主动查询", "仪表产品形态 ", "已收到", "已发首版", "收到固件", "等待仪表", "视频",
-        "仪表报告 screenShape=", "第 ", "会话结束：仪表互联尚未激活", "连接失败（", "连接已结束",
-    )
-    val result = mutableListOf<String>()
-    for (line in snapshot.lineSequence()) {
-        val match = prefix.find(line) ?: continue
-        val body = line.substring(match.value.length)
-        if (body.startsWith("开始连接 ")) result.clear()
-        if (body.startsWith("+") || allowed.any { body.startsWith(it) }) result.add(line)
-    }
-    return result.joinToString("\n")
-}

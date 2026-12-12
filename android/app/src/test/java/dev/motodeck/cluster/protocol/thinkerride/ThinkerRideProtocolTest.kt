@@ -426,18 +426,6 @@ class ThinkerRideProtocolTest {
         }
     }
 
-    @Test fun reportOnlyCopiesTheLatestThinkerSessionWithoutRawErrors() {
-        val log = listOf(
-            "ThinkerRide：开始连接 旧记录", "ThinkerRide：端口 17818 已接入",
-            "ThinkerRide：开始连接 思骑 R2", "启动 PRIVATE", "ThinkerRide：会话结束：PRIVATE",
-            "ThinkerRide：+12 ms 控制发包 0x0101/0", "ThinkerRide：仪表产品形态 3",
-        ).joinToString("\n") { "12:34:56.789 $it" }
-        val report = thinkerReport(log)
-        assertEquals(3, report.lines().size)
-        assertTrue("思骑 R2" in report && "控制发包" in report && "仪表产品形态 3" in report)
-        assertFalse("PRIVATE" in report || "旧记录" in report || "17818" in report)
-    }
-
     @Test fun bitrateDependsOnPhysicalMemoryAndActualSize() {
         val pixels = 600 * 1024
         for ((gib, multiplier) in listOf(4 to 1, 6 to 2, 8 to 2, 12 to 3)) {
