@@ -43,10 +43,10 @@ class VehiclesTest {
 
     @Test
     fun thinkerRideSearchFindsTheMatchingBrandAndKeepsVersionHints() {
-        for (name in listOf("思琪", "思骑出行通用")) {
+        for (name in listOf("思骑", "思骑出行通用")) {
             assertEquals("通用仪表", VehicleCatalog.search(name).single().brand)
         }
-        for (name in listOf("凯越 525x", "321RR", "450Rally", "510F", "510X", "凯越 思琪")) {
+        for (name in listOf("凯越 525x", "321RR", "450Rally", "510F", "510X", "凯越 思骑")) {
             val row = VehicleCatalog.search(name).single()
             assertEquals("凯越", row.brand)
             val hint = row.referenceModels.orEmpty()

@@ -28,7 +28,7 @@ internal object VehicleCatalog {
         .groupBy { it.brand }
         .mapValues { (_, entries) -> entries.sortedByDescending { it.referenceModels != null } }
 
-    private fun String.searchKey() = replace("思琪", "思骑").filterNot { it.isWhitespace() || it == '·' }.lowercase()
+    private fun String.searchKey() = filterNot { it.isWhitespace() || it == '·' }.lowercase()
 
     fun search(query: String): List<VehicleEntry> {
         val key = query.searchKey()
