@@ -143,8 +143,9 @@ fun DiagnosticsScreen(log: String, onBack: () -> Unit) {
 internal fun CopyDebugLog() {
     val ctx = LocalContext.current
     OutlinedButton(onClick = {
-        // 界面只预览末尾 60 行，复制时重新读取 MotoDeck 完整内存日志，不按协议或连接次数筛选。
-        val report = AppLog.snapshot()
+        // 界面只预览末尾 60 行，复制时重新读取 MotoDeck 完整内存日志，不按协议或连接次数筛选；
+        // 复制出去的内容常被转发给别人，先去掉 IP、MAC 和热点名。
+        val report = LogRedaction.redact(AppLog.snapshot())
         if (report.isEmpty()) {
             android.widget.Toast.makeText(ctx, "暂无 MotoDeck 日志", android.widget.Toast.LENGTH_SHORT).show()
         } else {
