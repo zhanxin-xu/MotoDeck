@@ -264,6 +264,118 @@ class ThinkerRideProtocolTest {
 
     private fun firmware(value: String) = byteArrayOf(1, 1, 0, 0, 1, 0) + value.toByteArray().copyOf(256)
 
+    @Test fun compatibilityHandshakeMatchesFirstWifiBuildAndRunsOnlyOnce() {
+        val state = ThinkerControlState(0)
+        val prefix = byteArrayOf(1, 1, 0, 0, 0, 0, 1, 23, 0, 0, 0, 4, 0, 0, 0, 2, 1, 18, 0, 0, 1, 0)
+        val suffix = byteArrayOf(1, 14, 0, 0, 0, 0, 1, 17, 0, 0, 0, 0)
+        val expected = prefix + "CarWithin".toByteArray().copyOf(256) + suffix
+        assertEquals(290, expected.size)
+        state.product(3, 0)
+        state.product(3, 1_500_000_000L)
+        assertFalse(state.tryCompatibility(1_999_999_999L) { error("不能提前发送") })
+        assertTrue(state.tryCompatibility(2_000_000_000L) {
+            assertFalse(state.ready)
+            assertArrayEquals(expected + ThinkerRideFrames.navigationQuery(2) + ThinkerRideFrames.navigationQuery(1), it)
+        })
+        assertTrue(state.ready)
+        assertFalse(state.activated)
+        assertFalse(state.tryCompatibility(8_000_000_000L) { error("不能重复发送") })
+        assertTrue(state.tick().isEmpty())
+        assertFalse(state.regular(9_000_000_000L))
+    }
+
+    @Test fun onlyProductThreeWithoutVersionOrActivationCanUseCompatibility() {
+        fun skip(state: ThinkerControlState) {
+            assertFalse(state.tryCompatibility(10_000_000_000L) { error("不应切换") })
+        }
+        skip(ThinkerControlState())
+        skip(ThinkerControlState().apply { product(3, 0); product(6, 1) })
+        skip(ThinkerControlState().apply { product(3, 0); activated = true })
+        skip(ThinkerControlState().apply { product(3, 0); version("VE=OLD") })
+        val tagged = ThinkerControlState().apply { product(3, 0); version("VE=TEST_TUC=1") }
+        skip(tagged)
+        assertFalse(tagged.ready)
+        val short = ThinkerControlState().apply { product(3, 0) }
+        val payload = "VE=SHORT_TUC=1".toByteArray().copyOf(128)
+        ThinkerRideFrames.readControl(input(byteArrayOf(1, 1, 0, 0, 0, -128) + payload), onVersion = { short.version(it) })
+        skip(short)
+        assertFalse(short.ready)
+    }
+
+    @Test fun compatibilityWriteFailureAndActivationRefusalDoNotAllowStreaming() {
+        val state = ThinkerControlState().apply { product(3, 0) }
+        assertThrows(IOException::class.java) { state.tryCompatibility(3_000_000_000L) { throw IOException("写入失败") } }
+        assertFalse(state.ready)
+        assertThrows(ThinkerRideFrames.Inactive::class.java) { readJson("""{"func":"TUC","tucs":0}""") }
+        assertThrows(ThinkerRideFrames.Inactive::class.java) { readJson("""{"func":"TUC","tucs":false}""") }
+    }
+
+    @Test fun delayedActivationMarkerOverridesEarlierUntaggedReply() {
+        val state = ThinkerControlState().apply { product(3, 0) }
+        assertTrue(state.tryCompatibility(3_000_000_000L) {})
+        assertTrue(state.version("VE=PARTIAL").isEmpty())
+        assertArrayEquals(ThinkerRideFrames.activationQuery(), state.version("VE=FULL_TUC=1").single())
+        assertTrue(state.version("VE=PARTIAL").isEmpty())
+        assertFalse(state.ready)
+    }
+
+    @Test fun lateTaggedVersionRequiresActivationWithoutRepeatingNavigation() {
+        val state = ThinkerControlState().apply { product(3, 0) }
+        assertTrue(state.tryCompatibility(3_000_000_000L) {})
+        assertArrayEquals(ThinkerRideFrames.activationQuery(), state.version("VE=LATE_TUC=1").single())
+        assertFalse(state.ready)
+        assertArrayEquals(ThinkerRideFrames.activationQuery(), state.tick().single())
+        assertFalse(state.tryCompatibility(6_000_000_000L) { error("等待激活时不能切换") })
+        state.activated = true
+        assertTrue(state.ready)
+    }
+
+    /** 车友的控制端口只上报产品形态 3。模拟仪表看到首版握手和导航查询后才接视频。 */
+    @Test fun productOnlyDashboardStartsVideoAfterCompatibilityHandshake() {
+        val params = params(37_600)
+        val listening = CountDownLatch(1)
+        val session = ThinkerRideSession(route(null), params, size, {}, { listening.countDown() })
+        val started = start(session, listening)
+        try {
+            connect(params.controlPort).use { control ->
+                val input = DataInputStream(control.getInputStream())
+                assertEquals(ThinkerRideFrames.ACTIVATION, readJsonPacket(input))
+                assertArrayEquals(ThinkerRideFrames.wifiIntroduction(), read(input, 278))
+                readInitialPoll(input)
+                val output = control.getOutputStream()
+                output.write(byteArrayOf(1, 15, 0, 0, 0, 4, 0, 0, 0, 3))
+                // 自动补查期间可能有多条 6 字节版本或地址查询，直到握手里的设备类型命令。
+                val expected = ThinkerRideFrames.compatibilityHandshake()
+                var previous = ByteArray(0)
+                var current = read(input, 6)
+                var remaining = 12
+                while (current.contentEquals(ThinkerRideFrames.versionQuery()) || current.contentEquals(ThinkerRideFrames.addressQuery())) {
+                    assertTrue(remaining-- > 0)
+                    previous = current
+                    current = read(input, 6)
+                }
+                assertArrayEquals(expected, previous + current + read(input, 278))
+                for (query in listOf(2, 1)) assertEquals(ThinkerRideFrames.navigationMessage(query), readJsonPacket(input))
+                assertFalse(started.isDone)
+                output.write(ThinkerRideFrames.KEEPALIVE)
+                assertArrayEquals(ThinkerRideFrames.KEEPALIVE, read(input, 6))
+                connect(params.videoPort).use { video ->
+                    val media = DataInputStream(video.getInputStream())
+                    assertEquals(size, started.get(3, TimeUnit.SECONDS))
+                    assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(media, 69))
+                    val frame = byteArrayOf(0, 0, 0, 1, 0x65, 0x42)
+                    session.sendFrame(frame)
+                    assertArrayEquals(frame, read(media, frame.size))
+                    output.write(firmware("VE=LATE_TUC=1"))
+                    assertEquals(ThinkerRideFrames.ACTIVATION, readJsonPacket(input))
+                    session.sendFrame(frame)
+                    output.write(ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":0}"""))
+                    assertEquals(-1, media.read())
+                }
+            }
+        } finally { session.close() }
+    }
+
     @Test fun bitrateDependsOnPhysicalMemoryAndActualSize() {
         val pixels = 600 * 1024
         for ((gib, multiplier) in listOf(4 to 1, 6 to 2, 8 to 2, 12 to 3)) {

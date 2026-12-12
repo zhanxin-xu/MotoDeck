@@ -232,18 +232,53 @@ class ThinkerRideSession(
         write(output, ThinkerRideFrames.activationQuery())
         write(output, ThinkerRideFrames.wifiIntroduction())
         log("ThinkerRide：已主动查询版本并发送设备类型和连接名称")
+        // 读取线程与轮询线程都可能完成握手。旧连接的定时器不得更改新连接的状态。
+        fun updateHandshake() = synchronized(state) {
+            synchronized(lock) publish@{
+                if (closed || socket.isClosed || negotiated == state.ready) return@publish
+                negotiated = state.ready
+                val reason = when {
+                    !negotiated -> "收到固件激活标记，暂停视频并等待激活确认"
+                    state.activated -> "控制握手完成，已确认激活"
+                    state.legacy -> "控制握手完成，旧版固件无 TUC 标记"
+                    else -> "已发首版兼容握手和导航查询，等待视频通道"
+                }
+                log("ThinkerRide：$reason")
+                if (!negotiated) keyFrameSeen = false
+                if (!started && state.compatibilitySent) {
+                    status(if (negotiated) "已发送兼容握手，等待仪表视频连接…" else "等待仪表确认激活…")
+                }
+                connectionChanged()
+            }
+        }
+
+        val observed = mutableSetOf<Pair<Int, Int>>()
         var pendingAddress: ScheduledFuture<*>? = null
         val timer = schedule(socket, 10, 2000) {
-            for (frame in state.tick()) write(output, frame)
+            if (state.tryCompatibility { write(output, it) }) {
+                updateHandshake()
+            } else {
+                for (frame in state.tick()) write(output, frame)
+            }
         }
         try {
             while (true) {
                 checkHealth()
-                ThinkerRideFrames.readControl(input,
+                val heartbeat = ThinkerRideFrames.readControl(input,
+                    onFrame = { marker, length ->
+                        // 每种类型和长度只记一次，避免心跳刷屏，不记录正文、设备地址或激活码。
+                        if (observed.size < 16 && observed.add(marker to length)) {
+                            log("ThinkerRide：控制收包 0x${marker.toString(16).padStart(4, '0')}，正文 $length 字节")
+                        }
+                    },
                     onScreen = ::screenInfo,
-                    onProduct = { log("ThinkerRide：仪表产品形态 $it") },
+                    onProduct = {
+                        state.product(it)
+                        log("ThinkerRide：仪表产品形态 $it")
+                    },
                     onVersion = { version ->
                         val commands = state.version(version)
+                        if (!state.legacy && !state.activated) updateHandshake()
                         if (commands.isNotEmpty()) log("ThinkerRide：已收到固件版本信息，" +
                             if (state.legacy) "旧版握手" else "支持 TUC")
                         for (frame in commands) write(output, frame)
@@ -264,7 +299,7 @@ class ThinkerRideSession(
                     },
                     onAddress = {
                         pendingAddress?.cancel(false)
-                        if (state.addressReceived()) write(output, ThinkerRideFrames.productQuery())
+                        if (state.addressReceived() && !state.compatibilitySent) write(output, ThinkerRideFrames.productQuery())
                     },
                     onExit = {
                         write(output, ThinkerRideFrames.endNavigation())
@@ -272,13 +307,8 @@ class ThinkerRideSession(
                     },
                     onActivated = { state.activated = true },
                 )
-                synchronized(lock) {
-                    if (!negotiated && state.ready) {
-                        negotiated = true
-                        log("ThinkerRide：控制握手完成，" + if (state.activated) "已确认激活" else "旧版固件无 TUC 标记")
-                        connectionChanged()
-                    }
-                }
+                if (heartbeat && state.compatibilitySent) write(output, ThinkerRideFrames.KEEPALIVE)
+                updateHandshake()
             }
         } finally {
             timer.cancel(false)

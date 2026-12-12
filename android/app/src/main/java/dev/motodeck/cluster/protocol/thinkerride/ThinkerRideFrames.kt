@@ -54,15 +54,17 @@ object ThinkerRideFrames {
         onAddress: () -> Unit = {},
         onExit: () -> Unit = {},
         onRegular: () -> Unit = {},
+        onFrame: (Int, Int) -> Unit = { _, _ -> },
     ): Boolean {
         val marker = input.readUnsignedShort()
         val length = input.readInt()
         if (length < 0 || length > MAX_CONTROL_BODY) throw IOException("ThinkerRide 控制长度异常")
+        onFrame(marker, length)
         if (marker == 0x0201 && length == 0) return true
         val kind = marker ushr 8
         val command = marker and 0xFF
         if (marker != JSON && kind !in 1..2 && kind != 6) throw IOException("ThinkerRide 未知控制帧")
-        val version = kind in 1..2 && command == 1 && length >= 256
+        val version = kind in 1..2 && command == 1 && length > 0
         val product = kind in 1..2 && command == 0x0F && length == 4
         val body = ByteArray(length)
         input.readFully(body)
@@ -70,8 +72,9 @@ object ThinkerRideFrames {
         if (kind in 1..2 && command in intArrayOf(1, 2, 4, 8, 9, 11, 13, 15, 18, 21)) onRegular()
         if (marker == 0x0607) onExit()
         if (version) {
-            val value = String(body, 0, 128, Charsets.UTF_8).trim { it <= ' ' }
-            if (value.isNotEmpty()) onVersion(value)
+            val value = String(body, 0, minOf(length, 128), Charsets.UTF_8).trim { it <= ' ' }
+            // 短包不足以判定为旧固件，但出现明确的激活标记时仍须等待激活。
+            if (value.isNotEmpty() && (length >= 256 || "_TUC=" in value)) onVersion(value)
         }
         if (kind in 1..2 && command == 0x12 && length >= 32 && body.take(32).any { it > 32 }) onAddress()
         if (product) onProduct(ByteBuffer.wrap(body).int)
@@ -80,6 +83,12 @@ object ThinkerRideFrames {
             try {
                 when (val json = JSONTokener(String(body, Charsets.UTF_8)).nextValue()) {
                     is JSONObject -> {
+                        // 首版也处理不带 msg_id / act 的明确拒绝。简化的成功回复不能代替完整激活确认。
+                        val active = json.opt("tucs")
+                        if (json.optString("func") == "TUC" &&
+                            (active == false || active == "0" || (active is Number && active.toInt() != 1))) {
+                            throw Inactive()
+                        }
                         if (json.optInt("msg_id") == 27 && json.optString("func") == "TUC" &&
                             json.optString("act") == "SEND") {
                             val id = json.optString("tuc")
@@ -106,6 +115,16 @@ object ThinkerRideFrames {
         put(versionQuery())
         putShort(0x0117).putInt(4).putInt(2)
         putShort(0x010C).putInt(256) // 无账号，名称字段保持 256 个零字节
+    }.array()
+
+    /** 首版纯 Wi‑Fi 的 290 字节握手，名称、命令字和查询顺序与原版一致。 */
+    fun compatibilityHandshake(): ByteArray = ByteBuffer.allocate(290).apply {
+        put(versionQuery())
+        putShort(0x0117).putInt(4).putInt(2)
+        putShort(0x0112).putInt(256)
+        put("CarWithin".toByteArray(Charsets.US_ASCII).copyOf(256))
+        put(productQuery())
+        put(addressQuery())
     }.array()
 
     fun versionQuery() = byteArrayOf(1, 1, 0, 0, 0, 0)
@@ -202,15 +221,41 @@ internal class ThinkerControlState(private var lastVersionQuery: Long = System.n
     private var versionSeen = false
     private var addressSeen = false
     private var firstTick = true
-    @Volatile var activated = false
-    @Volatile var legacy = false
+    private var productSince: Long? = null
+    @Volatile var compatibilitySent = false
         private set
-    val ready get() = activated || legacy
+    @set:Synchronized var activated = false
+    var legacy = false
+        private set
+    val ready get() = activated || legacy || (compatibilitySent && !versionSeen)
+
+    @Synchronized fun product(value: Int, now: Long = System.nanoTime()) {
+        if (value != 3) productSince = null
+        else if (productSince == null) productSince = now
+    }
+
+    /** 只针对产品形态 3 且未协商出版本的连接。写完连续报文后才允许视频线程继续。 */
+    @Synchronized fun tryCompatibility(now: Long = System.nanoTime(), send: (ByteArray) -> Unit): Boolean {
+        val since = productSince ?: return false
+        if (versionSeen || ready || compatibilitySent || now - since < 2_000_000_000L) return false
+        send(ThinkerRideFrames.compatibilityHandshake() + ThinkerRideFrames.navigationQuery(2) +
+            ThinkerRideFrames.navigationQuery(1))
+        compatibilitySent = true
+        return true
+    }
 
     @Synchronized fun version(value: String): List<ByteArray> {
-        if (value.isBlank() || versionSeen) return emptyList()
+        if (value.isBlank()) return emptyList()
+        val tagged = "_TUC=" in value
+        if (versionSeen) {
+            // 延迟补齐的激活标记优先于之前不带标记的版本，不能再退回无标记分支。
+            if (!tagged || !legacy) return emptyList()
+            legacy = false
+            return if (activated) emptyList() else listOf(ThinkerRideFrames.activationQuery())
+        }
         versionSeen = true
-        legacy = !value.contains("_TUC=")
+        legacy = !tagged
+        if (compatibilitySent) return if (ready) emptyList() else listOf(ThinkerRideFrames.activationQuery())
         return listOf(
             ThinkerRideFrames.productQuery(), ThinkerRideFrames.addressQuery(),
             ThinkerRideFrames.navigationQuery(2), ThinkerRideFrames.navigationQuery(1),
@@ -219,7 +264,7 @@ internal class ThinkerControlState(private var lastVersionQuery: Long = System.n
 
     /** 收到常规消息时补查尚未收到的版本，100 ms 内去重。 */
     @Synchronized fun regular(now: Long = System.nanoTime()): Boolean {
-        if (versionSeen || now - lastVersionQuery < 100_000_000L) return false
+        if (versionSeen || compatibilitySent || now - lastVersionQuery < 100_000_000L) return false
         lastVersionQuery = now
         return true
     }
@@ -230,9 +275,13 @@ internal class ThinkerControlState(private var lastVersionQuery: Long = System.n
         return true
     }
 
-    @Synchronized fun missingAddress() = !addressSeen
+    @Synchronized fun missingAddress() = !addressSeen && !compatibilitySent
 
     @Synchronized fun tick(): List<ByteArray> = buildList {
+        if (compatibilitySent) {
+            if (!ready) add(ThinkerRideFrames.activationQuery())
+            return@buildList
+        }
         if (!versionSeen) add(ThinkerRideFrames.versionQuery())
         if (!addressSeen) add(ThinkerRideFrames.addressQuery())
         if (versionSeen && addressSeen) add(ThinkerRideFrames.KEEPALIVE)
