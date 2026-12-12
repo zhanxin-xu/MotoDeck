@@ -11,7 +11,6 @@ import dev.motodeck.cluster.protocol.ClusterProtocol.VideoSize
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
-import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -212,38 +211,33 @@ object ThinkerRideFrames {
         it[2] = sequence.toByte()
     }
 
-    /** 把跨通知边界的 UTF-8 JSON 对象重新拼起来。 */
+    /**
+     * 把跨通知边界的 JSON 重新拼起来，做法同思骑 3.7.1：累积字节，每遇到一个 `}` 切一段，
+     * 丢掉段首到 `{` 之前的杂字节，去掉空格和换行后解析，坏段丢弃。仪表只发扁平 JSON；
+     * 某个分片丢了或混入杂字节，到下一个 `}` 就恢复。`}` 的字节值不会出现在多字节字符中间。
+     */
     class JsonStream {
-        private val pending = ByteArrayOutputStream()
-        private var depth = 0
-        private var quoted = false
-        private var escaped = false
+        private var pending = ByteArray(0)
 
         fun append(fragment: ByteArray): List<JSONObject> {
+            pending += fragment
             val messages = ArrayList<JSONObject>()
-            for (value in fragment) {
-                if (depth == 0 && value != '{'.code.toByte()) continue
-                if (pending.size() == MAX_OBJECT_BYTES) {
-                    pending.reset(); depth = 0; quoted = false; escaped = false
-                    if (value != '{'.code.toByte()) continue
-                }
-                pending.write(value.toInt())
-                when {
-                    escaped -> escaped = false
-                    quoted && value == '\\'.code.toByte() -> escaped = true
-                    value == '"'.code.toByte() -> quoted = !quoted
-                    !quoted && value == '{'.code.toByte() -> depth++
-                    !quoted && value == '}'.code.toByte() && --depth == 0 -> {
-                        // 坏掉的一条不影响后面的
-                        try { messages.add(JSONObject(String(pending.toByteArray(), Charsets.UTF_8))) } catch (_: JSONException) {}
-                        pending.reset()
-                    }
-                }
+            while (true) {
+                val end = pending.indexOf('}'.code.toByte())
+                if (end < 0) break
+                val segment = pending.copyOfRange(0, end)
+                pending = pending.copyOfRange(end + 1, pending.size)
+                val begin = segment.indexOf('{'.code.toByte())
+                if (begin < 0) continue
+                val text = String(segment, begin, segment.size - begin, Charsets.UTF_8).replace(" ", "").replace("\n", "") + "}"
+                try { messages.add(JSONObject(text)) } catch (_: JSONException) {}
             }
+            // 思骑不限长度；这里防止仪表一直不发 `}` 时无限增长
+            if (pending.size > MAX_PENDING_BYTES) pending = ByteArray(0)
             return messages
         }
 
-        private companion object { const val MAX_OBJECT_BYTES = 8192 }
+        private companion object { const val MAX_PENDING_BYTES = 8192 }
     }
 }
 

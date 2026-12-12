@@ -60,6 +60,25 @@ internal class ThinkerBleHandshake(private val flags: Int?) {
     val needsPairInfo = flags == null || flags and ThinkerPairing.PAIR_INFO != 0
     var versionReceived = false
         private set
+    private var version = ""
+    /** 仪表经蓝牙回过 TUC SEND（激活与否都算有结果）。 */
+    var activationKnown = false
+        private set
+    /** 仪表回过 send_pairinfo；思骑在此之前每秒查一次配对信息，不管是否已配对。 */
+    var pairInfoReceived = false
+        private set
+
+    /** 记录配对信息和激活结果；每条蓝牙消息都先过这里。 */
+    fun observe(message: JSONObject) {
+        if (message.optInt("msg_id") != 27) return
+        when (message.optString("func")) {
+            "PAIR" -> if (message.optString("act") == "send_pairinfo") pairInfoReceived = true
+            "TUC" -> if (message.optString("act") == "SEND") activationKnown = true
+        }
+    }
+
+    /** 和思骑一样：版本要求激活（含 `_TUC=`）而还没有激活结果时，要（至少隔 2 秒）再查激活。 */
+    val needsActivation get() = versionReceived && "_TUC=" in version && !activationKnown
 
     /**
      * 广播要求配对确认时，和思骑 3.7.1 一样必须系统已配对才算就绪，不区分是不是免绑定服务
@@ -75,6 +94,7 @@ internal class ThinkerBleHandshake(private val flags: Int?) {
         if (versionReceived || message.optInt("msg_id") != 10 || message.optInt("item", -1) != 6 ||
             message.optString("version").isBlank()) return emptyList()
         versionReceived = true
+        version = message.optString("version")
         // 顺序同思骑 3.7.1；思骑还会发手机所在街道名，MotoDeck 不发位置。1.5 秒后另发一次 [CONNECT_MODE]。
         return listOf(
             """{"msg_id":11,"time":"$time","tag":-1}""",
@@ -93,9 +113,78 @@ internal class ThinkerBleHandshake(private val flags: Int?) {
         const val VERSION_QUERY = """{"msg_id":13}"""
         const val CONNECT_MODE = """{"msg_id":27,"func":"ADAS","act":"get_connect_mode"}"""
 
-        /** 仪表要求从某个包序起重发：msg_id 10、item 7，返回包序；不是这类消息返回 null。 */
+        private fun item(message: JSONObject, item: Int) = message.optInt("msg_id") == 10 && message.optInt("item", -1) == item
+
+        /** 仪表要求从某个包序起重发：msg_id 10、item 7，返回包序（缺字段按 0，和思骑一样清空）；不是这类消息返回 null。 */
         fun resendFrom(message: JSONObject): Int? =
-            if (message.optInt("msg_id") == 10 && message.optInt("item", -1) == 7) message.optInt("cur_package_index", -1).takeIf { it >= 0 }
-            else null
+            if (item(message, 7)) message.optInt("cur_package_index").coerceAtLeast(0) else null
+
+        /** 仪表报告丢包：msg_id 10、item 9，返回丢包的包序；不是这类消息返回 null。 */
+        fun lossAt(message: JSONObject): Int? =
+            if (item(message, 9)) message.optInt("packet_loss_index").coerceAtLeast(0) else null
+
+        /** 仪表要时间：msg_id 10、item 4，思骑立刻回 msg_id 11 并带回仪表给的 tag。 */
+        fun timeReply(message: JSONObject, time: String): String? =
+            if (item(message, 4)) JSONObject().put("msg_id", 11).put("time", time).put("tag", message.optInt("tag")).toString() else null
+    }
+}
+
+/**
+ * 蓝牙发送缓存，行为同思骑 3.7.1：包序就是本连接已缓存包的下标（mod 65536），没有逐包确认。
+ * 仪表可以要求从某个包序重发（item 7），或报告丢包（item 9）让手机跳过整条消息、包序归零。
+ */
+internal class ThinkerBlePacketQueue {
+    private val packets = ArrayList<ByteArray>()
+    /** 每个缓存包属于第几条消息。 */
+    private val owners = ArrayList<Int>()
+    private var messages = 0
+    var next = 0
+        private set
+
+    val pending get() = next < packets.size
+
+    fun add(json: String) {
+        val message = messages++
+        for (packet in ThinkerRideFrames.blePackets(json)) {
+            packets += packet
+            owners += message
+        }
+    }
+
+    /** 下一个要写的包，已写好包序；包序用满 2 字节后丢掉已发的包，从 0 重新编号。 */
+    fun peek(): ByteArray? {
+        if (!pending) return null
+        if (next > 0xFFFF) {
+            packets.subList(0, next).clear()
+            owners.subList(0, next).clear()
+            next = 0
+        }
+        return ThinkerRideFrames.stampSequence(packets[next], next)
+    }
+
+    fun advance() { next++ }
+
+    /** 从包序 [from] 起重发。0 表示仪表重新计数，清空缓存；比已缓存的还大时用空 JSON 包补齐中间的包序。 */
+    fun resend(from: Int) {
+        if (from == 0) { packets.clear(); owners.clear() }
+        while (packets.size < from) add("{}")
+        next = from
+    }
+
+    /**
+     * 仪表报告第 [lost] 包丢了：丢掉它所在的整条消息及之前的缓存，从下一条消息的第一包起
+     * 以包序 0 重新发送（已发过的也重发）；一个包都还没发时，前面这些包挪到末尾照发。
+     * 丢的是最后一条消息或包序超出缓存时不处理，返回 false。
+     */
+    fun dropLost(lost: Int): Boolean {
+        if (lost >= packets.size) return false
+        val message = owners[lost]
+        val from = (lost + 1 until packets.size).firstOrNull { owners[it] != message } ?: return false
+        val unsent = if (next == 0) packets.subList(0, from).toList() to owners.subList(0, from).toList() else null
+        packets.subList(0, from).clear()
+        owners.subList(0, from).clear()
+        unsent?.let { (p, o) -> packets += p; owners += o }
+        next = 0
+        return true
     }
 }

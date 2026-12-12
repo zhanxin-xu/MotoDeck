@@ -101,7 +101,65 @@ class ThinkerRideProtocolTest {
         assertEquals(listOf(2, 1), messages.takeLast(2).map { it.getInt("query") })
         assertTrue(ble.onVersion(reply, "").isEmpty())
         assertEquals(3, ThinkerBleHandshake.resendFrom(org.json.JSONObject("""{"msg_id":10,"item":7,"cur_package_index":3}""")))
+        // 缺字段时和思骑一样按 0（清空缓存）
+        assertEquals(0, ThinkerBleHandshake.resendFrom(org.json.JSONObject("""{"msg_id":10,"item":7}""")))
         assertEquals(null, ThinkerBleHandshake.resendFrom(reply))
+        assertEquals(5, ThinkerBleHandshake.lossAt(org.json.JSONObject("""{"msg_id":10,"item":9,"packet_loss_index":5}""")))
+        val time = org.json.JSONObject(ThinkerBleHandshake.timeReply(org.json.JSONObject("""{"msg_id":10,"item":4,"tag":7}"""), "2026-01-01 00:00:00")!!)
+        assertEquals(11, time.getInt("msg_id"))
+        assertEquals(7, time.getInt("tag"))
+        assertEquals(null, ThinkerBleHandshake.timeReply(reply, ""))
+    }
+
+    @Test fun bleActivationAndPairInfoFollowTheOfficialApp() {
+        val ble = ThinkerBleHandshake(ThinkerPairing.PAIR_INFO)
+        assertTrue(ble.needsPairInfo)
+        ble.observe(org.json.JSONObject("""{"msg_id":27,"func":"PAIR","act":"send_pairresult","result":1}"""))
+        assertFalse(ble.pairInfoReceived)
+        ble.observe(org.json.JSONObject("""{"msg_id":27,"func":"PAIR","act":"send_pairinfo","info":0}"""))
+        assertTrue(ble.pairInfoReceived)
+        assertFalse(ble.needsActivation)
+        ble.onVersion(org.json.JSONObject("""{"msg_id":10,"item":6,"version":"VE=TEST_TUC=1"}"""), "")
+        assertTrue(ble.needsActivation)
+        // 未激活也算有结果，不再查
+        ble.observe(org.json.JSONObject("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":0}"""))
+        assertFalse(ble.needsActivation)
+        val untagged = ThinkerBleHandshake(0)
+        untagged.onVersion(org.json.JSONObject("""{"msg_id":10,"item":6,"version":"VE=TEST"}"""), "")
+        assertFalse(untagged.needsActivation)
+    }
+
+    @Test fun blePacketQueueResendsAndSkipsLostMessagesLikeTheOfficialApp() {
+        val queue = ThinkerBlePacketQueue()
+        val long = "{\"name\":\"" + "x".repeat(150) + "\"}"
+        queue.add("{\"msg_id\":13}")   // 包 0
+        queue.add(long)                // 包 1、2
+        queue.add("{\"msg_id\":54}")   // 包 3
+        fun send(): Int { val p = queue.peek()!!; queue.advance(); return ((p[1].toInt() and 0xFF) shl 8) or (p[2].toInt() and 0xFF) }
+        assertEquals(listOf(0, 1, 2, 3), List(4) { send() })
+        assertFalse(queue.pending)
+        // item 7：从包序 1 起重发
+        queue.resend(1)
+        assertEquals(listOf(1, 2, 3), List(3) { send() })
+        // item 9：第 1 包丢了，跳过它所在的整条消息，从下一条（原包 3）起以包序 0 重发
+        assertTrue(queue.dropLost(1))
+        assertEquals(0, queue.next)
+        val again = queue.peek()!!
+        assertEquals(0, again[1].toInt() or again[2].toInt())
+        assertEquals(listOf(0), List(1) { send() })
+        assertFalse(queue.pending)
+        // 丢的是最后一条消息、或超出缓存：不处理
+        assertFalse(queue.dropLost(0))
+        assertFalse(queue.dropLost(9))
+        // 要求的包序比已缓存的大：用空包补齐
+        queue.resend(3)
+        assertEquals(3, queue.next)
+        queue.add("{\"msg_id\":26}")
+        assertEquals(listOf(3), List(1) { send() })
+        // 0：清空缓存，新消息从 0 开始
+        queue.resend(0)
+        queue.add("{\"msg_id\":26}")
+        assertEquals(listOf(0), List(1) { send() })
     }
 
     @Test fun controlVersionDebounceAndFirstAddress() {
@@ -169,14 +227,19 @@ class ThinkerRideProtocolTest {
         assertEquals(0xFF, packets.last()[3 + payload.size % 100].toInt() and 0xFF)
     }
 
-    @Test fun bleNotificationsReassembleEscapedAndConcatenatedObjects() {
+    @Test fun bleNotificationsReassembleConcatenatedObjectsLikeTheOfficialApp() {
         val stream = ThinkerRideFrames.JsonStream()
-        assertTrue(stream.append("\u0000{\"act\":\"send_pair".toByteArray()).isEmpty())
-        val messages = stream.append("result\",\"result\":1}{\"nested\":{\"text\":\"}\\\"\"}}".toByteArray())
+        assertTrue(stream.append("\u0000{\"act\": \"send_pair".toByteArray()).isEmpty())
+        val messages = stream.append("result\",\n\"result\":1}{\"msg_id\":13}".toByteArray())
         assertEquals(2, messages.size)
         assertEquals("send_pairresult", messages[0].getString("act"))
         assertEquals(1, messages[0].getInt("result"))
-        assertEquals("}\"", messages[1].getJSONObject("nested").getString("text"))
+        assertEquals(13, messages[1].getInt("msg_id"))
+        // 分片丢失或混入杂字节：到下一个 } 就恢复
+        assertTrue(stream.append("{\"msg_id\":10,\"it".toByteArray()).isEmpty())
+        assertTrue(stream.append("{\"msg_id\":10,\"item\":6".toByteArray()).isEmpty())
+        assertTrue(stream.append(",\"version\":\"VE=TEST\"}".toByteArray()).isEmpty())
+        assertEquals(7, stream.append("\u0001{\"msg_id\":10,\"item\":7}".toByteArray()).singleOrNull()?.getInt("item"))
         // 通知可能切开多字节字符
         val json = "{\"name\":\"仪表仪表仪表仪表\"}".toByteArray()
         assertTrue(stream.append(json.copyOf(20)).isEmpty())
