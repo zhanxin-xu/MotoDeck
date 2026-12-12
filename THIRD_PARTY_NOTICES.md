@@ -35,9 +35,9 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `protocol/pxc/PxcVendorSession.kt` | `TailingConnection.java` 的非 EasyConn 路径（`handle()`、`auxiliary()`、`phoneInfo()`、`zeehoKeepalive()`、`send()`、`sendAvc()`、`finishMedia()`）、`MirrorSession.runTailing()` | 按车型的判断改成 `PxcVendorVariant` 参数 |
 | `vehicle/PxcVendorDialects.kt` | `StreamProfile`（`isZeeho()`、`adaptiveZeeho()`、`usesNewZeehoMedia()`、`acceptsMediaSize()`）、`DeviceCatalog` | 展开成每种方言一份 `PxcVendorVariant`，"新一代"不再按宽高推断 |
 | `video/JpegEncoder.kt` | `MirrorSession.runTailing()` 的 `Bitmap.compress` | 画面不变时复用上一张 |
-| `protocol/thinkerride/ThinkerRideFrames.kt` | `ThinkerRideProtocol.java` | 通用握手使用空名称，兼容分支保留上游 290 字节握手和 CarWithin 名称，未移植 ByteCat 分帧 |
-| `protocol/thinkerride/ThinkerRideSession.kt` | `ThinkerRideConnection.java`、`MirrorSession.java` 的 ThinkerRide 部分 | 端口和等待时长可配置，蓝牙在连接层处理，产品形态 3 且版本协商停滞时可补发首版握手 |
-| `protocol/thinkerride/ThinkerRideBle.kt` | `ThinkerRideBle.kt` | 实现 MotoDeck 的扫描器接口；只保留原始分块 |
+| `protocol/thinkerride/ThinkerRideFrames.kt` | `ThinkerRideProtocol.java` | 控制状态和放行条件按思骑 3.7.1 的行为重写；连接名称固定为 MotoDeck；蓝牙 104 字节封包按思骑 3.7.1 的行为独立实现 |
+| `protocol/thinkerride/ThinkerRideSession.kt` | `ThinkerRideConnection.java`、`MirrorSession.java` 的 ThinkerRide 部分 | 端口和等待时长可配置，蓝牙在连接层处理，未激活时不断开只不推流，退出导航后继续投屏 |
+| `protocol/thinkerride/ThinkerRideBle.kt` | `ThinkerRideBle.kt` | 实现 MotoDeck 的扫描器接口；写入改为 104 字节封包、包序与重发 |
 | `vehicle/Vehicles.kt`（`thinkerRide()`） | `InstrumentOutput.kt` 的 `KOVE_450R`、`KOVE_450_RALLY`、`KOVE_800X`，`StreamProfile.thinkerRide()` | 改写成车辆配置 |
 | `protocol/ninebot/NinebotFrames.kt` | `NinebotProtocol.java`、`NinebotJpegProtocol.java`、`NinebotJpegHeartbeat.java`（CarWithin 注明来自其维护者的 Ninebot Pro） | 只改成 Kotlin |
 | `protocol/ninebot/NinebotSession.kt` | `MirrorSession.java` 的九号部分（`socket()`、UDP / KCP 分支、`runJpeg()`） | 三种画面方式成为参数；心跳与 KCP 确认放到后台线程 |
