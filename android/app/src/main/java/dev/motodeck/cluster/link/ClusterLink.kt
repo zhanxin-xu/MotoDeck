@@ -3,6 +3,7 @@
 package dev.motodeck.cluster.link
 
 import android.content.Context
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerNetwork
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideBle
 import dev.motodeck.cluster.vehicle.LinkSpec
 import kotlinx.coroutines.flow.StateFlow
@@ -12,9 +13,14 @@ import kotlinx.coroutines.flow.StateFlow
  * - 亿连蓝牙配网：仪表的蓝牙地址和蓝牙名；
  * - 加入仪表的 Wi‑Fi 直连组：仪表的 Wi‑Fi 直连设备地址和设备名；
  * - 连仪表热点：没有可扫描的设备，[address] 是 [hotspot] 生成的固定值，名称只用于显示；
- * - ThinkerRide 蓝牙模式：仪表的蓝牙地址和蓝牙名（网络用手机当前连着的仪表 Wi‑Fi，不记）。
+ * - ThinkerRide 蓝牙模式：仪表的蓝牙地址和蓝牙名，可选扫码后加密保存的热点。
  */
-data class ClusterDevice(val address: String, val name: String, val thinkerFlags: Int? = null) {
+data class ClusterDevice(
+    val address: String,
+    val name: String,
+    val thinkerFlags: Int? = null,
+    val thinkerNetwork: ThinkerNetwork? = null,
+) {
     val isHotspot get() = address.startsWith(HOTSPOT_PREFIX)
 
     companion object {
@@ -65,12 +71,8 @@ object ClusterLinks {
             } else {
                 WifiDirectClientLink(context, device, callbacks)
             }
-            // 两种模式都用当前的仪表 Wi‑Fi。需要蓝牙时由协议层在监听后配对
-            is LinkSpec.ThinkerRide -> ClusterHotspotLink(context, THINKERRIDE_WIFI, callbacks)
+            is LinkSpec.ThinkerRide -> ThinkerRideLink(context, device, callbacks)
         }
-
-    /** ThinkerRide 的选网规则（CarWithin connectInstrumentAp 的 usesThinkerRide 分支）。 */
-    private val THINKERRIDE_WIFI = ClusterHotspotLink.Rule(gatewayIsCluster = false, preferActive = true)
 
     fun scanner(context: Context, spec: LinkSpec): ClusterScanner? = when (spec) {
         is LinkSpec.EasyConnBle -> EasyConnBleLink.Scanner(context, spec)
@@ -87,7 +89,8 @@ object ClusterLinks {
     fun permissions(spec: LinkSpec): Array<String> = when (spec) {
         is LinkSpec.EasyConnBle, is LinkSpec.KoveBle -> EasyConnBleLink.permissions(scan = true)
         is LinkSpec.ClusterWifi -> WifiDirectClientLink.permissions()
-        is LinkSpec.ThinkerRide -> if (spec.wifiOnly) emptyArray() else ThinkerRideBle.permissions()
+        is LinkSpec.ThinkerRide -> (if (spec.wifiOnly) emptyArray() else ThinkerRideBle.permissions()) +
+            (if (spec.requestWifi) arrayOf(android.Manifest.permission.NEARBY_WIFI_DEVICES) else emptyArray())
     }
 
     fun hasPermissions(context: Context, spec: LinkSpec): Boolean =

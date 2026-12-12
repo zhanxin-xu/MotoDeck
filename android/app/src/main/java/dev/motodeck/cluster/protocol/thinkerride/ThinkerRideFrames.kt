@@ -4,7 +4,7 @@
 // 部分代码来自 CarWithin（xmz28，AGPL-3.0）：ThinkerRideProtocol.java（上游 4e2ebf2 + #271~#280），
 // CarWithin 又移植自 MOTO-HUB ThinkerRideProtocol.kt（16b14b8）：
 // Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors（AGPL-3.0）。
-// 按思骑 3.7.1 连接顺序主动查询固件和产品形态，连接名称仅使用 MotoDeck；没有移植没有车型启用的 ByteCat 蓝牙分帧。
+// 按思骑 3.7.1 连接顺序主动查询固件和产品形态，无账号时发送空连接名称；没有移植没有车型启用的 ByteCat 蓝牙分帧。
 package dev.motodeck.cluster.protocol.thinkerride
 
 import dev.motodeck.cluster.protocol.ClusterProtocol.VideoSize
@@ -35,11 +35,15 @@ object ThinkerRideFrames {
         return ByteBuffer.allocate(7 + body.size).putShort(JSON.toShort()).putInt(body.size).put(body).put(0xFF.toByte()).array()
     }
 
-    fun activationQuery() = controlJson("{\"msg_id\":27,\"func\":\"TUC\",\"act\":\"GET\"}")
+    const val ACTIVATION = """{"msg_id":27,"func":"TUC","act":"GET"}"""
+    fun activationQuery() = controlJson(ACTIVATION)
 
-    fun navigationQuery(query: Int) = controlJson("{\"msg_id\":27,\"func\":\"INSIDENAVI\",\"query\":$query}")
+    fun navigationMessage(query: Int) = """{"msg_id":27,"func":"INSIDENAVI","query":$query}"""
+    fun navigationQuery(query: Int) = controlJson(navigationMessage(query))
 
-    /** 读一个控制包；返回 true 表示这是仪表心跳、要回一个心跳。仪表报「互联未激活」时抛异常。 */
+    class Inactive : IOException("仪表互联尚未激活，请先用官方 App 完成激活")
+
+    /** 第 2 字节是线上的命令字，不是应用内部转发给业务层的事件编号。 */
     @Throws(IOException::class)
     fun readControl(
         input: DataInputStream,
@@ -47,32 +51,41 @@ object ThinkerRideFrames {
         onProduct: (Int) -> Unit = {},
         onVersion: (String) -> Unit = {},
         onActivated: () -> Unit = {},
+        onAddress: () -> Unit = {},
+        onExit: () -> Unit = {},
+        onRegular: () -> Unit = {},
     ): Boolean {
         val marker = input.readUnsignedShort()
         val length = input.readInt()
         if (length < 0 || length > MAX_CONTROL_BODY) throw IOException("ThinkerRide 控制长度异常")
         if (marker == 0x0201 && length == 0) return true
-        val version = (marker == 0x0101 || marker == 0x0201) && length >= 256
-        val product = (marker == 0x0109 || marker == 0x0209) && length == 4
-        val metadata = marker == 0x0208 || marker == 0x020A
-        if (marker != JSON && (marker ushr 8) != 1 && !version && !product && !metadata) throw IOException("ThinkerRide 未知控制帧")
+        val kind = marker ushr 8
+        val command = marker and 0xFF
+        if (marker != JSON && kind !in 1..2 && kind != 6) throw IOException("ThinkerRide 未知控制帧")
+        val version = kind in 1..2 && command == 1 && length >= 256
+        val product = kind in 1..2 && command == 0x0F && length == 4
         val body = ByteArray(length)
         input.readFully(body)
         // 版本体包含设备标识，不记录原文。产品形态和屏幕类型不是同一个字段。
+        if (kind in 1..2 && command in intArrayOf(1, 2, 4, 8, 9, 11, 13, 15, 18, 21)) onRegular()
+        if (marker == 0x0607) onExit()
         if (version) {
             val value = String(body, 0, 128, Charsets.UTF_8).trim { it <= ' ' }
             if (value.isNotEmpty()) onVersion(value)
         }
+        if (kind in 1..2 && command == 0x12 && length >= 32 && body.take(32).any { it > 32 }) onAddress()
         if (product) onProduct(ByteBuffer.wrap(body).int)
         if (marker == JSON) {
             if (input.readUnsignedByte() != 0xFF) throw IOException("ThinkerRide 控制尾标记异常")
             try {
                 when (val json = JSONTokener(String(body, Charsets.UTF_8)).nextValue()) {
                     is JSONObject -> {
-                        val active = json.opt("tucs")
-                        if (json.optString("func") == "TUC" && active != null) {
-                            if (active != true && json.optInt("tucs", -1) != 1)
-                                throw IOException("仪表互联尚未激活，请先用官方 App 完成激活")
+                        if (json.optInt("msg_id") == 27 && json.optString("func") == "TUC" &&
+                            json.optString("act") == "SEND") {
+                            val id = json.optString("tuc")
+                            if (json.optInt("tucs") != 1 || id.length < 16 || id.equals("F", ignoreCase = true)) {
+                                throw Inactive()
+                            }
                             onActivated()
                         }
                         // 个别固件可能主动上报，未证实所有仪表都带此字段。
@@ -92,10 +105,12 @@ object ThinkerRideFrames {
     fun wifiIntroduction(): ByteArray = ByteBuffer.allocate(278).apply {
         put(versionQuery())
         putShort(0x0117).putInt(4).putInt(2)
-        putShort(0x010C).putInt(256).put("MotoDeck".toByteArray(Charsets.US_ASCII))
+        putShort(0x010C).putInt(256) // 无账号，名称字段保持 256 个零字节
     }.array()
 
     fun versionQuery() = byteArrayOf(1, 1, 0, 0, 0, 0)
+
+    fun endNavigation() = byteArrayOf(3, 13, 0, 0, 0, 0)
 
     fun addressQuery() = byteArrayOf(1, 17, 0, 0, 0, 0)
 
@@ -122,6 +137,14 @@ object ThinkerRideFrames {
         7 -> VideoSize(1024, 600)
         8 -> VideoSize(800, 480)
         else -> null
+    }
+
+    /** 思骑在编码输出端丢弃过短或尾部大段补零的 IDR。 */
+    fun blankIdr(bytes: ByteArray): Boolean {
+        if (bytes.size < 300) return true
+        var zeros = 0
+        for (i in bytes.size - 100 until bytes.size) if (bytes[i].toInt() == 0) zeros++
+        return zeros > 80
     }
 
     fun videoHeader(width: Int, height: Int): ByteArray {
@@ -171,5 +194,49 @@ object ThinkerRideFrames {
         }
 
         private companion object { const val MAX_OBJECT_BYTES = 8192 }
+    }
+}
+
+/** 每次 17818 接入建立一份状态。地址只记是否收到，不持久化原文。 */
+internal class ThinkerControlState(private var lastVersionQuery: Long = System.nanoTime()) {
+    private var versionSeen = false
+    private var addressSeen = false
+    private var firstTick = true
+    @Volatile var activated = false
+    @Volatile var legacy = false
+        private set
+    val ready get() = activated || legacy
+
+    @Synchronized fun version(value: String): List<ByteArray> {
+        if (value.isBlank() || versionSeen) return emptyList()
+        versionSeen = true
+        legacy = !value.contains("_TUC=")
+        return listOf(
+            ThinkerRideFrames.productQuery(), ThinkerRideFrames.addressQuery(),
+            ThinkerRideFrames.navigationQuery(2), ThinkerRideFrames.navigationQuery(1),
+        )
+    }
+
+    /** 收到常规消息时补查尚未收到的版本，100 ms 内去重。 */
+    @Synchronized fun regular(now: Long = System.nanoTime()): Boolean {
+        if (versionSeen || now - lastVersionQuery < 100_000_000L) return false
+        lastVersionQuery = now
+        return true
+    }
+
+    @Synchronized fun addressReceived(): Boolean {
+        if (addressSeen) return false
+        addressSeen = true
+        return true
+    }
+
+    @Synchronized fun missingAddress() = !addressSeen
+
+    @Synchronized fun tick(): List<ByteArray> = buildList {
+        if (!versionSeen) add(ThinkerRideFrames.versionQuery())
+        if (!addressSeen) add(ThinkerRideFrames.addressQuery())
+        if (versionSeen && addressSeen) add(ThinkerRideFrames.KEEPALIVE)
+        if (!firstTick && versionSeen && !ready) add(ThinkerRideFrames.activationQuery())
+        firstTick = false
     }
 }

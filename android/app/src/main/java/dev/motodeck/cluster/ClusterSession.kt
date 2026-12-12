@@ -19,7 +19,6 @@ import dev.motodeck.cluster.protocol.pxc.PhoneInfo
 import dev.motodeck.cluster.protocol.pxc.PrefsPxcIdentityStore
 import dev.motodeck.cluster.protocol.pxc.PxcSession
 import dev.motodeck.cluster.protocol.pxc.PxcVendorSession
-import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideBle
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideSession
 import dev.motodeck.cluster.protocol.yunmo.YunmoSession
@@ -104,10 +103,9 @@ class ClusterSession(
                     route, ps.variant, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) },
                 )
-                // 仅 Wi‑Fi 模式不创建蓝牙对象；需要蓝牙时每次握手新建
+                // 思骑蓝牙属于连接层，不参与视频握手和重建。
                 is ProtocolSpec.ThinkerRide -> ThinkerRideSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
-                    if (device.isHotspot) null else ThinkerRideBle(app, device.address, device.thinkerFlags) { AppLog.i(it) },
                     { AppLog.i(it) }, { status(it) },
                 )
                 is ProtocolSpec.Ninebot -> NinebotSession(
@@ -196,7 +194,10 @@ class ClusterSession(
         var warnedNoFrame = false
         while (!stopped) {
             val now = SystemClock.elapsedRealtime()
-            if (now >= nextKey) { encoder.requestKeyFrame(); nextKey = now + vehicle.video.keyFrameRequestMs }
+            if (vehicle.protocol !is ProtocolSpec.ThinkerRide && now >= nextKey) {
+                encoder.requestKeyFrame()
+                nextKey = now + vehicle.video.keyFrameRequestMs
+            }
             val submitted = display.withLatestFrame { bitmap, version ->
                 encoder.submit(bitmap, (System.nanoTime() - began) / 1000, version != uploadedVersion)
                 uploadedVersion = version

@@ -220,16 +220,13 @@ sealed interface LinkSpec {
         )
     }
 
-    /**
-     * ThinkerRide（CarWithin 移植自 MOTO-HUB）：用户先在系统 Wi‑Fi 里连上仪表所在的 Wi‑Fi（仪表热点，名称不固定），
-     * 仅 Wi‑Fi 模式按车型保存热点入口。蓝牙辅助模式扫描并记住**仪表蓝牙**（按 ThinkerRide 服务 UUID 找）。网络就是手机当前的 Wi‑Fi，
-     * 不要求默认路由、事先不知道仪表地址；蓝牙配对在协议握手里做（必须先在手机上监听好端口）。
-     */
+    /** Wi‑Fi 负责视频，蓝牙单独配对。只有指定网络请求需要附近 Wi‑Fi 权限。 */
     data class ThinkerRide(
         val wifiOnly: Boolean = false,
+        val requestWifi: Boolean = false,
     ) : LinkSpec {
-        override val prepareHint get() = if (wifiOnly) "打开仪表互联页，按仪表显示的信息连接仪表热点"
-            else "先在系统 Wi‑Fi 里连上仪表的热点，再在仪表上打开手机互联页面"
+        override val prepareHint get() = if (wifiOnly) "打开仪表互联页，扫码或手动连仪表热点"
+            else "打开仪表互联页，选择仪表蓝牙。可先扫码指定热点，也可在配对时手动连热点"
         override val label get() = if (wifiOnly) "Wi‑Fi 连接 / 蓝牙辅助" else "蓝牙辅助 / Wi‑Fi 连接"
     }
 }

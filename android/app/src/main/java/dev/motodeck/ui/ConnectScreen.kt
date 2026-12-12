@@ -50,6 +50,7 @@ import dev.motodeck.cluster.link.KoveBleLink
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerNetwork
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.garage.ClusterConnect
@@ -104,7 +105,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
                 ) {
                     val badge = if (only != thinker.wifiOnly) "" else if (saved != null) " · 上次使用" else " · 推荐"
                     Text((if (only) "Wi‑Fi 连接" else "蓝牙辅助投屏") + badge + "  ›", color = Moto.Accent, fontSize = 17.sp)
-                    Text(if (only) "扫码或手动连接仪表热点，无需蓝牙。" else "适用于需要蓝牙开启镜像的仪表。先连热点，再选择仪表蓝牙。", fontSize = 14.sp)
+                    Text(if (only) "若未连接仪表热点，将打开扫码。也可手动选择热点。" else "先选择仪表蓝牙。画面仍走 Wi‑Fi，可扫码指定热点。", fontSize = 14.sp)
                 }
             }
             var expanded by remember { mutableStateOf(false) }
@@ -129,7 +130,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit) {
     }
     val selected = if (thinker != null) {
         val base = checkNotNull(Vehicles.byId(profile.id))
-        base.withThinkerScreen(shape).copy(link = thinker.copy(wifiOnly = wifiOnly == true), layoutDpi = profile.layoutDpi)
+        base.withThinkerScreen(shape).copy(link = thinker.copy(wifiOnly = wifiOnly == true, requestWifi = mode is ConnectMode.Bound && saved?.thinkerNetwork != null), layoutDpi = profile.layoutDpi)
     } else profile
     key(selected.id, selected.link) {
         ConnectFlow(mode, saved, selected, onBack, if (thinker != null && mode !is ConnectMode.Bound) ({ wifiOnly = null }) else null)
@@ -154,6 +155,7 @@ private fun ConnectFlow(
     val scan = scanner?.state?.collectAsState()?.value
     var granted by remember { mutableStateOf(ClusterLinks.hasPermissions(ctx, spec)) }
     var step by remember { mutableStateOf<Step>(Step.Scanning) }
+    var scanned by remember { mutableStateOf<ThinkerNetwork?>(null) }
     val streamed = remember { MutableStateFlow(false) }
     val succeeded by streamed.collectAsState()
     val cluster by ProjectionService.cluster.collectAsState()
@@ -167,6 +169,11 @@ private fun ConnectFlow(
         step = Step.Connecting(device)
         streamed.value = false
         work { ClusterConnect.attach(ctx, profile, device) { streamed.value = true } }
+    }
+
+    fun withNetwork(device: ClusterDevice, network: ThinkerNetwork): ClusterDevice {
+        val id = if (device.isHotspot && network.binding != null) "hotspot:${profile.id}:${network.binding}" else device.address
+        return device.copy(address = id, thinkerNetwork = network)
     }
 
     fun begin() {
@@ -201,7 +208,7 @@ private fun ConnectFlow(
                 if (existed) Toast.makeText(ctx, "这块仪表已经是「${v.name}」", Toast.LENGTH_LONG).show()
             }
             is ConnectMode.Rebind -> Garage.rebind(mode.vehicleId, device, shape)
-            is ConnectMode.Bound -> if (koveBle && saved?.device != device) {
+            is ConnectMode.Bound -> if ((koveBle || thinkerRide) && saved?.device != device) {
                 Garage.rebind(mode.vehicleId, device, shape)
             } else {
                 Garage.touch(mode.vehicleId)
@@ -243,7 +250,8 @@ private fun ConnectFlow(
             Text(
                 when {
                     wifi != null -> "需要「附近设备」权限来找仪表、建立 Wi‑Fi 直连。"
-                    thinkerRide -> "需要「附近设备」权限来找仪表的蓝牙、和仪表配对。"
+                    spec is LinkSpec.ThinkerRide && spec.wifiOnly -> "需要「附近设备」权限来连接已保存的仪表热点。"
+                    thinkerRide -> "需要「附近设备」权限来找仪表蓝牙并配对。"
                     else -> "需要「附近设备」权限来找仪表的蓝牙、建立直连网络。"
                 },
                 fontSize = 13.sp, color = Moto.TextDim,
@@ -255,7 +263,9 @@ private fun ConnectFlow(
             Step.Scanning -> if (scanner == null || scan == null) {
                 Text("思骑出行 · Wi‑Fi 连接", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Text("请确认手机连的是自己仪表的热点，提示无法上网时选择保持连接。", fontSize = 14.sp, color = Moto.TextDim)
-                ThinkerQrOption()
+                ThinkerQrOption(scanIfOffline = mode !is ConnectMode.Bound) {
+                    connect(withNetwork(ClusterDevice.hotspot(profile.id), it))
+                }
                 WifiSettingsLink()
                 Button(
                     onClick = { connect(ClusterDevice.hotspot(profile.id)) },
@@ -274,7 +284,7 @@ private fun ConnectFlow(
                 for (device in scan.devices) {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Moto.Card)
-                            .clickable { connect(device) }.padding(16.dp),
+                            .clickable { connect(scanned?.let { withNetwork(device, it) } ?: device) }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(device.name, Modifier.weight(1f), fontSize = 16.sp)
@@ -290,17 +300,31 @@ private fun ConnectFlow(
                     },
                     fontSize = 14.sp, color = Moto.Yellow,
                 )
-                if (thinkerRide) { ThinkerQrOption(); WifiSettingsLink() }
+                if (thinkerRide) {
+                    ThinkerQrOption { scanned = it }
+                    if (scanned != null) {
+                        Text("已指定热点，请选择仪表蓝牙。")
+                        Link("改用当前 Wi‑Fi") { scanned = null }
+                    }
+                    WifiSettingsLink()
+                }
                 wifi?.hotspot?.let { hotspot -> HotspotOption(hotspot) { connect(ClusterDevice.hotspot(profile.id)) } }
             }
             is Step.Connecting -> {
                 Text("仪表：${s.device.name}", fontSize = 14.sp, color = Moto.TextDim)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(clusterState ?: "准备连接…", fontSize = 15.sp)
+                if (thinkerRide && s.device.thinkerNetwork == null) WifiSettingsLink()
             }
             is Step.Failed -> {
                 Text(s.reason, fontSize = 15.sp, color = Moto.Red)
                 if (s.device.isHotspot || thinkerRide) WifiSettingsLink()
+                if (thinkerRide) {
+                    ThinkerQrOption { connect(withNetwork(s.device, it)) }
+                    if (s.device.thinkerNetwork != null) {
+                        Link("仅用当前 Wi‑Fi 连接") { connect(s.device.copy(thinkerNetwork = null)) }
+                    }
+                }
                 Button(onClick = { if (scanner == null) connect(s.device) else begin() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
             }
         }
@@ -329,7 +353,7 @@ private fun HotspotOption(hotspot: LinkSpec.ClusterWifi.Hotspot, onConnect: () -
 }
 
 @Composable
-private fun WifiSettingsLink() {
+internal fun WifiSettingsLink() {
     val ctx = LocalContext.current
     Link("打开 Wi‑Fi 设置") { ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
@@ -341,7 +365,7 @@ private const val RETRY_FAILED = "画面推送恢复失败（"
 internal fun clusterFailureText(end: ClusterSession.End, vehicleName: String?, thinkerRide: Boolean): String {
     val r = end.reason
     return when {
-        // ThinkerRide 的报错已经写明在仪表上做什么（按连接方式判断，不按措辞，免得截走亿连蓝牙的报错）
+        // 思骑连接层自行处理通道重接，显示具体原因。
         thinkerRide -> (if (r.startsWith(RETRY_FAILED) && r.endsWith("）")) r.substring(RETRY_FAILED.length, r.length - 1) else r) + "。"
         // 亿连 Wi‑Fi 族的连接层报错已经写明该做什么
         "仪表热点" in r || "Wi‑Fi 直连" in r || "直连组" in r -> "$r。"

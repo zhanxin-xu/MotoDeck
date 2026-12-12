@@ -13,6 +13,7 @@ import android.media.MediaCodecInfo.EncoderCapabilities
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Bundle
+import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.vehicle.VideoSpec
 
 /**
@@ -33,9 +34,6 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(MediaFormat.KEY_PRIORITY, 0)
-            setInteger(MediaFormat.KEY_LATENCY, 1)
-            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             if (adaptive) {
                 setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_VBR)
                 setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
@@ -54,6 +52,9 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
                     setInteger(MediaFormat.KEY_LEVEL, CodecProfileLevel.AVCLevel41)
                 }
             } else {
+                setInteger(MediaFormat.KEY_PRIORITY, 0)
+                setInteger(MediaFormat.KEY_LATENCY, 1)
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                 setInteger(
                     MediaFormat.KEY_PROFILE,
                     if (spec.h264Profile == VideoSpec.H264Profile.MAIN) CodecProfileLevel.AVCProfileMain else CodecProfileLevel.AVCProfileBaseline,
@@ -118,6 +119,8 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             data = Avc.annexB(data)
             if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) { csd = data; continue }
             val key = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+            if (spec.h264Profile == VideoSpec.H264Profile.ADAPTIVE && key &&
+                Avc.hasNal(data, 5) && ThinkerRideFrames.blankIdr(data)) continue
             if (key && (!Avc.hasNal(data, 7) || !Avc.hasNal(data, 8))) data = Avc.join(csd, data)
             onFrame(data)
         }

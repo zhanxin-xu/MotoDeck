@@ -4,7 +4,7 @@
 // 部分代码来自 CarWithin（xmz28，AGPL-3.0）：ThinkerRideBle.kt（上游 4e2ebf2 + #271~#280），
 // CarWithin 又移植自 MOTO-HUB ThinkerRideBleLink.kt（16b14b8）：
 // Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors（AGPL-3.0）。
-// 复用 GATT、JSON 命令与写入节奏，按广播选择系统配对时机；改动：实现 [ThinkerRideSession.Signal] 和 MotoDeck 的扫描器接口，
+// 复用 GATT、JSON 命令与写入节奏，按广播选择系统配对时机；改动：蓝牙由连接层管理，与投屏握手分开，
 // 没有移植没有车型启用的 ByteCat 分帧（只走原始分块）。
 package dev.motodeck.cluster.protocol.thinkerride
 
@@ -39,13 +39,10 @@ import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
- * ThinkerRide 的蓝牙半边：连仪表 GATT（MTU 185），订阅通知后发配对信息查询、语言、时间并每 5 秒心跳；
- * 满足广播指定的配对条件后通知仪表开始镜像，400ms 后算就绪。
- * 只能用一次：每次握手新建一个。所有 GATT 操作、回调、定时器都在主线程 looper 上串行。
+ * 仅处理选定仪表的配对、通知及信息同步。录像与后视镜设置不属于投屏协议。
+ * GATT 操作、回调和定时器都在主线程串行执行。
  */
 @SuppressLint("MissingPermission")
 class ThinkerRideBle(
@@ -53,7 +50,7 @@ class ThinkerRideBle(
     private val address: String,
     private val flags: Int? = null,
     private val log: (String) -> Unit = {},
-) : ThinkerRideSession.Signal {
+) {
 
     /** 连接页用：按 ThinkerRide 服务 UUID 扫描仪表蓝牙。 */
     class Scanner(private val context: Context) : ClusterScanner {
@@ -131,10 +128,10 @@ class ThinkerRideBle(
         }
     }
 
-    private class Write(val bytes: ByteArray, val completed: (() -> Unit)?)
+    private class Write(val bytes: ByteArray)
 
     private val handler = Handler(Looper.getMainLooper())
-    private val ended = CountDownLatch(1)
+    private var ended = false
     private val pending = ArrayDeque<Write>()
     private val assembler = ThinkerRideFrames.JsonStream()
     private var link: BluetoothGatt? = null
@@ -144,6 +141,7 @@ class ThinkerRideBle(
     private var awaitingMtu = false
     private var maxWrite = 20
     private var confirmed = false
+    private val handshake = ThinkerBleHandshake(flags)
     private val noBond = flags != null && flags and ThinkerPairing.NO_BOND != 0
     private val connectFirst = flags != null && flags and ThinkerPairing.CONNECT_FIRST != 0
     private var stopping = false
@@ -153,17 +151,12 @@ class ThinkerRideBle(
     private val writeTimeout = Runnable { fail("仪表蓝牙写入超时") }
     private val mtuTimeout = Runnable { if (awaitingMtu) fail("仪表蓝牙 MTU 协商超时") }
     private val pumpAfterPacing = Runnable { pacing = false; pump() }
-    private val heartbeat = object : Runnable {
-        override fun run() {
-            if (stopping || ended.count == 0L) return
-            enqueue("""{"msg_id":25,"msg_type":24,"msg_source":2,"status":1}""")
-            if (ended.count != 0L) handler.postDelayed(this, 5_000)
-        }
-    }
+    var retryable = false
+        private set
 
-    override fun start(ready: () -> Unit, failed: (String) -> Unit) {
+    fun start(ready: () -> Unit, failed: (String) -> Unit) {
         handler.post {
-            if (ended.count == 0L) return@post
+            if (ended) return@post
             this.ready = ready
             this.failed = failed
             if (!hasPermissions(context, scan = false)) return@post fail("请允许仪表蓝牙连接权限")
@@ -194,7 +187,7 @@ class ThinkerRideBle(
         log("ThinkerRide 蓝牙：等待系统配对")
         val check = object : Runnable {
             override fun run() {
-                if (stopping || ended.count == 0L) return
+                if (stopping || ended) return
                 try {
                     when (device.bondState) {
                         BluetoothDevice.BOND_BONDED -> next()
@@ -208,17 +201,18 @@ class ThinkerRideBle(
     }
 
     private fun negotiate(gatt: BluetoothGatt) {
-        awaitingMtu = gatt.requestMtu(185)
-        if (awaitingMtu) handler.postDelayed(mtuTimeout, 8_000) else discover(gatt)
+        awaitingMtu = gatt.requestMtu(247)
+        if (awaitingMtu) handler.postDelayed(mtuTimeout, 3_500) else subscribed(gatt)
     }
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = current(gatt) {
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
+                retryable = !confirmed && status != BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION
                 fail("仪表蓝牙连接已断开（$status）")
             } else if (newState == BluetoothProfile.STATE_CONNECTED && !stopping) {
-                if (connectFirst && !noBond) bond(gatt.device) { negotiate(gatt) }
-                else negotiate(gatt)
+                if (connectFirst && !noBond) bond(gatt.device) { discover(gatt) }
+                else discover(gatt)
             }
         }
 
@@ -227,7 +221,7 @@ class ThinkerRideBle(
             awaitingMtu = false
             handler.removeCallbacks(mtuTimeout)
             if (status == BluetoothGatt.GATT_SUCCESS) maxWrite = (mtu - 3).coerceIn(20, 512)
-            discover(gatt)
+            subscribed(gatt)
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = current(gatt) {
@@ -254,15 +248,7 @@ class ThinkerRideBle(
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = current(gatt) {
             if (stopping || descriptor.uuid != CCCD) return@current
             if (status != BluetoothGatt.GATT_SUCCESS) return@current fail("无法订阅仪表蓝牙通知（$status）")
-            val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-            val query = flags == null || flags and ThinkerPairing.PAIR_INFO != 0
-            if (query) enqueue("""{"msg_id":27,"func":"PAIR","act":"get_pairinfo"}""")
-            enqueue("""{"msg_id":13}""")
-            enqueue("""{"msg_id":25,"msg_type":18,"msg_source":2,"language":2}""")
-            enqueue("""{"msg_id":11,"time":"$time","tag":-1}""")
-            handler.post(heartbeat)
-            if (query) log("ThinkerRide 蓝牙：已订阅通知，已查询配对信息")
-            if (!query || (flags != null && !noBond && gatt.device.bondState == BluetoothDevice.BOND_BONDED)) beginMirror()
+            negotiate(gatt)
         }
 
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
@@ -270,16 +256,15 @@ class ThinkerRideBle(
         }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) = current(gatt) {
-            val sent = writing ?: return@current
+            if (writing == null) return@current
             if (characteristic.uuid != WRITE) return@current
             handler.removeCallbacks(writeTimeout)
             writing = null
             if (status != BluetoothGatt.GATT_SUCCESS) return@current fail("仪表蓝牙写入失败（$status）")
-            if (ended.count != 0L) {
+            if (!ended) {
                 pacing = true
                 handler.postDelayed(pumpAfterPacing, 150)
             }
-            sent.completed?.invoke()
         }
     }
 
@@ -294,36 +279,46 @@ class ThinkerRideBle(
         if (!gatt.discoverServices()) fail("无法发现仪表投屏蓝牙服务")
     }
 
-    private fun received(gatt: BluetoothGatt, value: ByteArray) = current(gatt) {
-        if (stopping || confirmed) return@current
-        for (message in assembler.append(value)) {
-            if (!ThinkerPairing.accepted(message)) continue
-            if (flags != null && !noBond && gatt.device.bondState != BluetoothDevice.BOND_BONDED) continue
-            beginMirror()
-            break
+    private val pairPoll = object : Runnable {
+        override fun run() {
+            if (confirmed || stopping || ended) return
+            enqueue(ThinkerBleHandshake.PAIR_QUERY)
+            handler.postDelayed(this, 1000)
         }
     }
 
-    private fun beginMirror() {
-        if (confirmed || stopping || ended.count == 0L) return
+    private fun subscribed(gatt: BluetoothGatt) {
+        if (handshake.ready(gatt.device.bondState == BluetoothDevice.BOND_BONDED)) paired()
+        else handler.postDelayed(pairPoll, 1000)
+    }
+
+    private fun received(gatt: BluetoothGatt, value: ByteArray) = current(gatt) {
+        if (stopping) return@current
+        for (message in assembler.append(value)) {
+            if (!confirmed && handshake.ready(gatt.device.bondState == BluetoothDevice.BOND_BONDED, message)) paired()
+            if (!confirmed || handshake.versionReceived) continue
+            val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+            for (command in handshake.onVersion(message, time)) enqueue(command)
+        }
+    }
+
+    private fun paired() {
+        if (confirmed || stopping || ended) return
         confirmed = true
         handler.removeCallbacks(pairingTimeout)
-        log("ThinkerRide 蓝牙：已就绪，通知开始镜像")
-        mirror(true) {
-            if (!stopping) handler.postDelayed({ if (!stopping) ready?.invoke() }, 400)
-        }
+        handler.removeCallbacks(pairPoll)
+        log("ThinkerRide 蓝牙：配对完成")
+        ready?.invoke()
+        handler.postDelayed({
+            if (!handshake.versionReceived) enqueue(ThinkerBleHandshake.VERSION_QUERY)
+            if (!stopping && !ended) enqueue(ThinkerRideFrames.ACTIVATION)
+        }, 500)
     }
 
-    private fun mirror(active: Boolean, completed: (() -> Unit)? = null) {
-        val status = if (active) 1 else 0
-        enqueue("""{"msg_id":25,"msg_type":23,"msg_source":2,"status":$status}""")
-        enqueue("""{"msg_id":25,"msg_type":21,"msg_source":2,"status":$status}""", completed)
-    }
-
-    private fun enqueue(json: String, completed: (() -> Unit)? = null) {
-        if (ended.count == 0L) return
+    private fun enqueue(json: String) {
+        if (ended) return
         val packets = ThinkerRideFrames.rawChunks(json.toByteArray(Charsets.UTF_8), maxWrite)
-        packets.forEachIndexed { index, packet -> pending.addLast(Write(packet, completed.takeIf { index == packets.lastIndex })) }
+        packets.forEach { pending.addLast(Write(it)) }
         pump()
     }
 
@@ -344,22 +339,12 @@ class ThinkerRideBle(
         }
     }
 
-    override fun close() {
+    fun close() {
         handler.post {
-            if (stopping || ended.count == 0L) return@post
+            if (stopping || ended) return@post
             stopping = true
-            handler.removeCallbacks(heartbeat)
-            handler.removeCallbacks(pairingTimeout)
-            // 先把正在发的命令分块发完，再发停止镜像
-            if (confirmed && link != null) {
-                mirror(false) { handler.postDelayed(::finish, 150) }
-                if (ended.count != 0L) handler.postDelayed(::finish, 2_500)
-            } else finish()
+            finish()
         }
-    }
-
-    override fun awaitClosed() {
-        try { ended.await(3, TimeUnit.SECONDS) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
     }
 
     private fun fail(message: String) {
@@ -379,8 +364,8 @@ class ThinkerRideBle(
         failed = null
         pending.clear()
         writing = null
-        if (ended.count != 0L) log("ThinkerRide 蓝牙：已断开")
-        ended.countDown()
+        if (!ended) log("ThinkerRide 蓝牙：已断开")
+        ended = true
     }
 
     companion object {
