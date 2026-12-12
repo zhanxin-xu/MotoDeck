@@ -230,6 +230,7 @@ fun MainScreen(open: (Page) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(clusterState ?: "正在连接仪表…", fontSize = 12.sp, color = Moto.TextDim)
+                cluster?.let { ThinkerActivationPrompt(it) }
             }
         }
         Dock(display, onAdd = { open(Page.AddApps) })

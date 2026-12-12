@@ -61,6 +61,14 @@ class ClusterSession(
     val state: StateFlow<String> = _state.asStateFlow()
     private val _phase = MutableStateFlow(Phase.CONNECTING)
     val phase: StateFlow<Phase> = _phase.asStateFlow()
+    /** 思骑：仪表一直不回版本和激活结果，连接页要问用户是否已在思骑出行激活过。 */
+    private val _thinkerAsk = MutableStateFlow(false)
+    val thinkerAsk: StateFlow<Boolean> = _thinkerAsk.asStateFlow()
+    /** 思骑：本次确认过激活（仪表回复，或用户确认），连接成功后记进车辆绑定。 */
+    @Volatile var thinkerActivated = false
+        private set
+    /** 用户确认过；重新握手新建会话时沿用。 */
+    @Volatile private var thinkerTrusted = false
     /** 开始出画面的时刻（elapsedRealtime），主界面显示已连接时长。 */
     @Volatile var streamingSince = 0L
         private set
@@ -105,8 +113,11 @@ class ClusterSession(
                 )
                 // 思骑蓝牙属于连接层，不参与视频握手和重建。
                 is ProtocolSpec.ThinkerRide -> ThinkerRideSession(
-                    route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
+                    route, ps.params.copy(knownActivated = ps.params.knownActivated || thinkerTrusted),
+                    ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     { AppLog.i(it) }, { status(it) }, debug = dev.motodeck.BuildConfig.DEBUG,
+                    askActivation = { _thinkerAsk.value = it },
+                    activated = { thinkerActivated = true },
                 )
                 is ProtocolSpec.Ninebot -> NinebotSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
@@ -216,6 +227,13 @@ class ClusterSession(
             val wait = next - System.nanoTime()
             if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt()) else next = System.nanoTime()
         }
+    }
+
+    /** 用户在连接页确认这台思骑仪表已在思骑出行激活过：本次立即放行，之后重新握手也沿用。 */
+    fun trustThinkerActivation() {
+        thinkerTrusted = true
+        _thinkerAsk.value = false
+        (protocol as? ThinkerRideSession)?.trustActivation()
     }
 
     fun stop() {

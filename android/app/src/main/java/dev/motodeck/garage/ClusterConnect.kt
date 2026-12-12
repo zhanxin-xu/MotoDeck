@@ -15,7 +15,11 @@ object ClusterConnect {
     fun connectCurrent(ctx: Context, onStreaming: () -> Unit = {}) {
         val v = Garage.current ?: return AppLog.i("还没有车，不能连接仪表")
         val profile = v.profile ?: return AppLog.i("车型 ${v.modelId} 已不受支持")
-        attach(ctx, profile, v.device) { Garage.touch(v.id); onStreaming() }
+        attach(ctx, profile, v.device) {
+            Garage.touch(v.id)
+            if (ProjectionService.cluster.value?.thinkerActivated == true) Garage.markThinkerActivated(v.id)
+            onStreaming()
+        }
     }
 
     /** 添加车辆或重新绑定：用扫描选中的仪表连接，出画面后由调用方保存。在后台线程调用。 */

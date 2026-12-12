@@ -50,6 +50,13 @@ data class VehicleProfile(
         )
     }
 
+    /** 思骑：这台车在本机记过「已激活」时，连接不等版本和激活结果（见 ThinkerRideSession）。 */
+    fun withThinkerActivated(known: Boolean): VehicleProfile {
+        val thinker = protocol as? ProtocolSpec.ThinkerRide ?: return this
+        if (!known) return this
+        return copy(protocol = thinker.copy(params = thinker.params.copy(knownActivated = true)))
+    }
+
     /** 还没实车验证的车型在列表里标「实验」。 */
     val experimental get() = status != Status.VERIFIED
 

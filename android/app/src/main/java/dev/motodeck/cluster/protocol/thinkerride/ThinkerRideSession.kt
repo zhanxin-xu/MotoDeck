@@ -31,6 +31,10 @@ internal const val THINKER_REVISION = "思骑 R4"
 /**
  * 三个端口独立监听。和思骑 3.7.1 一样，仪表已激活（或版本不要求激活）且视频已接入才推流；
  * 蓝牙及镜像端口不参与放行。仪表报未激活时不断开，只是不推流，等超时或用户停止。
+ *
+ * 思骑还会放行「账号下已绑定、已激活的仪表」，不等版本和激活结果。MotoDeck 没有账号，
+ * 改为记在本机的车辆绑定里（[ThinkerRideParams.knownActivated]）：确认过一次激活就记下；
+ * 仪表一直不回话时，由用户确认「已在思骑出行激活过」（[trustActivation]）。仪表明确回未激活时不放行。
  */
 class ThinkerRideSession(
     private val route: ClusterRoute,
@@ -40,7 +44,15 @@ class ThinkerRideSession(
     /** 需要骑手在仪表上操作时给用户看的状态。 */
     private val status: (String) -> Unit = {},
     private val debug: Boolean = false,
+    /** 控制已接入 [ThinkerRideParams.askActivationAfterMs] 仍没等到版本或激活结果时为 true，界面据此询问用户；放行、拒绝或断开后为 false。 */
+    private val askActivation: (Boolean) -> Unit = {},
+    /** 放行时调用：仪表确认了激活，或者本来就按已激活的仪表放行。调用方据此记进车辆绑定。 */
+    private val activated: () -> Unit = {},
 ) : ClusterProtocol {
+    /** 按已激活的仪表放行，不等版本和激活结果（仍要控制连接在、仪表没有明确回未激活）。 */
+    @Volatile private var trusted = params.knownActivated
+    /** 当前控制连接上重新计算握手状态；没有控制连接时为 null。 */
+    @Volatile private var refreshHandshake: (() -> Unit)? = null
     private val began = System.nanoTime()
     private fun detail(message: String) {
         if (debug) log("ThinkerRide：+${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began)} ms $message")
@@ -319,13 +331,20 @@ class ThinkerRideSession(
                 val next = when {
                     state.ready -> Control.READY
                     state.refused -> Control.REFUSED
+                    trusted -> Control.READY
                     state.awaitingActivation -> Control.ACTIVATION
                     else -> Control.CONNECTED
                 }
                 if (controlPhase == next) return@publish
                 controlPhase = next
+                if (next == Control.READY || next == Control.REFUSED) askActivation(false)
+                if (next == Control.READY) activated()
                 val reason = when (next) {
-                    Control.READY -> if (state.activation == true) "控制握手完成，已确认激活" else "控制握手完成，固件版本不要求激活"
+                    Control.READY -> when {
+                        state.activation == true -> "控制握手完成，已确认激活"
+                        state.ready -> "控制握手完成，固件版本不要求激活"
+                        else -> "控制握手完成，按已激活的仪表放行，不等版本和激活结果"
+                    }
                     Control.REFUSED -> "仪表回复未激活，不推送画面"
                     Control.ACTIVATION -> "固件版本要求激活，等待激活确认"
                     else -> next.label
@@ -334,6 +353,23 @@ class ThinkerRideSession(
                 if (!negotiated) keyFrameSeen = false
                 connectionChanged()
             }
+        }
+
+        val refresh = { updateHandshake() }
+        refreshHandshake = refresh
+        updateHandshake()
+        // 仪表一直不回版本和激活结果：询问用户是否已在思骑出行激活过（明确回未激活时不问）
+        val ask = synchronized(lock) {
+            checkHealth()
+            deadlines.schedule({
+                val waiting = synchronized(lock) {
+                    !closed && !socket.isClosed && (controlPhase == Control.CONNECTED || controlPhase == Control.ACTIVATION)
+                }
+                if (waiting) {
+                    log("ThinkerRide：控制接入 ${params.askActivationAfterMs / 1000} 秒仍未收到版本或激活结果，询问是否已在思骑出行激活")
+                    askActivation(true)
+                }
+            }, params.askActivationAfterMs, TimeUnit.MILLISECONDS)
         }
 
         val observed = mutableMapOf<Pair<Int, Int>, Int>()
@@ -395,6 +431,9 @@ class ThinkerRideSession(
             }
         } finally {
             detail("控制连接结束，累计接收 $received 包，轮询 $polls 次")
+            ask.cancel(false)
+            askActivation(false)
+            if (refreshHandshake === refresh) refreshHandshake = null
             timer.cancel(false)
             pendingAddress?.cancel(false)
         }
@@ -405,6 +444,14 @@ class ThinkerRideSession(
             failure?.let { throw it }
             if (closed) throw IOException("ThinkerRide 会话已关闭")
         }
+    }
+
+    /** 用户确认这台仪表已在思骑出行激活过：本次立即放行（仪表明确回未激活时仍不放行）。 */
+    fun trustActivation() {
+        if (trusted) return
+        trusted = true
+        log("ThinkerRide：用户确认已在思骑出行激活，按已激活的仪表放行")
+        refreshHandshake?.invoke()
     }
 
     override fun keyFrameWanted(): Boolean = synchronized(lock) {
@@ -495,4 +542,8 @@ data class ThinkerRideParams(
     /** 从开始监听到握手就绪的最长等待（要等骑手在仪表上操作）。 */
     val readyTimeoutMs: Long = 90_000,
     val manualScreen: Int? = null,
+    /** 控制接入后等这么久还没有版本或激活结果，就询问用户。思骑每 2 秒查一次版本，10 秒已查五六次。 */
+    val askActivationAfterMs: Long = 10_000,
+    /** 这台车在本机确认过激活（或用户确认已在思骑出行激活过）：不等版本和激活结果就放行。 */
+    val knownActivated: Boolean = false,
 )

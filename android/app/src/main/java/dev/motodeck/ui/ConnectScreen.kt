@@ -148,7 +148,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit
     }
     val selected = if (thinker != null) {
         val base = checkNotNull(Vehicles.byId(profile.id))
-        base.withThinkerScreen(shape).copy(link = thinker.copy(wifiOnly = wifiOnly == true, requestWifi = mode is ConnectMode.Bound && saved?.thinkerNetwork != null), layoutDpi = profile.layoutDpi)
+        base.withThinkerScreen(shape).withThinkerActivated(saved?.thinkerActivated == true).copy(link = thinker.copy(wifiOnly = wifiOnly == true, requestWifi = mode is ConnectMode.Bound && saved?.thinkerNetwork != null), layoutDpi = profile.layoutDpi)
     } else profile
     key(selected.id, selected.link) {
         ConnectFlow(mode, saved, selected, onBack = previous, onConnected = onConnected, canChooseAgain = chooseAgain != null)
@@ -274,9 +274,11 @@ private fun ConnectFlow(
     LaunchedEffect(succeeded) {
         if (!succeeded) return@LaunchedEffect
         val device = (step as? Step.Connecting)?.device ?: return@LaunchedEffect
+        val activated = ProjectionService.cluster.value?.thinkerActivated == true
         when (mode) {
             is ConnectMode.Add -> {
                 val (v, existed) = Garage.addOrSwitch(mode.modelId, device, shape)
+                if (activated) Garage.markThinkerActivated(v.id)
                 Garage.lastPickedModel = null
                 if (existed) Toast.makeText(ctx, "这块仪表已经是「${v.name}」", Toast.LENGTH_LONG).show()
             }
@@ -286,6 +288,11 @@ private fun ConnectFlow(
             } else {
                 Garage.touch(mode.vehicleId)
             }
+        }
+        if (activated) when (mode) {
+            is ConnectMode.Rebind -> Garage.markThinkerActivated(mode.vehicleId)
+            is ConnectMode.Bound -> Garage.markThinkerActivated(mode.vehicleId)
+            is ConnectMode.Add -> {}
         }
         onConnected()
     }
@@ -393,6 +400,7 @@ private fun ConnectFlow(
                 Text("仪表：${s.device.name}", fontSize = 14.sp, color = Moto.TextDim)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(clusterState ?: "正在准备虚拟屏和默认应用…", fontSize = 15.sp)
+                cluster?.let { ThinkerActivationPrompt(it) }
                 if (thinkerRide && s.device.thinkerNetwork == null) WifiSettingsLink()
             }
             is Step.Failed -> {

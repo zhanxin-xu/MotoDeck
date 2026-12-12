@@ -585,6 +585,81 @@ class ThinkerRideProtocolTest {
         } finally { session.close() }
     }
 
+    @Test fun knownActivatedDashboardStreamsWithoutVersionOrActivation() {
+        val params = params(52_200).copy(knownActivated = true, askActivationAfterMs = 300)
+        val listening = CountDownLatch(1)
+        val asks = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        val activated = CountDownLatch(1)
+        val session = ThinkerRideSession(route(null), params, size, {}, { listening.countDown() },
+            askActivation = { asks += it }, activated = { activated.countDown() })
+        val started = start(session, listening)
+        try {
+            connect(params.controlPort).use { control ->
+                readJsonPacket(DataInputStream(control.getInputStream()))
+                // 仪表一句不回，视频照样放行（思骑对已绑定已激活的仪表也是这样）
+                connect(params.videoPort).use { video ->
+                    assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(DataInputStream(video.getInputStream()), 69))
+                    assertEquals(size, started.get(2, TimeUnit.SECONDS))
+                    assertTrue(activated.await(1, TimeUnit.SECONDS))
+                    Thread.sleep(500)
+                    assertFalse("放行后不再询问", asks.contains(true))
+                }
+            }
+        } finally { session.close() }
+    }
+
+    @Test fun silentDashboardAsksThenStreamsOnceUserConfirms() {
+        val params = params(52_300).copy(askActivationAfterMs = 300)
+        val listening = CountDownLatch(1)
+        val asked = CountDownLatch(1)
+        val asks = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        val session = ThinkerRideSession(route(null), params, size, {}, { listening.countDown() },
+            askActivation = { asks += it; if (it) asked.countDown() })
+        val started = start(session, listening)
+        try {
+            connect(params.controlPort).use { control ->
+                readJsonPacket(DataInputStream(control.getInputStream()))
+                connect(params.videoPort).use { video ->
+                    val media = DataInputStream(video.getInputStream())
+                    assertTrue("仪表不回话时要询问用户", asked.await(3, TimeUnit.SECONDS))
+                    video.soTimeout = 200
+                    assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
+                    session.trustActivation()
+                    video.soTimeout = 3000
+                    assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(media, 69))
+                    assertEquals(size, started.get(2, TimeUnit.SECONDS))
+                    assertEquals(false, asks.last())
+                }
+            }
+        } finally { session.close() }
+    }
+
+    @Test fun explicitRefusalIsNeitherAskedNorOverriddenByKnownActivation() {
+        val params = params(52_400).copy(knownActivated = true, askActivationAfterMs = 300, readyTimeoutMs = 1_500)
+        val listening = CountDownLatch(1)
+        val asks = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        val events = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val session = ThinkerRideSession(route(null), params, size, { events += it }, { listening.countDown() }, askActivation = { asks += it })
+        val started = start(session, listening)
+        try {
+            connect(params.controlPort).use { control ->
+                readJsonPacket(DataInputStream(control.getInputStream()))
+                // 已放行的仪表随后明确回未激活：停止放行，不询问
+                control.getOutputStream().write(ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tuc":"TEST-DEVICE-0001","tucs":0}"""))
+                var count = 0
+                while (events.none { "未激活" in it } && count++ < 200) Thread.sleep(10)
+                assertTrue(events.any { "未激活" in it })
+                connect(params.videoPort).use { video ->
+                    video.soTimeout = 600
+                    assertThrows(java.net.SocketTimeoutException::class.java) { video.getInputStream().read() }
+                    assertFalse(asks.contains(true))
+                    val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
+                    assertTrue(error.cause!!.message!!.contains("尚未激活"))
+                }
+            }
+        } finally { session.close() }
+    }
+
     @Test fun controlTimerPollsOnlyMissingFieldsAndNeverConfusesEventIdsWithWireCommands() {
         val state = ThinkerControlState()
         assertEquals(2, state.tick().size)

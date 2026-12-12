@@ -33,8 +33,13 @@ data class SavedVehicle(
     val thinkerFlags: Int? = null,
     val thinkerShape: Int? = null,
     val thinkerNetwork: ThinkerNetwork? = null,
+    /**
+     * 思骑：这台车确认过激活（仪表回复过，或用户确认已在思骑出行激活过）。思骑出行凭账号下的绑定记录放行，
+     * MotoDeck 没有账号，记在这里；之后连接不等版本和激活结果。
+     */
+    val thinkerActivated: Boolean = false,
 ) {
-    val model: VehicleProfile? get() = Vehicles.byId(modelId)?.withThinkerScreen(thinkerShape)
+    val model: VehicleProfile? get() = Vehicles.byId(modelId)?.withThinkerScreen(thinkerShape)?.withThinkerActivated(thinkerActivated)
 
     /** 旧绑定也能从仪表标识还原连接方式，车型仅决定初次推荐。 */
     val profile: VehicleProfile? get() = model?.let { m ->
@@ -71,6 +76,7 @@ object Garage {
                 lastConnected = o.optLong("lastConnected"),
                 thinkerNetwork = o.optString("thinkerNetwork").takeIf { it.isNotEmpty() }?.let { ThinkerNetwork.restore(it) },
                 thinkerFlags = o.optInt("thinkerFlags", -1).takeIf { it in 0..7 },
+                thinkerActivated = o.optBoolean("thinkerActivated"),
             )
         }
         _currentId.value = prefs.getString("current", null)?.takeIf { id -> _vehicles.value.any { it.id == id } }
@@ -90,6 +96,7 @@ object Garage {
             v.thinkerNetwork?.sealed?.let { put("thinkerNetwork", it) }
             v.thinkerFlags?.let { put("thinkerFlags", it) }
             v.thinkerShape?.let { put("thinkerShape", it) }
+            if (v.thinkerActivated) put("thinkerActivated", true)
         })
         appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("vehicles", arr.toString()).putString("current", current).apply()
@@ -130,6 +137,9 @@ object Garage {
         byId(id)?.let { update(it.copy(deviceAddress = device.address, deviceName = device.name, thinkerFlags = device.thinkerFlags, thinkerNetwork = device.thinkerNetwork?.takeIf { it.sealed != null }, thinkerShape = shape, lastConnected = System.currentTimeMillis())) }
 
     fun select(id: String) = save(_vehicles.value, id)
+
+    /** 思骑本次连接确认过激活时记下；已记过不重复写。 */
+    fun markThinkerActivated(id: String) = byId(id)?.takeIf { !it.thinkerActivated }?.let { update(it.copy(thinkerActivated = true)) }
 
     /** 删除；删的是当前车辆时切到最近连接过的另一台，没有就为空。 */
     fun delete(id: String) {

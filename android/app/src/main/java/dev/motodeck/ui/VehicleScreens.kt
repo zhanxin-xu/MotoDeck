@@ -152,6 +152,10 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
             }
             OutlinedButton(onClick = { open(Page.Connect(ConnectMode.Rebind(v.id))) }) { Text(if (model?.link is LinkSpec.ThinkerRide) "切换连接方式" else "重新绑定") }
         }
+        if (model?.link is LinkSpec.ThinkerRide && v.thinkerActivated) {
+            Text("思骑激活：已记住这台车激活过，连接时不等仪表确认", fontSize = 13.sp, color = Moto.TextDim)
+            Link("清除（下次连接重新等仪表确认）") { Garage.update(v.copy(thinkerActivated = false)) }
+        }
         if (model != null && auto != null) {
             Text("显示大小（高级）", fontSize = 13.sp, color = Moto.TextDim)
             val dpi = v.layoutDpi ?: auto
