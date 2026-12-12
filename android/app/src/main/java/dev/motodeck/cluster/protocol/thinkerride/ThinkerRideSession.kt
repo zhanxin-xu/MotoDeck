@@ -4,7 +4,7 @@
 // 部分代码来自 CarWithin（xmz28，AGPL-3.0）：ThinkerRideConnection.java 与 MirrorSession.java 的 ThinkerRide 部分
 // （上游 4e2ebf2 + #271~#280），CarWithin 又移植自 MOTO-HUB ThinkerRideTransport.kt（16b14b8）：
 // Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors（AGPL-3.0）。
-// 两种模式统一主动请求版本和产品形态；端口和等待时长可配置；蓝牙在连接层处理。
+// 两种模式统一主动请求版本和产品形态；放行条件、退出导航和未激活的处理按思骑 3.7.1 重写；端口和等待时长可配置；蓝牙在连接层处理。
 package dev.motodeck.cluster.protocol.thinkerride
 
 import dev.motodeck.cluster.link.ClusterRoute
@@ -26,9 +26,12 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-internal const val THINKER_REVISION = "思骑 R2"
+internal const val THINKER_REVISION = "思骑 R3"
 
-/** 三个端口独立监听。控制握手通过且视频已接入即可投屏，蓝牙及镜像端口不参与放行。 */
+/**
+ * 三个端口独立监听。和思骑 3.7.1 一样，仪表已激活（或版本不要求激活）且视频已接入才推流；
+ * 蓝牙及镜像端口不参与放行。仪表报未激活时不断开，只是不推流，等超时或用户停止。
+ */
 class ThinkerRideSession(
     private val route: ClusterRoute,
     private val params: ThinkerRideParams,
@@ -53,10 +56,9 @@ class ThinkerRideSession(
     private var mediaConnected = false
     private enum class Control(val label: String, val allowsVideo: Boolean = false) {
         DISCONNECTED("等待仪表控制连接"),
-        CONNECTED("等待仪表回复"),
+        CONNECTED("等待仪表回复版本"),
         ACTIVATION("等待仪表确认激活"),
-        PRODUCT("已收到仪表产品形态", true),
-        COMPATIBLE("已发送兼容握手", true),
+        REFUSED("仪表互联尚未激活"),
         READY("控制握手完成", true),
     }
     private var controlPhase = Control.DISCONNECTED
@@ -64,8 +66,7 @@ class ThinkerRideSession(
     private var video: OutputStream? = null
     private var started = false
     private var recovery: ScheduledFuture<*>? = null
-    private var outputSize = size
-    private var sizeFixed = false
+    private val outputSize = size
     private var headerSent = false
     private var closed = false
     private var failure: IOException? = null
@@ -98,6 +99,7 @@ class ThinkerRideSession(
                     }
                     val remaining = deadline - System.nanoTime()
                     if (remaining <= 0) {
+                        if (controlPhase == Control.REFUSED) throw IOException(INACTIVE)
                         val missing = listOfNotNull(
                             "控制握手".takeUnless { negotiated },
                             "视频连接".takeUnless { mediaConnected },
@@ -165,9 +167,6 @@ class ThinkerRideSession(
                         }
                         else -> stream(socket, output)
                     }
-                } catch (e: ThinkerRideFrames.Inactive) {
-                    shutdown(e)
-                    return
                 } catch (e: IOException) {
                     checkHealth()
                     detail("端口 $port 读写中断（${e.javaClass.simpleName}）")
@@ -257,7 +256,6 @@ class ThinkerRideSession(
                 lock.wait()
             }
             checkHealth()
-            sizeFixed = true
             outputSize
         }
         // 重接时编码线程仍在运行。先发布新流，持有流锁写头，避免对端刚读完头时首个 IDR 被丢弃。
@@ -298,26 +296,22 @@ class ThinkerRideSession(
         send(ThinkerRideFrames.activationQuery())
         send(ThinkerRideFrames.wifiIntroduction())
         log("ThinkerRide：已主动查询版本并发送设备类型和连接名称")
-        // 读取线程与轮询线程都可能完成握手。旧连接的定时器不得更改新连接的状态。
+        // 读取线程与轮询线程都可能改变握手状态。旧连接的定时器不得更改新连接的状态。
         fun updateHandshake() = synchronized(state) {
             synchronized(lock) publish@{
                 if (closed || socket.isClosed) return@publish
-                // 思骑 3.7.1 投屏服务检查的是 17818 连接状态。MotoDeck 还要求同一对端
-                // 返回有效仪表信息，但不能在已有产品回复和视频连接时无限等版本或补发握手。
                 val next = when {
+                    state.ready -> Control.READY
+                    state.refused -> Control.REFUSED
                     state.awaitingActivation -> Control.ACTIVATION
-                    state.activated || state.legacy -> Control.READY
-                    state.compatibilitySent -> Control.COMPATIBLE
-                    state.hasProduct -> Control.PRODUCT
                     else -> Control.CONNECTED
                 }
                 if (controlPhase == next) return@publish
                 controlPhase = next
                 val reason = when (next) {
-                    Control.ACTIVATION -> "收到固件激活标记，暂停视频并等待激活确认"
-                    Control.READY -> if (state.activated) "控制握手完成，已确认激活" else "控制握手完成，旧版固件无 TUC 标记"
-                    Control.COMPATIBLE -> "已发首版兼容握手和导航查询"
-                    Control.PRODUCT -> "已收到产品回复，视频接入后无需等待固件版本"
+                    Control.READY -> if (state.activation == true) "控制握手完成，已确认激活" else "控制握手完成，固件版本不要求激活"
+                    Control.REFUSED -> "仪表回复未激活，不推送画面"
+                    Control.ACTIVATION -> "固件版本要求激活，等待激活确认"
                     else -> next.label
                 }
                 log("ThinkerRide：$reason")
@@ -327,32 +321,17 @@ class ThinkerRideSession(
         }
 
         val observed = mutableMapOf<Pair<Int, Int>, Int>()
-        var lastDecision = ""
-        val polls = java.util.concurrent.atomic.AtomicInteger()
         var received = 0L
         var pendingAddress: ScheduledFuture<*>? = null
+        val polls = java.util.concurrent.atomic.AtomicInteger()
         val timer = schedule(socket, 10, 2000) {
-            // 525X 上报形态 3 后可能不再有可识别的回复。保留定时检查，不能只在收包时触发。
-            // 现场记录见 docs/validation/kove-525x-2022-thinkerride.md。
-            val waitingForVideo = synchronized(lock) { !mediaConnected }
-            if (debug) {
-                val decision = if (!waitingForVideo) "视频已接入，不补发" else state.compatibilityStatus()
-                val round = polls.incrementAndGet()
-                if (lastDecision != decision || round % 5 == 0) {
-                    lastDecision = decision
-                    detail("轮询 $round，兼容握手：$decision")
-                }
-            }
-            if (waitingForVideo && state.tryCompatibility(send = ::send)) {
-                updateHandshake()
-            } else {
-                for (frame in state.tick()) send(frame)
-            }
+            polls.incrementAndGet()
+            for (frame in state.tick()) send(frame)
         }
         try {
             while (true) {
                 checkHealth()
-                val heartbeat = ThinkerRideFrames.readControl(input,
+                ThinkerRideFrames.readControl(input,
                     onFrame = { marker, length ->
                         received++
                         val key = marker to length
@@ -364,16 +343,11 @@ class ThinkerRideSession(
                             }
                         }
                     },
-                    onScreen = ::screenInfo,
-                    onProduct = {
-                        state.product(it)
-                        log("ThinkerRide：仪表产品形态 $it")
-                    },
+                    onProduct = { log("ThinkerRide：仪表产品形态 $it") },
                     onVersion = { version ->
                         val commands = state.version(version)
-                        if (!state.legacy && !state.activated) updateHandshake()
                         if (commands.isNotEmpty()) log("ThinkerRide：已收到固件版本信息，" +
-                            if (state.legacy) "旧版握手" else "支持 TUC")
+                            if ("_TUC=" in version) "要求激活" else "不要求激活")
                         for (frame in commands) send(frame)
                     },
                     onRegular = {
@@ -392,15 +366,15 @@ class ThinkerRideSession(
                     },
                     onAddress = {
                         pendingAddress?.cancel(false)
-                        if (state.addressReceived() && !state.compatibilitySent) send(ThinkerRideFrames.productQuery())
+                        for (frame in state.address()) send(frame)
                     },
+                    // 仪表退出导航：回复确认，投屏继续
                     onExit = {
                         send(ThinkerRideFrames.endNavigation())
-                        shutdown(IOException("仪表已退出导航"))
+                        log("ThinkerRide：仪表退出导航，已回复确认")
                     },
-                    onActivated = { state.activated = true },
+                    onActivation = { state.activation = it },
                 )
-                if (heartbeat && state.compatibilitySent) send(ThinkerRideFrames.KEEPALIVE)
                 updateHandshake()
             }
         } finally {
@@ -408,17 +382,6 @@ class ThinkerRideSession(
             timer.cancel(false)
             pendingAddress?.cancel(false)
         }
-    }
-
-    private fun screenInfo(shape: Int) {
-        val value = ThinkerRideFrames.screenSize(shape) ?: return
-        val applied = synchronized(lock) {
-            val use = !sizeFixed && params.manualScreen == null
-            if (use) outputSize = value
-            use
-        }
-        val action = if (applied) "采用" else "当前尺寸已固定，仅记录"
-        log("ThinkerRide：仪表报告 screenShape=$shape，$action ${value.width}×${value.height}")
     }
 
     private fun checkHealth() {
@@ -491,6 +454,8 @@ class ThinkerRideSession(
         deadlines.shutdownNow()
     }
 }
+
+internal const val INACTIVE = "仪表互联尚未激活，请先用思骑出行 App 激活仪表"
 
 /** ThinkerRide 的参数；默认值即 CarWithin 实测值。 */
 data class ThinkerRideParams(

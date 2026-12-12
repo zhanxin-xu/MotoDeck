@@ -4,11 +4,10 @@
 // 部分代码来自 CarWithin（xmz28，AGPL-3.0）：ThinkerRideProtocol.java（上游 4e2ebf2 + #271~#280），
 // CarWithin 又移植自 MOTO-HUB ThinkerRideProtocol.kt（16b14b8）：
 // Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors（AGPL-3.0）。
-// 按思骑 3.7.1 连接顺序主动查询固件和产品形态，无账号时发送空连接名称；没有移植没有车型启用的 ByteCat 蓝牙分帧。
+// 按思骑 3.7.1 的连接顺序和放行条件重写控制状态；蓝牙 JSON 按思骑 3.7.1 的行为封包（独立实现，未复制其代码）。
 package dev.motodeck.cluster.protocol.thinkerride
 
 import dev.motodeck.cluster.protocol.ClusterProtocol.VideoSize
-import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -41,16 +40,20 @@ object ThinkerRideFrames {
     fun navigationMessage(query: Int) = """{"msg_id":27,"func":"INSIDENAVI","query":$query}"""
     fun navigationQuery(query: Int) = controlJson(navigationMessage(query))
 
-    class Inactive : IOException("仪表互联尚未激活，请先用官方 App 完成激活")
+    /** 仪表在 0x0201 之外回复的常规命令字（kind 1/2）。版本回复是命令 2，正文至少 256 字节。 */
+    private val REGULAR = intArrayOf(1, 2, 4, 8, 9, 11, 13, 15, 18, 21)
 
-    /** 第 2 字节是线上的命令字，不是应用内部转发给业务层的事件编号。 */
+    /**
+     * 读一包控制报文。第 2 字节是线上的命令字，不是应用内部转发给业务层的事件编号。
+     * 和思骑 3.7.1 一样，不认识的包、坏尾标和坏 JSON 只丢弃，不断开；只有长度字段异常时无法再对齐，才抛错。
+     * 返回值表示这包是不是 `02 01` 心跳（仪表的心跳不需要回）。
+     */
     @Throws(IOException::class)
     fun readControl(
         input: DataInputStream,
-        onScreen: (Int) -> Unit = {},
         onProduct: (Int) -> Unit = {},
         onVersion: (String) -> Unit = {},
-        onActivated: () -> Unit = {},
+        onActivation: (Boolean) -> Unit = {},
         onAddress: () -> Unit = {},
         onExit: () -> Unit = {},
         onRegular: () -> Unit = {},
@@ -60,74 +63,53 @@ object ThinkerRideFrames {
         val length = input.readInt()
         if (length < 0 || length > MAX_CONTROL_BODY) throw IOException("ThinkerRide 控制长度异常")
         onFrame(marker, length)
-        if (marker == 0x0201 && length == 0) return true
         val kind = marker ushr 8
         val command = marker and 0xFF
-        if (marker != JSON && kind !in 1..2 && kind != 6) throw IOException("ThinkerRide 未知控制帧")
-        val version = kind in 1..2 && command == 1 && length > 0
-        val product = kind in 1..2 && command == 0x0F && length == 4
         val body = ByteArray(length)
         input.readFully(body)
-        // 版本体包含设备标识，不记录原文。产品形态和屏幕类型不是同一个字段。
-        if (kind in 1..2 && command in intArrayOf(1, 2, 4, 8, 9, 11, 13, 15, 18, 21)) onRegular()
-        if (marker == 0x0607) onExit()
-        if (version) {
-            val value = String(body, 0, minOf(length, 128), Charsets.UTF_8).trim { it <= ' ' }
-            // 短包不足以判定为旧固件，但出现明确的激活标记时仍须等待激活。
-            if (value.isNotEmpty() && (length >= 256 || "_TUC=" in value)) onVersion(value)
-        }
-        if (kind in 1..2 && command == 0x12 && length >= 32 && body.take(32).any { it > 32 }) onAddress()
-        if (product) onProduct(ByteBuffer.wrap(body).int)
         if (marker == JSON) {
-            if (input.readUnsignedByte() != 0xFF) throw IOException("ThinkerRide 控制尾标记异常")
-            try {
-                when (val json = JSONTokener(String(body, Charsets.UTF_8)).nextValue()) {
-                    is JSONObject -> {
-                        // 首版也处理不带 msg_id / act 的明确拒绝。简化的成功回复不能代替完整激活确认。
-                        val active = json.opt("tucs")
-                        if (json.optString("func") == "TUC" &&
-                            (active == false || active == "0" || (active is Number && active.toInt() != 1))) {
-                            throw Inactive()
-                        }
-                        if (json.optInt("msg_id") == 27 && json.optString("func") == "TUC" &&
-                            json.optString("act") == "SEND") {
-                            val id = json.optString("tuc")
-                            if (json.optInt("tucs") != 1 || id.length < 16 || id.equals("F", ignoreCase = true)) {
-                                throw Inactive()
-                            }
-                            onActivated()
-                        }
-                        // 个别固件可能主动上报，未证实所有仪表都带此字段。
-                        if (json.has("screenShape")) onScreen(json.optInt("screenShape", -1))
-                    }
-                    is JSONArray -> {}
-                    else -> throw IOException("ThinkerRide 控制 JSON 无效")
-                }
-            } catch (e: JSONException) {
-                throw IOException("ThinkerRide 控制 JSON 无效", e)
-            }
+            if (input.readUnsignedByte() == 0xFF) json(body, onActivation)
+            return false
         }
-        return false
+        if (marker == 0x0607) onExit()
+        if (kind !in 1..2) return false
+        if (command in REGULAR) onRegular()
+        when {
+            // 版本体是两段 128 字节的字符串（版本、固件），后面可能还有更多段；只取第一段，不记录原文
+            command == 2 && length >= 256 -> {
+                val value = String(body, 0, 128, Charsets.UTF_8).trim { it <= ' ' }
+                if (value.isNotEmpty()) onVersion(value)
+            }
+            command == 0x0F && length == 4 -> onProduct(ByteBuffer.wrap(body).int)
+            command == 0x12 && length >= 32 && body.take(32).any { it > 32 } -> onAddress()
+        }
+        return marker == 0x0201 && length == 0
     }
+
+    /** 只有 msg_id 27 / TUC / SEND 带激活结果：tucs 为 1 且 tuc 有效才算激活，否则算未激活（不断开）。 */
+    private fun json(body: ByteArray, onActivation: (Boolean) -> Unit) {
+        val json = try {
+            JSONTokener(String(body, Charsets.UTF_8)).nextValue() as? JSONObject ?: return
+        } catch (_: JSONException) {
+            return
+        }
+        if (json.optInt("msg_id") != 27 || json.optString("func") != "TUC" || json.optString("act") != "SEND") return
+        val id = json.optString("tuc")
+        onActivation(json.optInt("tucs") == 1 && id.length >= 16 && !id.equals("F", ignoreCase = true))
+    }
+
+    /**
+     * 连接名称。思骑出行填账号昵称或手机号（要登录后才投屏，所以仪表实际收到的总是非空的）。
+     * MotoDeck 没有账号，固定填这个名字，不冒充手机号。仪表是否显示、是否要求非空，实车未验证。
+     */
+    const val CONNECT_NAME = "MotoDeck"
 
     /** Wi‑Fi 路径先发版本查询、设备类型、连接名称，不等待仪表先说话。 */
     fun wifiIntroduction(): ByteArray = ByteBuffer.allocate(278).apply {
         put(versionQuery())
         putShort(0x0117).putInt(4).putInt(2)
-        putShort(0x010C).putInt(256) // 无账号，名称字段保持 256 个零字节
-    }.array()
-
-    /**
-     * 保留 22 款 525X 首版纯 Wi‑Fi 的 290 字节握手。名称命令 0x0112、CarWithin 和末尾两次查询
-     * 与通用 [wifiIntroduction] 不同。合并报文前请核对 compatibilityHandshakeMatchesFirstWifiBuildAndRunsOnlyOnce。
-     */
-    fun compatibilityHandshake(): ByteArray = ByteBuffer.allocate(290).apply {
-        put(versionQuery())
-        putShort(0x0117).putInt(4).putInt(2)
-        putShort(0x0112).putInt(256)
-        put("CarWithin".toByteArray(Charsets.US_ASCII).copyOf(256))
-        put(productQuery())
-        put(addressQuery())
+        putShort(0x010C).putInt(256)
+        put(CONNECT_NAME.toByteArray(Charsets.UTF_8).copyOf(256))
     }.array()
 
     /** 只读本端发送的包头。控制包可以合并写入，JSON 包另有一字节尾标。 */
@@ -193,10 +175,39 @@ object ThinkerRideFrames {
         return header.array()
     }
 
-    /** 蓝牙 JSON 按 [maxWrite] 原样切块（可能切开多字节字符，仪表端按字节流重组）。 */
-    fun rawChunks(json: ByteArray, maxWrite: Int): List<ByteArray> {
-        require(maxWrite > 0) { "无效的 BLE 写入长度" }
-        return (json.indices step maxWrite).map { json.copyOfRange(it, minOf(json.size, it + maxWrite)) }
+    /** 蓝牙每个写入包固定 104 字节：`FE` + 2 字节大端包序 + 最多 100 字节正文 + `FF`，其余补零。 */
+    const val BLE_PACKET = 104
+    private const val BLE_PAYLOAD = 100
+
+    /**
+     * 蓝牙 JSON 的正文：UTF-8 JSON 后接两个校验字节和一个 0。校验和是 JSON 全部字节加一个 0 的
+     * 字节和（按 8 位截断），高、低半字节各或上 0x80。
+     */
+    fun blePayload(json: String): ByteArray {
+        val text = json.toByteArray(Charsets.UTF_8)
+        var sum = 0
+        for (b in text) sum += b
+        val check = sum and 0xFF
+        return text + byteArrayOf((0x80 or (check ushr 4)).toByte(), (0x80 or (check and 0x0F)).toByte(), 0)
+    }
+
+    /** 把一条 JSON 切成若干 104 字节的包，包序先填 0，发送时由 [stampSequence] 写入。 */
+    fun blePackets(json: String): List<ByteArray> {
+        val payload = blePayload(json)
+        return (payload.indices step BLE_PAYLOAD).map { offset ->
+            val size = minOf(BLE_PAYLOAD, payload.size - offset)
+            ByteArray(BLE_PACKET).also {
+                it[0] = 0xFE.toByte()
+                payload.copyInto(it, 3, offset, offset + size)
+                it[size + 3] = 0xFF.toByte()
+            }
+        }
+    }
+
+    /** 包序是这条蓝牙连接上已缓存包的下标，从 0 开始；仪表可以按包序要求重发。 */
+    fun stampSequence(packet: ByteArray, sequence: Int): ByteArray = packet.copyOf().also {
+        it[1] = (sequence ushr 8).toByte()
+        it[2] = sequence.toByte()
     }
 
     /** 把跨通知边界的 UTF-8 JSON 对象重新拼起来。 */
@@ -234,64 +245,27 @@ object ThinkerRideFrames {
     }
 }
 
-/** 每次 17818 接入建立一份状态。地址只记是否收到，不持久化原文。 */
+/**
+ * 每次 17818 接入建立一份状态。地址只记是否收到，不持久化原文。
+ * 放行条件与思骑 3.7.1 相同：收到激活结果时以它为准；没有激活结果时，版本不带 `_TUC=` 才放行。
+ * 思骑还会放行「当前 Wi‑Fi 是以前激活过的仪表」，MotoDeck 不保存激活记录，所以每次连接都要看版本。
+ */
 internal class ThinkerControlState(private var lastVersionQuery: Long = System.nanoTime()) {
     private var versionSeen = false
+    private var tagged = false
     private var addressSeen = false
-    private var firstTick = true
-    private var productSince: Long? = null
-    var hasProduct = false
-        private set
-    val awaitingActivation get() = versionSeen && !legacy && !activated
-    @Volatile var compatibilitySent = false
-        private set
-    @set:Synchronized var activated = false
-    var legacy = false
-        private set
-    val ready get() = activated || legacy || (compatibilitySent && !versionSeen)
+    @set:Synchronized var activation: Boolean? = null
 
-    @Synchronized fun product(value: Int, now: Long = System.nanoTime()) {
-        hasProduct = value > 0
-        if (value != 3) productSince = null
-        else if (productSince == null) productSince = now
-    }
+    val ready @Synchronized get() = activation ?: (versionSeen && !tagged)
+    val refused @Synchronized get() = activation == false
+    val awaitingActivation @Synchronized get() = versionSeen && tagged && activation == null
+    val hasVersion @Synchronized get() = versionSeen
 
-    /**
-     * 22 款凯越 525X 两次回连都报形态 3，此后未见版本识别或视频接入。若仍等版本才发导航查询，
-     * 这类仪表可能一直等不到查询。形态 3 只限制尝试范围，不代表车型、屏幕尺寸或已激活。
-     * 未接入视频时每条控制连接只补发一次。迟到的激活要求仍由 [version] 处理。
-     * 删除或合并前请先在受影响仪表上验证替代流程，见 docs/validation/kove-525x-2022-thinkerride.md。
-     */
-    @Synchronized fun tryCompatibility(now: Long = System.nanoTime(), send: (ByteArray) -> Unit): Boolean {
-        val since = productSince ?: return false
-        if (versionSeen || ready || compatibilitySent || now - since < 2_000_000_000L) return false
-        send(ThinkerRideFrames.compatibilityHandshake() + ThinkerRideFrames.navigationQuery(2) +
-            ThinkerRideFrames.navigationQuery(1))
-        compatibilitySent = true
-        return true
-    }
-
-    @Synchronized fun compatibilityStatus() = when {
-        activated -> "已确认激活，不补发"
-        awaitingActivation -> "等待激活确认，不补发"
-        versionSeen -> "已识别版本，不补发"
-        compatibilitySent -> "已补发一次，等待视频"
-        productSince == null -> "尚未收到形态 3"
-        else -> "收到形态 3，检查等待时间"
-    }
-
+    /** 只处理第一次版本：之后查产品形态、地址，再查导航状态。 */
     @Synchronized fun version(value: String): List<ByteArray> {
-        if (value.isBlank()) return emptyList()
-        val tagged = "_TUC=" in value
-        if (versionSeen) {
-            // 延迟补齐的激活标记优先于之前不带标记的版本，不能再退回无标记分支。
-            if (!tagged || !legacy) return emptyList()
-            legacy = false
-            return if (activated) emptyList() else listOf(ThinkerRideFrames.activationQuery())
-        }
+        if (versionSeen || value.isBlank()) return emptyList()
         versionSeen = true
-        legacy = !tagged
-        if (compatibilitySent) return if (ready) emptyList() else listOf(ThinkerRideFrames.activationQuery())
+        tagged = "_TUC=" in value
         return listOf(
             ThinkerRideFrames.productQuery(), ThinkerRideFrames.addressQuery(),
             ThinkerRideFrames.navigationQuery(2), ThinkerRideFrames.navigationQuery(1),
@@ -300,28 +274,26 @@ internal class ThinkerControlState(private var lastVersionQuery: Long = System.n
 
     /** 收到常规消息时补查尚未收到的版本，100 ms 内去重。 */
     @Synchronized fun regular(now: Long = System.nanoTime()): Boolean {
-        if (versionSeen || compatibilitySent || now - lastVersionQuery < 100_000_000L) return false
+        if (versionSeen || now - lastVersionQuery < 100_000_000L) return false
         lastVersionQuery = now
         return true
     }
 
-    @Synchronized fun addressReceived(): Boolean {
-        if (addressSeen) return false
+    /** 收到地址：版本还没到就再查版本；第一次收到地址且已有版本时查产品形态。 */
+    @Synchronized fun address(): List<ByteArray> = buildList {
+        if (!versionSeen) add(ThinkerRideFrames.versionQuery())
+        if (addressSeen) return@buildList
         addressSeen = true
-        return true
+        if (versionSeen) add(ThinkerRideFrames.productQuery())
     }
 
-    @Synchronized fun missingAddress() = !addressSeen && !compatibilitySent
+    @Synchronized fun missingAddress() = !addressSeen
 
+    /** 每 2 秒：缺什么查什么，版本和地址都有了就发心跳；版本要求激活而还没结果时再查激活。 */
     @Synchronized fun tick(): List<ByteArray> = buildList {
-        if (compatibilitySent) {
-            if (!ready) add(ThinkerRideFrames.activationQuery())
-            return@buildList
-        }
         if (!versionSeen) add(ThinkerRideFrames.versionQuery())
         if (!addressSeen) add(ThinkerRideFrames.addressQuery())
         if (versionSeen && addressSeen) add(ThinkerRideFrames.KEEPALIVE)
-        if (!firstTick && versionSeen && !ready) add(ThinkerRideFrames.activationQuery())
-        firstTick = false
+        if (awaitingActivation) add(ThinkerRideFrames.activationQuery())
     }
 }

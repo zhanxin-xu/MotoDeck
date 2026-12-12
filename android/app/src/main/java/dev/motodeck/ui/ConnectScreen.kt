@@ -317,7 +317,7 @@ private fun ConnectFlow(
             onBack = cancel, subtitle = if (mode is ConnectMode.Add) "第一次连接" else null,
         )
         if (thinkerRide && BuildConfig.DEBUG) {
-            Text("$THINKER_REVISION · 兼容握手测试版", fontSize = 13.sp, color = Moto.TextDim)
+            Text("$THINKER_REVISION · 按思骑 3.7.1 核对的测试版", fontSize = 13.sp, color = Moto.TextDim)
         }
         if (canChooseAgain && step !is Step.Connecting) Link("‹ 切换连接方式", onClick = cancel)
         // 第一次连接把提示讲全，以后缩成一行（体验约定 4）

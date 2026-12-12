@@ -49,40 +49,36 @@ class ThinkerRideProtocolTest {
         assertEquals(-1, stream.read())
     }
 
-    @Test fun rejectsInvalidControlLengthMarkersAndTruncation() {
+    @Test fun ignoresUnknownFramesBadTailAndBadJsonButRejectsBadLength() {
         for (length in intArrayOf(-1, 65537)) {
             val stream = input(ByteBuffer.allocate(6).putShort(0xEEFD.toShort()).putInt(length).array())
             assertThrows(IOException::class.java) { ThinkerRideFrames.readControl(stream) }
         }
         val packet = ThinkerRideFrames.controlJson("{}")
         assertThrows(EOFException::class.java) { ThinkerRideFrames.readControl(input(packet.copyOf(packet.size - 1))) }
-        packet[packet.size - 1] = 0
-        assertThrows(IOException::class.java) { ThinkerRideFrames.readControl(input(packet)) }
-        assertThrows(IOException::class.java) { ThinkerRideFrames.readControl(input(byteArrayOf(99, 2, 0, 0, 0, 0))) }
-        assertThrows(IOException::class.java) { ThinkerRideFrames.readControl(input(ThinkerRideFrames.controlJson("{broken"))) }
+        // 和思骑一样只丢弃：坏尾标、未知类型、坏 JSON 之后还能继续读下一包
+        val badTail = ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":1,"tuc":"TEST-DEVICE-0001"}""")
+        badTail[badTail.size - 1] = 0
+        var activation: Boolean? = null
+        val stream = input(badTail + byteArrayOf(99, 2, 0, 0, 0, 1, 7) + ThinkerRideFrames.controlJson("{broken") + ThinkerRideFrames.KEEPALIVE)
+        repeat(3) { assertFalse(ThinkerRideFrames.readControl(stream, onActivation = { activation = it })) }
+        assertTrue(ThinkerRideFrames.readControl(stream))
+        assertEquals(null, activation)
     }
 
-    @Test fun activationIsCheckedOnlyForTucResponses() {
-        assertFalse(readJson("{\"msg_id\":27,\"func\":\"TUC\",\"act\":\"SEND\",\"tuc\":\"TEST-DEVICE-0001\",\"tucs\":1}"))
-        assertFalse(readJson("{\"func\":\"TUC\",\"act\":\"GET\"}"))
-        assertFalse(readJson("{\"func\":\"INSIDENAVI\",\"tucs\":0}"))
-        assertFalse(readJson("[]"))
-        val error = assertThrows(IOException::class.java) { readJson("{\"msg_id\":27,\"func\":\"TUC\",\"act\":\"SEND\",\"tuc\":\"TEST-DEVICE-0001\",\"tucs\":0}") }
-        assertTrue(error.message!!.contains("尚未激活"))
-        assertThrows(IOException::class.java) { readJson("{\"msg_id\":27,\"func\":\"TUC\",\"act\":\"SEND\",\"tuc\":\"TEST-DEVICE-0001\",\"tucs\":false}") }
-    }
-
-    @Test fun onlyValidTucSendActivatesTheCurrentSession() {
-        var active = false
-        fun receive(message: String) = ThinkerRideFrames.readControl(input(ThinkerRideFrames.controlJson(message)), onActivated = { active = true })
-        receive("""{"func":"TUC","tucs":1}""")
+    @Test fun activationIsCheckedOnlyForTucSend() {
+        val results = mutableListOf<Boolean>()
+        fun receive(json: String) = ThinkerRideFrames.readControl(input(ThinkerRideFrames.controlJson(json)), onActivation = { results += it })
+        receive("""{"func":"TUC","act":"GET"}""")
+        receive("""{"func":"TUC","tucs":0}""")
         receive("""{"msg_id":27,"func":"TUC","act":"STATUS","tucs":1}""")
-        assertFalse(active)
-        assertThrows(ThinkerRideFrames.Inactive::class.java) {
-            receive("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":1,"tuc":"short"}""")
-        }
+        receive("[]")
+        assertTrue(results.isEmpty())
         receive("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":1,"tuc":"TEST-DEVICE-0001"}""")
-        assertTrue(active)
+        receive("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":0,"tuc":"TEST-DEVICE-0001"}""")
+        receive("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":1,"tuc":"short"}""")
+        receive("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":1,"tuc":"F"}""")
+        assertEquals(listOf(true, false, false, false), results)
     }
 
     @Test fun bleWaitsForVersionBeforeSyncAndNeverChangesRecorderSettings() {
@@ -91,13 +87,21 @@ class ThinkerRideProtocolTest {
         assertFalse(ble.ready(false, accepted))
         assertTrue(ble.ready(true))
         assertTrue(ThinkerBleHandshake(0).ready(false))
-        assertTrue(ThinkerBleHandshake(ThinkerPairing.NO_BOND or ThinkerPairing.PAIR_INFO).ready(false, accepted))
+        // 免绑定服务只是手机不主动配对，就绪前仍要系统已配对
+        val noBond = ThinkerBleHandshake(ThinkerPairing.NO_BOND or ThinkerPairing.PAIR_INFO)
+        assertFalse(noBond.ready(false, accepted))
+        assertTrue(noBond.ready(true, accepted))
+        assertTrue(ThinkerBleHandshake(null).ready(false, accepted))
         assertTrue(ble.onVersion(accepted, "").isEmpty())
         val reply = org.json.JSONObject("""{"msg_id":10,"item":6,"version":"VE=TEST"}""")
-        val messages = ble.onVersion(reply, "2026-01-01 00:00:00")
-        assertEquals(listOf(11, 24, 26, 27, 54, 27, 27), messages.map { org.json.JSONObject(it).getInt("msg_id") })
-        assertEquals(listOf(2, 1), messages.takeLast(2).map { org.json.JSONObject(it).getInt("query") })
+        val messages = ble.onVersion(reply, "2026-01-01 00:00:00").map { org.json.JSONObject(it) }
+        assertEquals(listOf(11, 24, 26, 27, 27, 54, 27, 27), messages.map { it.getInt("msg_id") })
+        assertEquals(ThinkerRideFrames.CONNECT_NAME, messages[1].getString("unique_info"))
+        assertEquals(listOf("ADAS", "SCPT", "INSIDENAVI", "INSIDENAVI"), messages.filter { it.getInt("msg_id") == 27 }.map { it.getString("func") })
+        assertEquals(listOf(2, 1), messages.takeLast(2).map { it.getInt("query") })
         assertTrue(ble.onVersion(reply, "").isEmpty())
+        assertEquals(3, ThinkerBleHandshake.resendFrom(org.json.JSONObject("""{"msg_id":10,"item":7,"cur_package_index":3}""")))
+        assertEquals(null, ThinkerBleHandshake.resendFrom(reply))
     }
 
     @Test fun controlVersionDebounceAndFirstAddress() {
@@ -105,10 +109,15 @@ class ThinkerRideProtocolTest {
         assertFalse(state.regular(99_999_999L))
         assertTrue(state.regular(100_000_000L))
         assertFalse(state.regular(100_000_001L))
-        assertTrue(state.addressReceived())
-        assertFalse(state.addressReceived())
+        // 先到地址：只补查版本，不查产品形态
+        assertArrayEquals(ThinkerRideFrames.versionQuery(), state.address().single())
         state.version("VE=TEST")
         assertFalse(state.regular(500_000_000L))
+        assertTrue(state.address().isEmpty())
+        // 先到版本：第一次地址时查产品形态，之后不再查
+        val later = ThinkerControlState(0).apply { version("VE=TEST") }
+        assertArrayEquals(ThinkerRideFrames.productQuery(), later.address().single())
+        assertTrue(later.address().isEmpty())
     }
 
     @Test fun idrPaddingAndLengthBoundaries() {
@@ -124,7 +133,7 @@ class ThinkerRideProtocolTest {
         val intro = ThinkerRideFrames.wifiIntroduction()
         assertEquals(278, intro.size)
         assertArrayEquals(byteArrayOf(1, 1, 0, 0, 0, 0, 1, 23, 0, 0, 0, 4, 0, 0, 0, 2, 1, 12, 0, 0, 1, 0), intro.copyOf(22))
-        assertArrayEquals(ByteArray(256), intro.copyOfRange(22, 278))
+        assertArrayEquals(ThinkerRideFrames.CONNECT_NAME.toByteArray().copyOf(256), intro.copyOfRange(22, 278))
         assertArrayEquals(byteArrayOf(1, 14, 0, 0, 0, 0), ThinkerRideFrames.productQuery())
 
         val header = ThinkerRideFrames.videoHeader(1280, 640)
@@ -136,7 +145,31 @@ class ThinkerRideProtocolTest {
         assertArrayEquals(byteArrayOf(2, 88, 4, 0), ThinkerRideFrames.videoHeader(600, 1024).copyOfRange(65, 69))
     }
 
-    @Test fun rawBleChunksPreserveUtf8AndReassembleEscapedAndConcatenatedObjects() {
+    @Test fun blePacketsCarryChecksumSequenceAndMarkers() {
+        // "{}" 的字节和 0xF8 → 校验字节 0x8F 0x88，之后一个 0
+        val empty = ThinkerRideFrames.blePackets("{}").single()
+        assertEquals(ThinkerRideFrames.BLE_PACKET, empty.size)
+        val head = byteArrayOf(0xFE.toByte(), 0, 0, 0x7B, 0x7D, 0x8F.toByte(), 0x88.toByte(), 0, 0xFF.toByte())
+        assertArrayEquals(head, empty.copyOf(9))
+        assertArrayEquals(ByteArray(104 - 9), empty.copyOfRange(9, 104))
+        val stamped = ThinkerRideFrames.stampSequence(empty, 0x0102)
+        assertArrayEquals(byteArrayOf(0xFE.toByte(), 1, 2), stamped.copyOf(3))
+        assertEquals(0, empty[1].toInt())
+
+        // 正文 = JSON + 3 字节，按 100 字节切成多包，最后一包 FF 紧跟正文
+        val json = "{\"name\":\"" + "仪".repeat(80) + "\"}"
+        val payload = ThinkerRideFrames.blePayload(json)
+        assertEquals(json.toByteArray().size + 3, payload.size)
+        val packets = ThinkerRideFrames.blePackets(json)
+        assertEquals((payload.size + 99) / 100, packets.size)
+        val joined = packets.dropLast(1).flatMap { it.copyOfRange(3, 103).toList() } +
+            packets.last().copyOfRange(3, 3 + payload.size % 100).toList()
+        assertArrayEquals(payload, joined.toByteArray())
+        assertEquals(0xFF, packets.first()[103].toInt() and 0xFF)
+        assertEquals(0xFF, packets.last()[3 + payload.size % 100].toInt() and 0xFF)
+    }
+
+    @Test fun bleNotificationsReassembleEscapedAndConcatenatedObjects() {
         val stream = ThinkerRideFrames.JsonStream()
         assertTrue(stream.append("\u0000{\"act\":\"send_pair".toByteArray()).isEmpty())
         val messages = stream.append("result\",\"result\":1}{\"nested\":{\"text\":\"}\\\"\"}}".toByteArray())
@@ -144,14 +177,10 @@ class ThinkerRideProtocolTest {
         assertEquals("send_pairresult", messages[0].getString("act"))
         assertEquals(1, messages[0].getInt("result"))
         assertEquals("}\"", messages[1].getJSONObject("nested").getString("text"))
-
+        // 通知可能切开多字节字符
         val json = "{\"name\":\"仪表仪表仪表仪表\"}".toByteArray()
-        assertArrayEquals(json, ThinkerRideFrames.rawChunks(json, 100)[0])
-        val chunks = ThinkerRideFrames.rawChunks(json, 20)
-        assertEquals(2, chunks.size)
-        assertEquals(20, chunks[0].size) // 切开了一个多字节字符
-        assertTrue(stream.append(chunks[0]).isEmpty())
-        assertEquals("仪表仪表仪表仪表", stream.append(chunks[1])[0].getString("name"))
+        assertTrue(stream.append(json.copyOf(20)).isEmpty())
+        assertEquals("仪表仪表仪表仪表", stream.append(json.copyOfRange(20, json.size))[0].getString("name"))
     }
 
     @Test fun bleAssemblerRecoversFromMalformedAndOversizedNotifications() {
@@ -211,6 +240,7 @@ class ThinkerRideProtocolTest {
     }
 
     /** 复现车友的控制 → 视频 → 镜像顺序，镜像通道晚到时仍可推帧。 */
+
     @Test fun wifiOnlyStreamsBeforeMirrorWithoutBle() {
         val params = params(52_600)
         val listening = CountDownLatch(1)
@@ -245,99 +275,45 @@ class ThinkerRideProtocolTest {
         }
     }
 
-    @Test fun controlSeparatesProductFromScreenAndHandlesFirmware() {
+    @Test fun versionIsCommandTwoWithAtLeast256Bytes() {
         var product = -1
-        var version = false
-        var shape = -1
+        val versions = mutableListOf<String>()
         val stream = input(byteArrayOf(1, 15, 0, 0, 0, 4, 0, 0, 0, 6) +
-            firmware("VE=TEST_MO=PANEL") + ThinkerRideFrames.controlJson("""{"screenShape":8}"""))
-        ThinkerRideFrames.readControl(stream, { shape = it }, { product = it })
+            (byteArrayOf(1, 1, 0, 0, 1, 0) + "VE=NOT_VERSION".toByteArray().copyOf(256)) +
+            (byteArrayOf(1, 2, 0, 0, 0, -128) + "VE=SHORT".toByteArray().copyOf(128)) +
+            firmware("VE=TEST_MO=PANEL"))
+        repeat(4) { ThinkerRideFrames.readControl(stream, onProduct = { product = it }, onVersion = { versions += it }) }
         assertEquals(6, product)
-        assertEquals(-1, shape)
-        ThinkerRideFrames.readControl(stream, onVersion = { version = it == "VE=TEST_MO=PANEL" })
-        assertTrue(version)
-        ThinkerRideFrames.readControl(stream, { shape = it })
-        assertEquals(8, shape)
-        assertEquals(ClusterProtocol.VideoSize(800, 480), ThinkerRideFrames.screenSize(shape))
-        assertEquals(null, ThinkerRideFrames.screenSize(999))
+        assertEquals(listOf("VE=TEST_MO=PANEL"), versions)
     }
 
-    private fun firmware(value: String) = byteArrayOf(1, 1, 0, 0, 1, 0) + value.toByteArray().copyOf(256)
-
-    @Test fun compatibilityHandshakeMatchesFirstWifiBuildAndRunsOnlyOnce() {
-        val state = ThinkerControlState(0)
-        val prefix = byteArrayOf(1, 1, 0, 0, 0, 0, 1, 23, 0, 0, 0, 4, 0, 0, 0, 2, 1, 18, 0, 0, 1, 0)
-        val suffix = byteArrayOf(1, 14, 0, 0, 0, 0, 1, 17, 0, 0, 0, 0)
-        val expected = prefix + "CarWithin".toByteArray().copyOf(256) + suffix
-        assertEquals(290, expected.size)
-        state.product(3, 0)
-        state.product(3, 1_500_000_000L)
-        assertFalse(state.tryCompatibility(1_999_999_999L) { error("不能提前发送") })
-        assertTrue(state.tryCompatibility(2_000_000_000L) {
-            assertFalse(state.ready)
-            assertArrayEquals(expected + ThinkerRideFrames.navigationQuery(2) + ThinkerRideFrames.navigationQuery(1), it)
-        })
+    @Test fun videoIsAllowedOnlyByActivationOrUntaggedVersion() {
+        val state = ThinkerControlState()
+        assertFalse(state.ready)
+        state.version("VE=TEST_TUC=1")
+        assertFalse(state.ready)
+        assertTrue(state.awaitingActivation)
+        state.activation = true
         assertTrue(state.ready)
-        assertFalse(state.activated)
-        assertFalse(state.tryCompatibility(8_000_000_000L) { error("不能重复发送") })
-        assertTrue(state.tick().isEmpty())
-        assertFalse(state.regular(9_000_000_000L))
-    }
-
-    @Test fun onlyProductThreeWithoutVersionOrActivationCanUseCompatibility() {
-        fun skip(state: ThinkerControlState) {
-            assertFalse(state.tryCompatibility(10_000_000_000L) { error("不应切换") })
-        }
-        skip(ThinkerControlState())
-        skip(ThinkerControlState().apply { product(3, 0); product(6, 1) })
-        skip(ThinkerControlState().apply { product(3, 0); activated = true })
-        skip(ThinkerControlState().apply { product(3, 0); version("VE=OLD") })
-        val tagged = ThinkerControlState().apply { product(3, 0); version("VE=TEST_TUC=1") }
-        skip(tagged)
-        assertFalse(tagged.ready)
-        val short = ThinkerControlState().apply { product(3, 0) }
-        val payload = "VE=SHORT_TUC=1".toByteArray().copyOf(128)
-        ThinkerRideFrames.readControl(input(byteArrayOf(1, 1, 0, 0, 0, -128) + payload), onVersion = { short.version(it) })
-        skip(short)
-        assertFalse(short.ready)
-    }
-
-    @Test fun compatibilityWriteFailureAndActivationRefusalDoNotAllowStreaming() {
-        val state = ThinkerControlState().apply { product(3, 0) }
-        assertThrows(IOException::class.java) { state.tryCompatibility(3_000_000_000L) { throw IOException("写入失败") } }
-        assertFalse(state.ready)
-        assertThrows(ThinkerRideFrames.Inactive::class.java) { readJson("""{"func":"TUC","tucs":0}""") }
-        assertThrows(ThinkerRideFrames.Inactive::class.java) { readJson("""{"func":"TUC","tucs":false}""") }
-    }
-
-    @Test fun delayedActivationMarkerOverridesEarlierUntaggedReply() {
-        val state = ThinkerControlState().apply { product(3, 0) }
-        assertTrue(state.tryCompatibility(3_000_000_000L) {})
-        assertTrue(state.version("VE=PARTIAL").isEmpty())
-        assertArrayEquals(ThinkerRideFrames.activationQuery(), state.version("VE=FULL_TUC=1").single())
-        assertTrue(state.version("VE=PARTIAL").isEmpty())
-        assertFalse(state.ready)
-    }
-
-    @Test fun lateTaggedVersionRequiresActivationWithoutRepeatingNavigation() {
-        val state = ThinkerControlState().apply { product(3, 0) }
-        assertTrue(state.tryCompatibility(3_000_000_000L) {})
-        assertArrayEquals(ThinkerRideFrames.activationQuery(), state.version("VE=LATE_TUC=1").single())
-        assertFalse(state.ready)
-        assertArrayEquals(ThinkerRideFrames.activationQuery(), state.tick().single())
-        assertFalse(state.tryCompatibility(6_000_000_000L) { error("等待激活时不能切换") })
-        state.activated = true
-        assertTrue(state.ready)
+        val untagged = ThinkerControlState().apply { version("VE=OLD") }
+        assertTrue(untagged.ready)
+        // 激活结果优先于版本
+        untagged.activation = false
+        assertFalse(untagged.ready)
+        assertTrue(untagged.refused)
+        val early = ThinkerControlState().apply { activation = true }
+        assertTrue(early.ready)
     }
 
     /**
-     * 22 款 525X 回归场景，见 docs/validation/kove-525x-2022-thinkerride.md。
-     * 按日志模拟只上报形态 3 的仪表，收到首版握手和导航查询后才接视频。实车原始报文未知。
+     * 22 款 525X 回归场景，见 docs/validation/kove-525x-2022-thinkerride.md：仪表先报形态 3，
+     * 版本用命令 2 回复（R2 之前把命令 1 当版本，所以一直认不出）。认出版本后才发视频头。实车原始报文未知。
      */
-    @Test fun productOnlyDashboardStartsVideoAfterCompatibilityHandshake() {
+    @Test fun productThreeDashboardStartsVideoOnceVersionArrives() {
         val params = params(37_600)
         val listening = CountDownLatch(1)
-        val session = ThinkerRideSession(route(null), params, size, {}, { listening.countDown() })
+        val events = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val session = ThinkerRideSession(route(null), params, size, { events.add(it) }, { listening.countDown() })
         val started = start(session, listening)
         try {
             connect(params.controlPort).use { control ->
@@ -347,39 +323,33 @@ class ThinkerRideProtocolTest {
                 readInitialPoll(input)
                 val output = control.getOutputStream()
                 output.write(byteArrayOf(1, 15, 0, 0, 0, 4, 0, 0, 0, 3))
-                // 自动补查期间可能有多条 6 字节版本或地址查询，直到握手里的设备类型命令。
-                val expected = ThinkerRideFrames.compatibilityHandshake()
-                var previous = ByteArray(0)
-                var current = read(input, 6)
-                var remaining = 12
-                while (current.contentEquals(ThinkerRideFrames.versionQuery()) || current.contentEquals(ThinkerRideFrames.addressQuery())) {
-                    assertTrue(remaining-- > 0)
-                    previous = current
-                    current = read(input, 6)
-                }
-                assertArrayEquals(expected, previous + current + read(input, 278))
-                for (query in listOf(2, 1)) assertEquals(ThinkerRideFrames.navigationMessage(query), readJsonPacket(input))
-                assertFalse(started.isDone)
-                output.write(ThinkerRideFrames.KEEPALIVE)
-                assertArrayEquals(ThinkerRideFrames.KEEPALIVE, read(input, 6))
                 connect(params.videoPort).use { video ->
                     val media = DataInputStream(video.getInputStream())
-                    assertEquals(size, started.get(3, TimeUnit.SECONDS))
+                    video.soTimeout = 300
+                    assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
+                    assertFalse(started.isDone)
+                    output.write(firmware("VE=TEST_MO=PANEL"))
+                    video.soTimeout = 3000
                     assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(media, 69))
+                    assertEquals(size, started.get(3, TimeUnit.SECONDS))
                     val frame = byteArrayOf(0, 0, 0, 1, 0x65, 0x42)
                     session.sendFrame(frame)
                     assertArrayEquals(frame, read(media, frame.size))
-                    output.write(firmware("VE=LATE_TUC=1"))
-                    assertEquals(ThinkerRideFrames.ACTIVATION, readJsonPacket(input))
+                    // 之后报未激活：不断开，但不再推帧
+                    output.write(ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":0,"tuc":"TEST-DEVICE-0001"}"""))
+                    var count = 0
+                    while (events.none { "未激活" in it } && count++ < 100) Thread.sleep(10)
+                    assertTrue(events.any { "未激活" in it })
                     session.sendFrame(frame)
-                    output.write(ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tucs":0}"""))
-                    assertEquals(-1, media.read())
+                    assertTrue(control.isConnected && !control.isInputShutdown)
+                    video.soTimeout = 300
+                    assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
                 }
             }
         } finally { session.close() }
     }
 
-    @Test fun productAndVideoDoNotNeedFirmwareInEitherOrder() {
+    @Test fun productAloneNeverStartsVideoInEitherOrder() {
         for (early in listOf(false, true)) {
             val params = params(if (early) 37_800 else 37_900)
             val listening = CountDownLatch(1)
@@ -393,33 +363,26 @@ class ThinkerRideProtocolTest {
                     read(input, 278)
                     readInitialPoll(input)
                     val output = control.getOutputStream()
-                    // 新录屏未给出原始字节。用非 3 的形态验证不靠 525X 补发逻辑也可以推流。
                     val product = byteArrayOf(1, 15, 0, 0, 0, 4, 0, 0, 0, if (early) 3 else 2)
                     if (!early) output.write(product)
                     connect(params.videoPort).use { video ->
                         val media = DataInputStream(video.getInputStream())
-                        if (early) {
-                            video.soTimeout = 150
-                            assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
-                            output.write(product)
-                        }
-                        video.soTimeout = 1500
-                        assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(media, 69))
-                        assertEquals(size, started.get(2, TimeUnit.SECONDS))
-                        val frame = byteArrayOf(0, 0, 0, 1, 0x65, 0x42)
-                        session.sendFrame(frame)
-                        assertArrayEquals(frame, read(media, frame.size))
+                        if (early) output.write(product)
+                        video.soTimeout = 400
+                        assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
+                        assertFalse(started.isDone)
                         assertTrue(events.any { "控制收包 0x010f" in it })
                         assertTrue(events.any { "控制发包 0x0101/0 0x0117/4 0x010c/256" in it })
-                        assertFalse(events.any { "已发首版" in it })
                         output.write(firmware("VE=PRIVATE_TUC=1"))
                         var count = 0
                         while (events.none { "等待激活确认" in it } && count++ < 100) Thread.sleep(10)
                         assertTrue(events.any { "等待激活确认" in it })
                         assertFalse(events.any { "PRIVATE" in it })
-                        session.sendFrame(frame)
-                        video.soTimeout = 200
                         assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
+                        output.write(ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tuc":"TEST-DEVICE-0001","tucs":1}"""))
+                        video.soTimeout = 3000
+                        assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(media, 69))
+                        assertEquals(size, started.get(2, TimeUnit.SECONDS))
                     }
                 }
             } finally { session.close() }
@@ -476,42 +439,40 @@ class ThinkerRideProtocolTest {
         } finally { session.close() }
     }
 
-    @Test fun earlyVideoUsesScreenHintOrManualChoice() {
-        for (manual in listOf(null, 0)) {
-            val params = params(if (manual == null) 52_800 else 52_900).copy(manualScreen = manual)
-            val listening = CountDownLatch(1)
-            val session = ThinkerRideSession(route(null), params, size, {}, { listening.countDown() })
-            val started = FutureTask { session.start() }
-            Thread(started, "thinkerride-screen-test").start()
-            try {
-                assertTrue(listening.await(3, TimeUnit.SECONDS))
-                connect(params.videoPort).use { video ->
-                    connect(params.controlPort).use { control ->
-                        val input = DataInputStream(control.getInputStream())
-                        readJsonPacket(input)
-                        read(input, 278)
-                        control.getOutputStream().write(ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tuc":"TEST-DEVICE-0001","tucs":1,"screenShape":6}"""))
-                        val expected = if (manual == null) ClusterProtocol.VideoSize(600, 1024) else size
-                        assertEquals(expected, started.get(3, TimeUnit.SECONDS))
-                        assertArrayEquals(ThinkerRideFrames.videoHeader(expected.width, expected.height),
-                            read(DataInputStream(video.getInputStream()), 69))
-                    }
+    /** 屏幕形态来自思骑服务器的设备资料，控制 JSON 里的 screenShape 不改输出尺寸。 */
+    @Test fun controlScreenShapeDoesNotChangeOutputSize() {
+        val params = params(52_800)
+        val listening = CountDownLatch(1)
+        val session = ThinkerRideSession(route(null), params, size, {}, { listening.countDown() })
+        val started = start(session, listening)
+        try {
+            connect(params.videoPort).use { video ->
+                connect(params.controlPort).use { control ->
+                    val input = DataInputStream(control.getInputStream())
+                    readJsonPacket(input)
+                    read(input, 278)
+                    control.getOutputStream().write(ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tuc":"TEST-DEVICE-0001","tucs":1,"screenShape":6}"""))
+                    assertEquals(size, started.get(3, TimeUnit.SECONDS))
+                    assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(DataInputStream(video.getInputStream()), 69))
                 }
-            } finally { session.close() }
-        }
+            }
+        } finally { session.close() }
     }
 
-    @Test fun qrAcceptsOnlyExpectedHotspotFields() {
-        val host = "http://update.support.thinkerride.com/"
+    @Test fun qrTakesFieldsAfterLastQuestionMarkLikeTheOfficialApp() {
         val sample = "?TEST_AP&test-only&ap=1"
-        val info = checkNotNull(ThinkerHotspot.parse(host + sample))
+        val info = checkNotNull(ThinkerHotspot.parse("http://update.support.thinkerride.com/$sample"))
         assertTrue(info.ap)
         assertEquals("TEST_AP", info.ssid)
         assertEquals("test-only", info.password)
         assertFalse(info.toString().contains(info.password))
-        assertEquals(null, ThinkerHotspot.parse("https://invalid.example/" + sample))
-        assertEquals(null, ThinkerHotspot.parse(host + sample + "&other=1"))
-        assertEquals(null, ThinkerHotspot.parse(host + "?&test-only&ap=1"))
+        // 不检查域名；第三段只看等号后的数字；多余字段忽略
+        assertTrue(checkNotNull(ThinkerHotspot.parse("https://other.example/x?y$sample")).ap)
+        assertTrue(checkNotNull(ThinkerHotspot.parse("TEST_AP&test-only&mode=1&other")).ap)
+        assertFalse(checkNotNull(ThinkerHotspot.parse("TEST_AP&test-only&ap=2")).ap)
+        assertFalse(checkNotNull(ThinkerHotspot.parse("TEST_AP&test-only&ap")).ap)
+        assertEquals(null, ThinkerHotspot.parse("http://update.support.thinkerride.com/?&test-only&ap=1"))
+        assertEquals(null, ThinkerHotspot.parse("http://update.support.thinkerride.com/?TEST_AP"))
     }
 
     @Test fun bleAdvertisementAndPairingBranches() {
@@ -535,40 +496,27 @@ class ThinkerRideProtocolTest {
         assertFalse(error.message!!.contains("蓝牙"))
     }
 
-    @Test fun inactiveDashboardClosesSessionBeforeStreaming() {
-        val params = params(52_100)
+    @Test fun inactiveDashboardKeepsControlOpenButNeverStreams() {
+        val params = params(52_100).copy(readyTimeoutMs = 1_500)
         val listening = CountDownLatch(1)
         val session = ThinkerRideSession(route(local), params, size, {}, { listening.countDown() })
         val started = start(session, listening)
-        connect(params.controlPort).use { control ->
-            val input = DataInputStream(control.getInputStream())
-            readJsonPacket(input)
-            read(input, 278)
-            readInitialPoll(input)
-            control.getOutputStream().write(ThinkerRideFrames.controlJson("{\"msg_id\":27,\"func\":\"TUC\",\"act\":\"SEND\",\"tuc\":\"TEST-DEVICE-0001\",\"tucs\":0}"))
-            val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
-            assertTrue(error.cause!!.message!!.contains("尚未激活"))
-            assertEquals(-1, input.read())
-        }
-    }
-
-    @Test fun wifiOnlyRejectsInactiveDashboardEvenWithVideoWaiting() {
-        val params = params(51_800)
-        val listening = CountDownLatch(1)
-        val session = ThinkerRideSession(route(null), params, size, {}, { listening.countDown() })
-        val started = FutureTask { session.start() }
-        Thread(started, "thinkerride-activation-test").start()
         try {
-            assertTrue(listening.await(3, TimeUnit.SECONDS))
             connect(params.videoPort).use { video ->
                 connect(params.controlPort).use { control ->
                     val input = DataInputStream(control.getInputStream())
                     readJsonPacket(input)
                     read(input, 278)
-                    control.getOutputStream().write(ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tuc":"TEST-DEVICE-0001","tucs":0}"""))
+                    readInitialPoll(input)
+                    val output = control.getOutputStream()
+                    output.write(ThinkerRideFrames.controlJson("""{"msg_id":27,"func":"TUC","act":"SEND","tuc":"TEST-DEVICE-0001","tucs":0}"""))
+                    // 激活结果优先：之后的版本不带激活标记也不放行
+                    output.write(firmware("VE=TEST_MO=PANEL"))
+                    video.soTimeout = 500
+                    assertThrows(java.net.SocketTimeoutException::class.java) { video.getInputStream().read() }
+                    output.write(ThinkerRideFrames.KEEPALIVE)
                     val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
-                    assertTrue(error.cause!!.message!!.contains("未激活"))
-                    assertEquals(-1, video.getInputStream().read())
+                    assertTrue(error.cause!!.message!!.contains("尚未激活"))
                 }
             }
         } finally { session.close() }
@@ -586,12 +534,12 @@ class ThinkerRideProtocolTest {
         val stream = input(byteArrayOf(1, 9, 0, 0, 0, 4, 0, 0, 0, 3) +
             byteArrayOf(6, 7, 0, 0, 0, 0) + addressReply() + byteArrayOf(2, 15, 0, 0, 0, 4, 0, 0, 0, 7))
         repeat(3) {
-            ThinkerRideFrames.readControl(stream, onProduct = { product = it }, onAddress = { state.addressReceived() })
+            ThinkerRideFrames.readControl(stream, onProduct = { product = it }, onAddress = { state.address() })
         }
         assertEquals(-1, product)
         ThinkerRideFrames.readControl(stream, onProduct = { product = it })
         assertEquals(7, product)
-        state.activated = true
+        state.activation = true
         assertArrayEquals(ThinkerRideFrames.KEEPALIVE, state.tick().single())
     }
 
@@ -649,7 +597,7 @@ class ThinkerRideProtocolTest {
         } finally { session.close() }
     }
 
-    @Test fun dashboardExitIsAcknowledgedAndStopsTheSession() {
+    @Test fun dashboardExitIsAcknowledgedAndKeepsTheSession() {
         val params = params(37_400)
         val listening = CountDownLatch(1)
         val session = ThinkerRideSession(route(null), params, size, {}, { listening.countDown() })
@@ -660,10 +608,16 @@ class ThinkerRideProtocolTest {
                 readJsonPacket(input)
                 read(input, 278)
                 readInitialPoll(input)
-                control.getOutputStream().write(byteArrayOf(6, 7, 0, 0, 0, 0))
+                val output = control.getOutputStream()
+                output.write(byteArrayOf(6, 7, 0, 0, 0, 0))
                 assertArrayEquals(byteArrayOf(3, 13, 0, 0, 0, 0), read(input, 6))
-                val failure = assertThrows(ExecutionException::class.java) { started.get(2, TimeUnit.SECONDS) }
-                assertTrue(failure.cause!!.message!!.contains("退出导航"))
+                Thread.sleep(200)
+                assertFalse(started.isDone)
+                output.write(firmware("VE=TEST_MO=PANEL"))
+                connect(params.videoPort).use { video ->
+                    assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(DataInputStream(video.getInputStream()), 69))
+                    assertEquals(size, started.get(3, TimeUnit.SECONDS))
+                }
             }
         } finally { session.close() }
     }
@@ -728,6 +682,9 @@ class ThinkerRideProtocolTest {
         assertEquals(90_000L, p.readyTimeoutMs)
         assertEquals("0000e0ff-3c17-d293-8e48-14fe2e4da212", ThinkerRideBle.SERVICE.toString())
     }
+
+    /** 版本回复：命令 2，正文 256 字节（版本、固件各 128 字节）。 */
+    private fun firmware(value: String) = byteArrayOf(1, 2, 0, 0, 1, 0) + value.toByteArray().copyOf(256)
 
     private fun addressReply() = byteArrayOf(2, 18, 0, 0, 0, 32) + "TEST".toByteArray().copyOf(32)
 

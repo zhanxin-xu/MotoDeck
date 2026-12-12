@@ -4,8 +4,8 @@
 // 部分代码来自 CarWithin（xmz28，AGPL-3.0）：ThinkerRideBle.kt（上游 4e2ebf2 + #271~#280），
 // CarWithin 又移植自 MOTO-HUB ThinkerRideBleLink.kt（16b14b8）：
 // Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors（AGPL-3.0）。
-// 复用 GATT、JSON 命令与写入节奏，按广播选择系统配对时机；改动：蓝牙由连接层管理，与投屏握手分开，
-// 没有移植没有车型启用的 ByteCat 分帧（只走原始分块）。
+// 复用 GATT 与 JSON 命令，按广播选择系统配对时机；改动：蓝牙由连接层管理，与投屏握手分开；
+// 写入改为思骑 3.7.1 的 104 字节封包、包序与重发、写入节奏和版本查询超时（按行为独立实现）。
 package dev.motodeck.cluster.protocol.thinkerride
 
 import android.Manifest
@@ -35,7 +35,6 @@ import dev.motodeck.cluster.link.ScanState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.text.SimpleDateFormat
-import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -128,18 +127,18 @@ class ThinkerRideBle(
         }
     }
 
-    private class Write(val bytes: ByteArray)
-
     private val handler = Handler(Looper.getMainLooper())
     private var ended = false
-    private val pending = ArrayDeque<Write>()
+    /** 本连接发过和待发的包（未写包序），下标就是包序；仪表可以要求从某个包序起重发。 */
+    private val packets = ArrayList<ByteArray>()
+    private var next = 0
     private val assembler = ThinkerRideFrames.JsonStream()
     private var link: BluetoothGatt? = null
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
-    private var writing: Write? = null
+    private var writing = false
     private var pacing = false
     private var awaitingMtu = false
-    private var maxWrite = 20
+    private var mtuRequest = 247
     private var confirmed = false
     private val handshake = ThinkerBleHandshake(flags)
     private val noBond = flags != null && flags and ThinkerPairing.NO_BOND != 0
@@ -148,9 +147,22 @@ class ThinkerRideBle(
     private var ready: (() -> Unit)? = null
     private var failed: ((String) -> Unit)? = null
     private val pairingTimeout = Runnable { fail("仪表蓝牙配对未确认，请在仪表上确认并重试") }
-    private val writeTimeout = Runnable { fail("仪表蓝牙写入超时") }
-    private val mtuTimeout = Runnable { if (awaitingMtu) fail("仪表蓝牙 MTU 协商超时") }
+    // 和思骑 3.7.1 一样，写入回调 3 秒没来就当写完，继续发下一包，不断开
+    private val writeTimeout = Runnable {
+        log("ThinkerRide 蓝牙：写入 3 秒未确认，继续")
+        writing = false
+        pump()
+    }
+    private val mtuTimeout = Runnable {
+        if (!awaitingMtu) return@Runnable
+        awaitingMtu = false
+        log("ThinkerRide 蓝牙：MTU 协商超时，按默认 MTU 继续")
+        link?.let { subscribed(it) }
+    }
     private val pumpAfterPacing = Runnable { pacing = false; pump() }
+    private val versionTimeout = Runnable {
+        if (!handshake.versionReceived) fail("仪表蓝牙 10 秒内没有回复版本，请重新连接")
+    }
     var retryable = false
         private set
 
@@ -200,9 +212,18 @@ class ThinkerRideBle(
         handler.postDelayed(check, 500)
     }
 
+    /** 每个包 104 字节，MTU 至少要 107。请求失败时和思骑一样按九成递减重试，最低 23。 */
     private fun negotiate(gatt: BluetoothGatt) {
-        awaitingMtu = gatt.requestMtu(247)
-        if (awaitingMtu) handler.postDelayed(mtuTimeout, 3_500) else subscribed(gatt)
+        while (mtuRequest >= 23) {
+            if (gatt.requestMtu(mtuRequest)) {
+                awaitingMtu = true
+                handler.postDelayed(mtuTimeout, 3_500)
+                return
+            }
+            mtuRequest -= mtuRequest / 10
+        }
+        log("ThinkerRide 蓝牙：无法协商 MTU，按默认 MTU 继续")
+        subscribed(gatt)
     }
 
     private val callback = object : BluetoothGattCallback() {
@@ -220,7 +241,11 @@ class ThinkerRideBle(
             if (!awaitingMtu || stopping) return@current
             awaitingMtu = false
             handler.removeCallbacks(mtuTimeout)
-            if (status == BluetoothGatt.GATT_SUCCESS) maxWrite = (mtu - 3).coerceIn(20, 512)
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                mtuRequest -= mtuRequest / 10
+                return@current negotiate(gatt)
+            }
+            if (mtu < ThinkerRideFrames.BLE_PACKET + 3) log("ThinkerRide 蓝牙：MTU 只有 $mtu，104 字节的包可能写不完整")
             subscribed(gatt)
         }
 
@@ -256,14 +281,14 @@ class ThinkerRideBle(
         }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) = current(gatt) {
-            if (writing == null) return@current
-            if (characteristic.uuid != WRITE) return@current
+            if (!writing || characteristic.uuid != WRITE) return@current
             handler.removeCallbacks(writeTimeout)
-            writing = null
-            if (status != BluetoothGatt.GATT_SUCCESS) return@current fail("仪表蓝牙写入失败（$status）")
+            writing = false
+            // 和思骑一样，单包写失败只记录，不断开；仪表缺包时会按包序要求重发
+            if (status != BluetoothGatt.GATT_SUCCESS) log("ThinkerRide 蓝牙：写入失败（$status）")
             if (!ended) {
                 pacing = true
-                handler.postDelayed(pumpAfterPacing, 150)
+                handler.postDelayed(pumpAfterPacing, 1)
             }
         }
     }
@@ -295,10 +320,17 @@ class ThinkerRideBle(
     private fun received(gatt: BluetoothGatt, value: ByteArray) = current(gatt) {
         if (stopping) return@current
         for (message in assembler.append(value)) {
+            ThinkerBleHandshake.resendFrom(message)?.let { resend(it) }
             if (!confirmed && handshake.ready(gatt.device.bondState == BluetoothDevice.BOND_BONDED, message)) paired()
             if (!confirmed || handshake.versionReceived) continue
             val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-            for (command in handshake.onVersion(message, time)) enqueue(command)
+            val sync = handshake.onVersion(message, time)
+            if (sync.isEmpty()) continue
+            handler.removeCallbacks(versionPoll)
+            handler.removeCallbacks(versionTimeout)
+            log("ThinkerRide 蓝牙：已收到仪表版本，同步时间和连接信息")
+            for (command in sync) enqueue(command)
+            handler.postDelayed({ if (!stopping) enqueue(ThinkerBleHandshake.CONNECT_MODE) }, 1_500)
         }
     }
 
@@ -309,31 +341,60 @@ class ThinkerRideBle(
         handler.removeCallbacks(pairPoll)
         log("ThinkerRide 蓝牙：配对完成")
         ready?.invoke()
-        handler.postDelayed({
-            if (!handshake.versionReceived) enqueue(ThinkerBleHandshake.VERSION_QUERY)
-            if (!stopping && !ended) enqueue(ThinkerRideFrames.ACTIVATION)
-        }, 500)
+        // 和思骑一样：每 500 ms 查一次版本，同时查一次激活状态；10 秒内没有版本就断开
+        handler.postDelayed(versionPoll, 500)
+        handler.postDelayed({ if (!stopping) enqueue(ThinkerRideFrames.ACTIVATION) }, 500)
+        handler.postDelayed(versionTimeout, 10_000)
+    }
+
+    private val versionPoll = object : Runnable {
+        override fun run() {
+            if (handshake.versionReceived || stopping || ended) return
+            enqueue(ThinkerBleHandshake.VERSION_QUERY)
+            handler.postDelayed(this, 500)
+        }
     }
 
     private fun enqueue(json: String) {
         if (ended) return
-        val packets = ThinkerRideFrames.rawChunks(json.toByteArray(Charsets.UTF_8), maxWrite)
-        packets.forEach { pending.addLast(Write(it)) }
+        packets += ThinkerRideFrames.blePackets(json)
+        pump()
+    }
+
+    /**
+     * 仪表要求从包序 [from] 起重发。0 表示仪表重新开始计数，清空缓存；
+     * 比本端已发的还大时，用空 JSON 包补齐中间的包序。
+     */
+    private fun resend(from: Int) {
+        log("ThinkerRide 蓝牙：仪表要求从第 $from 包重发")
+        if (from == 0) packets.clear()
+        while (packets.size < from) packets += ThinkerRideFrames.blePackets("{}")
+        next = from
         pump()
     }
 
     private fun pump() {
-        if (pacing || writing != null || pending.isEmpty()) return
+        if (pacing || writing || next >= packets.size) return
         val gatt = link ?: return
         val characteristic = writeCharacteristic ?: return
-        val packet = pending.removeFirst()
+        // 包序只有 2 字节：用满后丢掉已发的包，从 0 重新编号
+        if (next > 0xFFFF) {
+            packets.subList(0, next).clear()
+            next = 0
+        }
+        val packet = ThinkerRideFrames.stampSequence(packets[next], next)
         try {
-            val accepted = gatt.writeCharacteristic(characteristic, packet.bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) ==
+            val accepted = gatt.writeCharacteristic(characteristic, packet, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) ==
                 BluetoothStatusCodes.SUCCESS
             if (accepted) {
-                writing = packet
+                next++
+                writing = true
                 handler.postDelayed(writeTimeout, 3_000)
-            } else fail("仪表蓝牙写入失败")
+            } else {
+                // 和思骑一样，系统忙时 1 秒后重试同一包
+                pacing = true
+                handler.postDelayed(pumpAfterPacing, 1_000)
+            }
         } catch (_: SecurityException) {
             fail("仪表蓝牙连接权限已撤销")
         }
@@ -362,8 +423,9 @@ class ThinkerRideBle(
         link = null
         ready = null
         failed = null
-        pending.clear()
-        writing = null
+        packets.clear()
+        next = 0
+        writing = false
         if (!ended) log("ThinkerRide 蓝牙：已断开")
         ended = true
     }
