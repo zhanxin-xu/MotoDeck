@@ -106,7 +106,7 @@ class ClusterSession(
                 // 思骑蓝牙属于连接层，不参与视频握手和重建。
                 is ProtocolSpec.ThinkerRide -> ThinkerRideSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
-                    { AppLog.i(it) }, { status(it) },
+                    { AppLog.i(it) }, { status(it) }, debug = dev.motodeck.BuildConfig.DEBUG,
                 )
                 is ProtocolSpec.Ninebot -> NinebotSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),

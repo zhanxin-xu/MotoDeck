@@ -51,6 +51,8 @@ import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.link.KoveBleLink
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
+import dev.motodeck.BuildConfig
+import dev.motodeck.cluster.protocol.thinkerride.THINKER_REVISION
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerNetwork
 import dev.motodeck.cluster.vehicle.VehicleProfile
@@ -217,6 +219,10 @@ private fun ConnectFlow(
     fun connect(device: ClusterDevice) {
         if (step is Step.Connecting) return
         scanner?.stop()
+        if (spec is LinkSpec.ThinkerRide) {
+            val modeLabel = if (spec.wifiOnly) "Wi‑Fi" else "蓝牙辅助"
+            AppLog.i("ThinkerRide：开始连接 $THINKER_REVISION · $modeLabel · 尺寸 ${shape ?: "自动"}")
+        }
         val attempt = Step.Connecting(device)
         step = attempt
         streamed.value = false
@@ -227,6 +233,7 @@ private fun ConnectFlow(
                     ClusterConnect.attach(ctx, profile, device) { streamed.value = true }
                     null
                 } catch (e: Exception) {
+                    if (thinkerRide) AppLog.i("ThinkerRide：准备投屏失败（${e.javaClass.simpleName}）")
                     AppLog.e("准备投屏失败", e)
                     e
                 }
@@ -287,7 +294,10 @@ private fun ConnectFlow(
         val e = lastEnd ?: return@LaunchedEffect
         if (e === staleEnd) return@LaunchedEffect
         val s = step
-        if (s is Step.Connecting && !e.end.everStreamed) step = Step.Failed(clusterFailureText(e.end, saved?.name, thinkerRide), s.device)
+        if (s is Step.Connecting && !e.end.everStreamed) {
+            if (thinkerRide) AppLog.i("ThinkerRide：连接失败（${if (e.end.linkLost) "网络或蓝牙断开" else "未开始推流"}）")
+            step = Step.Failed(clusterFailureText(e.end, saved?.name, thinkerRide), s.device)
+        }
     }
 
     val cancel: () -> Unit = {
@@ -306,6 +316,9 @@ private fun ConnectFlow(
             when (mode) { is ConnectMode.Add -> "添加车辆 · ${profile.title}"; is ConnectMode.Rebind -> "重新绑定 · ${saved?.name}"; is ConnectMode.Bound -> saved?.name ?: profile.title },
             onBack = cancel, subtitle = if (mode is ConnectMode.Add) "第一次连接" else null,
         )
+        if (thinkerRide && BuildConfig.DEBUG) {
+            Text("$THINKER_REVISION · 兼容握手测试版", fontSize = 13.sp, color = Moto.TextDim)
+        }
         if (canChooseAgain && step !is Step.Connecting) Link("‹ 切换连接方式", onClick = cancel)
         // 第一次连接把提示讲全，以后缩成一行（体验约定 4）
         Text(
@@ -393,6 +406,9 @@ private fun ConnectFlow(
                 }
                 Button(onClick = { if (scanner == null) connect(s.device) else begin() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
             }
+        }
+        if (thinkerRide && (step is Step.Connecting || step is Step.Failed)) {
+            CopyThinkerLog()
         }
         Spacer(Modifier.height(8.dp))
     }

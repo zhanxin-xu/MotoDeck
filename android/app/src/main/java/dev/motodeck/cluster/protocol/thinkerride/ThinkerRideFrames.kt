@@ -130,6 +130,21 @@ object ThinkerRideFrames {
         put(addressQuery())
     }.array()
 
+    /** 只读本端发送的包头。控制包可以合并写入，JSON 包另有一字节尾标。 */
+    internal fun commandSummary(bytes: ByteArray): String {
+        val input = ByteBuffer.wrap(bytes)
+        val commands = mutableListOf<String>()
+        while (input.remaining() >= 6) {
+            val marker = input.short.toInt() and 0xffff
+            val length = input.int
+            val tail = if (marker == JSON) 1 else 0
+            if (length < 0 || length > input.remaining() - tail) break
+            commands += "0x${marker.toString(16).padStart(4, '0')}/$length"
+            input.position(input.position() + length + tail)
+        }
+        return commands.joinToString(" ")
+    }
+
     fun versionQuery() = byteArrayOf(1, 1, 0, 0, 0, 0)
 
     fun endNavigation() = byteArrayOf(3, 13, 0, 0, 0, 0)
@@ -225,6 +240,9 @@ internal class ThinkerControlState(private var lastVersionQuery: Long = System.n
     private var addressSeen = false
     private var firstTick = true
     private var productSince: Long? = null
+    var hasProduct = false
+        private set
+    val awaitingActivation get() = versionSeen && !legacy && !activated
     @Volatile var compatibilitySent = false
         private set
     @set:Synchronized var activated = false
@@ -233,6 +251,7 @@ internal class ThinkerControlState(private var lastVersionQuery: Long = System.n
     val ready get() = activated || legacy || (compatibilitySent && !versionSeen)
 
     @Synchronized fun product(value: Int, now: Long = System.nanoTime()) {
+        hasProduct = value > 0
         if (value != 3) productSince = null
         else if (productSince == null) productSince = now
     }
@@ -240,7 +259,7 @@ internal class ThinkerControlState(private var lastVersionQuery: Long = System.n
     /**
      * 22 款凯越 525X 两次回连都报形态 3，此后未见版本识别或视频接入。若仍等版本才发导航查询，
      * 这类仪表可能一直等不到查询。形态 3 只限制尝试范围，不代表车型、屏幕尺寸或已激活。
-     * 每条控制连接只补发一次，写完才允许视频继续。迟到的激活要求仍由 [version] 处理。
+     * 未接入视频时每条控制连接只补发一次。迟到的激活要求仍由 [version] 处理。
      * 删除或合并前请先在受影响仪表上验证替代流程，见 docs/validation/kove-525x-2022-thinkerride.md。
      */
     @Synchronized fun tryCompatibility(now: Long = System.nanoTime(), send: (ByteArray) -> Unit): Boolean {
@@ -250,6 +269,15 @@ internal class ThinkerControlState(private var lastVersionQuery: Long = System.n
             ThinkerRideFrames.navigationQuery(1))
         compatibilitySent = true
         return true
+    }
+
+    @Synchronized fun compatibilityStatus() = when {
+        activated -> "已确认激活，不补发"
+        awaitingActivation -> "等待激活确认，不补发"
+        versionSeen -> "已识别版本，不补发"
+        compatibilitySent -> "已补发一次，等待视频"
+        productSince == null -> "尚未收到形态 3"
+        else -> "收到形态 3，检查等待时间"
     }
 
     @Synchronized fun version(value: String): List<ByteArray> {

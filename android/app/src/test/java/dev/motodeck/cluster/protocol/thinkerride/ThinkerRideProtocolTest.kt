@@ -379,6 +379,65 @@ class ThinkerRideProtocolTest {
         } finally { session.close() }
     }
 
+    @Test fun productAndVideoDoNotNeedFirmwareInEitherOrder() {
+        for (early in listOf(false, true)) {
+            val params = params(if (early) 37_800 else 37_900)
+            val listening = CountDownLatch(1)
+            val events = java.util.concurrent.CopyOnWriteArrayList<String>()
+            val session = ThinkerRideSession(route(null), params, size, { events.add(it) }, { listening.countDown() }, debug = true)
+            val started = start(session, listening)
+            try {
+                connect(params.controlPort).use { control ->
+                    val input = DataInputStream(control.getInputStream())
+                    readJsonPacket(input)
+                    read(input, 278)
+                    readInitialPoll(input)
+                    val output = control.getOutputStream()
+                    // 新录屏未给出原始字节。用非 3 的形态验证不靠 525X 补发逻辑也可以推流。
+                    val product = byteArrayOf(1, 15, 0, 0, 0, 4, 0, 0, 0, if (early) 3 else 2)
+                    if (!early) output.write(product)
+                    connect(params.videoPort).use { video ->
+                        val media = DataInputStream(video.getInputStream())
+                        if (early) {
+                            video.soTimeout = 150
+                            assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
+                            output.write(product)
+                        }
+                        video.soTimeout = 1500
+                        assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(media, 69))
+                        assertEquals(size, started.get(2, TimeUnit.SECONDS))
+                        val frame = byteArrayOf(0, 0, 0, 1, 0x65, 0x42)
+                        session.sendFrame(frame)
+                        assertArrayEquals(frame, read(media, frame.size))
+                        assertTrue(events.any { "控制收包 0x010f" in it })
+                        assertTrue(events.any { "控制发包 0x0101/0 0x0117/4 0x010c/256" in it })
+                        assertFalse(events.any { "已发首版" in it })
+                        output.write(firmware("VE=PRIVATE_TUC=1"))
+                        var count = 0
+                        while (events.none { "等待激活确认" in it } && count++ < 100) Thread.sleep(10)
+                        assertTrue(events.any { "等待激活确认" in it })
+                        assertFalse(events.any { "PRIVATE" in it })
+                        session.sendFrame(frame)
+                        video.soTimeout = 200
+                        assertThrows(java.net.SocketTimeoutException::class.java) { media.read() }
+                    }
+                }
+            } finally { session.close() }
+        }
+    }
+
+    @Test fun reportOnlyCopiesTheLatestThinkerSessionWithoutRawErrors() {
+        val log = listOf(
+            "ThinkerRide：开始连接 旧记录", "ThinkerRide：端口 17818 已接入",
+            "ThinkerRide：开始连接 思骑 R2", "启动 PRIVATE", "ThinkerRide：会话结束：PRIVATE",
+            "ThinkerRide：+12 ms 控制发包 0x0101/0", "ThinkerRide：仪表产品形态 3",
+        ).joinToString("\n") { "12:34:56.789 $it" }
+        val report = thinkerReport(log)
+        assertEquals(3, report.lines().size)
+        assertTrue("思骑 R2" in report && "控制发包" in report && "仪表产品形态 3" in report)
+        assertFalse("PRIVATE" in report || "旧记录" in report || "17818" in report)
+    }
+
     @Test fun bitrateDependsOnPhysicalMemoryAndActualSize() {
         val pixels = 600 * 1024
         for ((gib, multiplier) in listOf(4 to 1, 6 to 2, 8 to 2, 12 to 3)) {
