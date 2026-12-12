@@ -255,6 +255,8 @@ class ThinkerRideSession(
         val observed = mutableSetOf<Pair<Int, Int>>()
         var pendingAddress: ScheduledFuture<*>? = null
         val timer = schedule(socket, 10, 2000) {
+            // 525X 上报形态 3 后可能不再有可识别的回复。保留定时检查，不能只在收包时触发。
+            // 现场记录见 docs/validation/kove-525x-2022-thinkerride.md。
             if (state.tryCompatibility { write(output, it) }) {
                 updateHandshake()
             } else {

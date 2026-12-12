@@ -330,7 +330,10 @@ class ThinkerRideProtocolTest {
         assertTrue(state.ready)
     }
 
-    /** 车友的控制端口只上报产品形态 3。模拟仪表看到首版握手和导航查询后才接视频。 */
+    /**
+     * 22 款 525X 回归场景，见 docs/validation/kove-525x-2022-thinkerride.md。
+     * 按日志模拟只上报形态 3 的仪表，收到首版握手和导航查询后才接视频。实车原始报文未知。
+     */
     @Test fun productOnlyDashboardStartsVideoAfterCompatibilityHandshake() {
         val params = params(37_600)
         val listening = CountDownLatch(1)

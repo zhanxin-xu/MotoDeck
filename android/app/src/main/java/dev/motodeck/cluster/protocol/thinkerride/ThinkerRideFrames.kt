@@ -117,7 +117,10 @@ object ThinkerRideFrames {
         putShort(0x010C).putInt(256) // 无账号，名称字段保持 256 个零字节
     }.array()
 
-    /** 首版纯 Wi‑Fi 的 290 字节握手，名称、命令字和查询顺序与原版一致。 */
+    /**
+     * 保留 22 款 525X 首版纯 Wi‑Fi 的 290 字节握手。名称命令 0x0112、CarWithin 和末尾两次查询
+     * 与通用 [wifiIntroduction] 不同。合并报文前请核对 compatibilityHandshakeMatchesFirstWifiBuildAndRunsOnlyOnce。
+     */
     fun compatibilityHandshake(): ByteArray = ByteBuffer.allocate(290).apply {
         put(versionQuery())
         putShort(0x0117).putInt(4).putInt(2)
@@ -234,7 +237,12 @@ internal class ThinkerControlState(private var lastVersionQuery: Long = System.n
         else if (productSince == null) productSince = now
     }
 
-    /** 只针对产品形态 3 且未协商出版本的连接。写完连续报文后才允许视频线程继续。 */
+    /**
+     * 22 款凯越 525X 两次回连都报形态 3，此后未见版本识别或视频接入。若仍等版本才发导航查询，
+     * 这类仪表可能一直等不到查询。形态 3 只限制尝试范围，不代表车型、屏幕尺寸或已激活。
+     * 每条控制连接只补发一次，写完才允许视频继续。迟到的激活要求仍由 [version] 处理。
+     * 删除或合并前请先在受影响仪表上验证替代流程，见 docs/validation/kove-525x-2022-thinkerride.md。
+     */
     @Synchronized fun tryCompatibility(now: Long = System.nanoTime(), send: (ByteArray) -> Unit): Boolean {
         val since = productSince ?: return false
         if (versionSeen || ready || compatibilitySent || now - since < 2_000_000_000L) return false
