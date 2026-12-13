@@ -14,7 +14,13 @@ import dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams
 
 /** 车型清单。新增车型 = 在这里加一份配置 + 在 docs/vehicles/ 写一份适配说明。 */
 object Vehicles {
-    /** 见 docs/vehicles/kove-450rr-man-island-1.md */
+    /**
+     * 450RR 曼岛一代按 CarWithin 实测写死的亿连做法（450RR 做法）。见 docs/vehicles/kove-450rr-man-island-1.md
+     *
+     * 2026-12-13 起车型列表里不再单列：曼岛一代和 450R 24 款（亿连仪表）并入 [EASYRIDE]（凯越下的快捷入口），
+     * 旧绑定由 [currentId] 迁移。这份配置保留，作为诊断页手动入口的退路和对照测试的基准
+     * （`EasyRideOptions.KOVE` 与它逐字节相同）。
+     */
     val KOVE_450RR_MAN_ISLAND_1 = VehicleProfile(
         id = "kove-450rr-man-island-1",
         brand = "凯越",
@@ -47,19 +53,6 @@ object Vehicles {
         // 2026-12-09 实车测试通过，见 docs/validation/m2-real-bike-450rr.md
         status = VehicleProfile.Status.VERIFIED,
         doc = "docs/vehicles/kove-450rr-man-island-1.md",
-    )
-
-    /**
-     * 24 款 450R 的亿连仪表版：与 450RR 曼岛一代同一套亿连蓝牙 + PXC，配置完全相同，只是车名不同。
-     * 来源 CarWithin PR #298（车友用 CarWithin 实车通过，仪表蓝牙名 KY3589E4）。
-     * 不是 450R 思骑仪表版（[THINKER_RIDE]）。见 docs/vehicles/kove-450r-2024.md
-     */
-    val KOVE_450R_2024 = KOVE_450RR_MAN_ISLAND_1.copy(
-        id = "kove-450r-2024",
-        model = "450R 24 款（亿连仪表）",
-        // 车友实车验证（用户告知；CarWithin PR #298），见 docs/validation/kove-450r-2024-rider.md
-        status = VehicleProfile.Status.VERIFIED,
-        doc = "docs/vehicles/kove-450r-2024.md",
     )
 
     // ---------------- 亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi，见 docs/vehicles/easyconn-family.md） ----------------
@@ -165,9 +158,26 @@ object Vehicles {
         reconnect = RetrySpec(maxAttempts = 0),
     )
 
+    /**
+     * 亿连骑行通用：用亿连骑行（net.easyconn.carman.easyride）投屏的仪表，协议行为按亿连骑行 5.3.0，
+     * 不按车型写死方言。第一阶段只走蓝牙配网 + 手机建 Wi‑Fi 直连组（和 450RR 曼岛一代同一条连接）。
+     * 画面尺寸以媒体协商为准，这里的 640×352 只是协商前的初值。见 docs/vehicles/easyride.md
+     */
+    val EASYRIDE = VehicleProfile(
+        id = "easyride", brand = "通用仪表", model = "亿连骑行通用",
+        video = VideoSpec(width = 640, height = 352, fps = 30, bitrate = 4_194_304),
+        // 亿连骑行列出附近所有有名字的蓝牙设备；这里先认亿连服务 UUID 和常见名字，找不到时用「显示全部」
+        link = LinkSpec.EasyConnBle(namePrefixes = listOf("KY")),
+        protocol = ProtocolSpec.EasyRide(),
+        status = VehicleProfile.Status.PORTED_UNTESTED,
+        doc = "docs/vehicles/easyride.md",
+    )
+
     /** 旧车型只在读保存记录时迁移，车型列表不再重复显示。 */
     fun currentId(id: String): String = when (id) {
         "kove-450r-thinkerride", "kove-450-rally", "kove-525x-2022", "kove-800x-thinkerride" -> THINKER_RIDE.id
+        // 亿连骑行的仪表（蓝牙配网），绑定的蓝牙地址照旧可用
+        "kove-450rr-man-island-1", "kove-450r-2024" -> EASYRIDE.id
         else -> id
     }
 
@@ -307,7 +317,7 @@ object Vehicles {
         reconnect = reconnect,
     )
 
-    // 注意：这是曼岛二代（凯越 TCP），不是曼岛一代（亿连蓝牙，[KOVE_450RR_MAN_ISLAND_1]）
+    // 注意：这是曼岛二代（凯越 TCP），不是曼岛一代（亿连蓝牙，并入 [EASYRIDE]）
     val KOVE_450RR_MAN_ISLAND_2 = koveTcp(
         "kove-450rr-man-island-2", "450RR 曼岛二代",
         VideoSpec(640, 352, 30, 2_000_000, h264Profile = VideoSpec.H264Profile.MAIN),
@@ -333,7 +343,6 @@ object Vehicles {
     )
 
     val all: List<VehicleProfile> = listOf(
-        KOVE_450RR_MAN_ISLAND_1, KOVE_450R_2024,
         HONDA_NS150LA, HONDA_NWG150, HONDA_NS150GX, HONDA_NS125LA, ZONGSHEN_RT150E,
         CFMOTO_5, CFMOTO_62, CFMOTO_700MT, CFMOTO_800MT, CFMOTO_675SRR, CFMOTO_500SR, CFMOTO_800MTX,
         BENELLI_TRK, BENELLI_552X_2024, VOGE_DS800X, VOGE_SR150C,
@@ -341,7 +350,7 @@ object Vehicles {
         TAILING_43,
         ZEEHO_62, ZEEHO_AE5I_PRO, ZEEHO_SE_PLUS, ZEEHO_AE2_PRO, ZEEHO_AE4I_PRO_PLUS, ZEEHO_AE3, ZEEHO_AE6,
         QJ_SAI450,
-        THINKER_RIDE,
+        THINKER_RIDE, EASYRIDE,
         NINEBOT_43, NINEBOT_5, NINEBOT_7,
         SHOUQU_43, SHOUQU_5, SHOUQU_5_JPEG, SHOUQU_62,
         KOVE_625X, MORINI_X_CAPE_1200,

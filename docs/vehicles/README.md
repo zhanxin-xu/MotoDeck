@@ -22,6 +22,7 @@
 亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）共用的连接方式、协议方言和逐项来源见 [easyconn-family.md](easyconn-family.md)；
 台铃 / 极核（PXC 厂商自家 App 分支）见 [pxc-vendor-family.md](pxc-vendor-family.md)；
 思骑出行通用（ThinkerRide）见 [thinkerride-family.md](thinkerride-family.md)；
+亿连骑行通用（按亿连骑行 5.3.0 的行为，不按车型分方言；凯越 450RR 曼岛一代、450R 24 款已并入）见 [easyride.md](easyride.md)；
 九号 4.3 / 5 / 7 寸见 [ninebot-family.md](ninebot-family.md)；
 首驱 4.3 / 5 / 6.2 寸见 [shouqu-family.md](shouqu-family.md)；
 凯越 625X / 摩托莫里尼 X-Cape 1200（Yunmo）见 [yunmo-family.md](yunmo-family.md)；
@@ -29,8 +30,8 @@
 
 | 车型 | 协议族 | 连接方式 | 状态 |
 |---|---|---|---|
-| [凯越 450RR 曼岛一代（亿连仪表）](kove-450rr-man-island-1.md) | PXC | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实车测试通过（2026-12-09） |
-| [凯越 450R 24 款（亿连仪表）](kove-450r-2024.md) | PXC（与 450RR 曼岛一代相同） | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实车验证通过（车友，2026-12-09） |
+| [凯越 450RR 曼岛一代（亿连仪表）](kove-450rr-man-island-1.md) | PXC | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实车测试通过（2026-12-09）；2026-12-13 起并入[亿连骑行通用](easyride.md)，不再单列 |
+| [凯越 450R 24 款（亿连仪表）](kove-450r-2024.md) | PXC（与 450RR 曼岛一代相同） | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实车验证通过（车友，2026-12-09，450RR 做法）；2026-12-13 起并入[亿连骑行通用](easyride.md)，不再单列 |
 | [本田 NS150LA（新大洲本田）](honda-ns150la.md) | PXC（SUNDIRO_HONDA_LA） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [本田 NWG150](honda-nwg150.md) | PXC（SUNDIRO_HONDA_LA） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [本田 NS150GX（25 款）](honda-ns150gx-2025.md) | PXC（SUNDIRO_HONDA_GX） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
@@ -63,6 +64,7 @@
 | [极核 AE6 系列](zeeho-ae6.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [钱江 赛 450 / 骁 650](qj-sai450-xiao650.md) | PXC 厂商分支（ZEEHO_SE_PLUS） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [思骑出行通用](thinkerride.md) | 思骑 ThinkerRide | 仪表 Wi‑Fi，蓝牙辅助可选 | 实验，待实车测试 |
+| [亿连骑行通用](easyride.md) | PXC（按亿连骑行 5.3.0） | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实验；450RR 曼岛一代实车投屏正常（[记录](../validation/easyride-450rr.md)），其他仪表待测 |
 | [九号 4.3 寸仪表车型](ninebot-4-3in.md) | 九号 UDP（JPEG_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [九号 5 寸仪表车型](ninebot-5in.md) | 九号 UDP（H264_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [九号 7 寸仪表车型](ninebot-7in.md) | 九号 UDP（H264_KCP） | 仪表 Wi‑Fi：Wi‑Fi 直连（不自动连） | 已移植，待实车测试 |

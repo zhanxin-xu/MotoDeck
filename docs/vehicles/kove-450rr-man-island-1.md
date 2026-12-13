@@ -1,5 +1,7 @@
 # 凯越 450RR 曼岛一代（亿连仪表）
 
+> **2026-12-13 起并入[亿连骑行通用](easyride.md)**：车型列表不再单列这款车，选车页「凯越」下的「亿连骑行通用」写着参考车型；已保存的车自动迁移，绑定的仪表照旧。新做法在这台车上实车通过（[记录](../validation/easyride-450rr.md)）。下面是并入前按 CarWithin 写死的做法（450RR 做法），配置 `Vehicles.KOVE_450RR_MAN_ISLAND_1` 保留为「设置 → 诊断与日志」里的手动入口，也是对照测试的基准。
+
 - 车辆配置：`Vehicles.KOVE_450RR_MAN_ISLAND_1`
 - 协议族：PXC（亿连 CarbitLink 的 RV 投屏，TCP）；连接方式：亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组
 - 来源：CarWithin（xmz28，AGPL-3.0）上游 `4e2ebf2` + #271~#280 合并后的 `EasyConnBleProtocol.kt`、`EasyConnBleLink.kt`、`TailingConnection.java` 中 `easyConnBle()` 路径、`StreamProfile.kove450RREasyConn()`；实车排查过程见 CarWithin `docs/凯越450RR曼岛一代-适配与试错记录.md`（作者在小米 17 Pro 上实车验证通过）

@@ -9,6 +9,8 @@ import dev.motodeck.auto.AutoLaunch
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.link.EasyConnBleLink
+import dev.motodeck.cluster.protocol.pxc.EasyRideOptions
+import dev.motodeck.cluster.protocol.pxc.EasyRideSession
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.Vehicles
@@ -48,6 +50,30 @@ class DebugCommandReceiver : BroadcastReceiver() {
         lastScan = found
         AppLog.i("[debug] 扫描结果（${scanner.state.value.status}）：" + found.joinToString { "${it.name} ${it.address}" }.ifEmpty { "无" })
         return found
+    }
+
+    private fun easyRide(i: Intent) {
+        val preset = i.getStringExtra("preset")
+        if (preset == "clear") {
+            EasyRideSession.debugOverride = null
+            return AppLog.i("[debug] 亿连骑行通用：恢复车型默认做法")
+        }
+        var o = when (preset) {
+            "official" -> EasyRideOptions()
+            "kove" -> EasyRideOptions.KOVE
+            else -> EasyRideSession.debugOverride ?: EasyRideOptions()
+        }
+        i.getStringExtra("encoder")?.let { o = o.copy(encoder = EasyRideOptions.Encoder.valueOf(it)) }
+        i.getStringExtra("switchFront")?.let { o = o.copy(switchFront = EasyRideOptions.SwitchFront.valueOf(it)) }
+        i.getStringExtra("geometry")?.let { o = o.copy(geometry = EasyRideOptions.Geometry.valueOf(it)) }
+        i.getStringExtra("replies")?.let { o = o.copy(replies = EasyRideOptions.Replies.valueOf(it)) }
+        i.getStringExtra("identity")?.let { o = o.copy(identity = EasyRideOptions.Identity.valueOf(it)) }
+        i.getStringExtra("capability")?.let { o = o.copy(capability = EasyRideOptions.Capability.valueOf(it)) }
+        i.getStringExtra("serial")?.let { o = o.copy(serial = EasyRideOptions.Serial.valueOf(it)) }
+        if (i.hasExtra("probe")) o = o.copy(heartbeatProbe = i.getBooleanExtra("probe", true))
+        if (i.hasExtra("echoCheck")) o = o.copy(echoCheck = i.getBooleanExtra("echoCheck", true))
+        EasyRideSession.debugOverride = o
+        AppLog.i("[debug] 亿连骑行通用下次连接用：${o.describe()}")
     }
 
     private fun handle(ctx: Context, i: Intent) {
@@ -118,6 +144,11 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 ProjectionService.attachCluster(ctx, vehicle, device,
                     resolveComponent(ctx, i.getStringExtra("app") ?: "com.autonavi.minimap"), i.getBooleanExtra("landscape", true))
             }
+            // 亿连骑行通用的实车对照（下一次连接生效）：EASYRIDE [--es preset official|kove|clear]
+            // [--es encoder ECHO|FIXED_3] [--es switchFront ON_CONNECT|FLAVOR3_ONLY|KOVE_TWICE|NONE]
+            // [--es geometry ROUND16|EVEN] [--es replies OFFICIAL|KOVE] [--es identity OFFICIAL|KOVE]
+            // [--es capability OFFICIAL|KOVE] [--es serial ONLINE_OK|OFFLINE] [--ez probe true] [--ez echoCheck true]
+            "EASYRIDE" -> easyRide(i)
             "CLUSTER_STOP" -> ProjectionService.detachCluster()
             "CLUSTER_STATUS" -> AppLog.i("[debug] 仪表：" + (ProjectionService.cluster.value?.state?.value ?: "无会话"))
             "P2P_SELFTEST" -> P2pSelfTest.run(ctx, i.getLongExtra("holdMs", 8000))

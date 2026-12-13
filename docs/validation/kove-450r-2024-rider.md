@@ -8,3 +8,7 @@
   2. [CarWithin PR #298](https://github.com/xmz28/CarWithin/pull/298) 记录的实测：车友用 CarWithin 的「凯越 450RR 曼岛一代」档位，完成蓝牙握手、5GHz Wi‑Fi 直连建网（`DIRECT-EC-xxxx`），建立仪表连接。
 - MotoDeck 与这次实测的关系：MotoDeck 的这款车型与 450RR 曼岛一代配置完全相同，而 450RR 曼岛一代的协议收发按 CarWithin 实测版本逐项保留，并已在 MotoDeck 上实车通过（[记录](m2-real-bike-450rr.md)）。
 - **未覆盖**：MotoDeck 没有拿到这台车上的日志、截图；仪表实际分辨率、出画面的时长与稳定性没有记录。车友再用 MotoDeck 实测时，在这里追加结果。
+
+## 更正（2026-12-13）
+
+这款车型并入[亿连骑行通用](../vehicles/easyride.md)，默认按亿连骑行 5.3.0 的做法连接。上面的车友验证用的是 450RR 做法（CarWithin），**不覆盖新做法**；新做法目前只在 450RR 曼岛一代上实车通过（[记录](easyride-450rr.md)）。

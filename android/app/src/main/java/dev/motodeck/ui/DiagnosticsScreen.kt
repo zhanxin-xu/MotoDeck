@@ -181,6 +181,7 @@ private fun ClusterCard(component: String, landscape: Boolean, daemonReady: Bool
     DisposableEffect(Unit) { onDispose { scanner.stop() } }
 
     Text("手动测试入口：${vehicle.title}", style = MaterialTheme.typography.titleSmall)
+    Text("按 450RR 做法连接（亿连骑行通用之前的写法）；亿连骑行通用连不上时可以用这里对照", fontSize = 12.sp)
     Text("请让仪表停在「连接设置 → WIFI连接」页面，并先退出亿连骑行、CarWithin 等其他投屏 App", fontSize = 12.sp)
     if (!granted) {
         Button(onClick = { askPermissions.launch(EasyConnBleLink.permissions(scan = true)) }) { Text("授权蓝牙与附近设备") }

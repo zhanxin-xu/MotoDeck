@@ -20,8 +20,10 @@ class VehiclesTest {
     fun thinkerRideShortcutsUseOneProfileAndPreserveOtherModels() {
         val groups = VehicleCatalog.byBrand
         val shortcuts = groups.values.flatten().filter { it.referenceModels != null }
-        assertEquals(listOf("凯越", "春风", "高金", "力帆·派方", "天鹰", "新世纪").sorted(), shortcuts.map { it.brand }.sorted())
-        assertTrue(shortcuts.all { it.profile === Vehicles.THINKER_RIDE })
+        val thinker = shortcuts.filter { it.profile === Vehicles.THINKER_RIDE }
+        assertEquals(listOf("凯越", "春风", "高金", "力帆·派方", "天鹰", "新世纪").sorted(), thinker.map { it.brand }.sorted())
+        assertEquals(listOf("凯越"), shortcuts.filter { it.profile === Vehicles.EASYRIDE }.map { it.brand })
+        assertEquals(thinker.size + 1, shortcuts.size)
         assertEquals(Vehicles.all.groupBy { it.brand }, groups.mapValues { (_, rows) ->
             rows.filter { it.referenceModels == null }.map { it.profile }
         }.filterValues { it.isNotEmpty() })
@@ -89,8 +91,6 @@ class VehiclesTest {
         val repo = File("../..").canonicalFile
         // 只有在 docs/validation 里有实车验证记录的车型才能去掉「实验」；加进来时同时在适配说明里链接那份记录
         val verified = mapOf(
-            "kove-450rr-man-island-1" to "docs/validation/m2-real-bike-450rr.md",
-            "kove-450r-2024" to "docs/validation/kove-450r-2024-rider.md",
             "kove-450rr-man-island-2" to "docs/validation/kove-450rr-man-island-2-owner.md",
         )
         for (v in Vehicles.all) {
@@ -413,18 +413,38 @@ class VehiclesTest {
         assertEquals(Vehicles.all.size, Vehicles.all.map { it.title }.toSet().size)
     }
 
-    /** CarWithin PR #298：450R 24 款（亿连仪表）与 450RR 曼岛一代同协议同参数，只是车名和文档不同。 */
+    /**
+     * 亿连骑行的蓝牙配网仪表并入「亿连骑行通用」：450RR 曼岛一代（实车 docs/validation/easyride-450rr.md）、
+     * 450R 24 款（CarWithin PR #298，仪表蓝牙名 KY3589E4）。旧绑定迁移后仍是同一条蓝牙连接。
+     */
     @Test
-    fun kove450r2024SharesMan1Config() {
-        val a = Vehicles.KOVE_450RR_MAN_ISLAND_1
-        val b = Vehicles.KOVE_450R_2024
-        assertEquals(a.video, b.video)
-        assertEquals(a.link, b.link)
-        assertEquals(a.protocol, b.protocol)
-        assertEquals(a.reconnect, b.reconnect)
-        assertEquals("450R 24 款（亿连仪表）", b.model)
-        assertTrue((b.link as LinkSpec.EasyConnBle).namePrefixes.any { "KY3589E4".startsWith(it) })
-        assertFalse(b.title == Vehicles.THINKER_RIDE.title)
-        assertFalse(b.experimental)
+    fun easyRideAbsorbsKoveBleModelsAndKeepsBindings() {
+        assertTrue(Vehicles.all.none { it.link is LinkSpec.EasyConnBle && it.protocol !is ProtocolSpec.EasyRide })
+        for (id in listOf("kove-450rr-man-island-1", "kove-450r-2024")) {
+            assertNull(Vehicles.byId(id))
+            val saved = dev.motodeck.garage.SavedVehicle("id", "我的 450RR", Vehicles.currentId(id), "AA:BB:CC:DD:EE:FF", "KY055D46")
+            val profile = checkNotNull(saved.profile)
+            assertEquals(Vehicles.EASYRIDE.id, profile.id)
+            assertEquals("AA:BB:CC:DD:EE:FF", saved.deviceAddress)
+            val link = profile.link as LinkSpec.EasyConnBle
+            assertTrue(listOf("KY055D46", "KY3589E4").all { name -> link.namePrefixes.any { name.startsWith(it) } })
+            assertEquals(Vehicles.KOVE_450RR_MAN_ISLAND_1.video, profile.video)
+        }
+        // 450RR 做法的配置留作诊断页退路和对照基准，不再出现在车型列表
+        assertFalse(Vehicles.KOVE_450RR_MAN_ISLAND_1 in Vehicles.all)
+        assertTrue(Vehicles.EASYRIDE.experimental)
+    }
+
+    @Test
+    fun kove450rrSearchKeepsGenerationsApart() {
+        val man1 = VehicleCatalog.search("450RR 曼岛一代").single()
+        assertEquals("凯越", man1.brand)
+        assertEquals(Vehicles.EASYRIDE, man1.profile)
+        assertTrue("亿连仪表" in man1.referenceModels.orEmpty())
+        assertEquals(Vehicles.EASYRIDE, VehicleCatalog.search("450R 24 款").single().profile)
+        val all450rr = VehicleCatalog.search("450RR").map { it.profile }
+        assertEquals(setOf(Vehicles.EASYRIDE, Vehicles.KOVE_450RR_MAN_ISLAND_2, Vehicles.KOVE_450RR_HP), all450rr.toSet())
+        assertEquals(all450rr.size, all450rr.toSet().size)
+        assertEquals(Vehicles.KOVE_450RR_MAN_ISLAND_2, VehicleCatalog.search("曼岛二代").single().profile)
     }
 }
