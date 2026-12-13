@@ -46,6 +46,7 @@ import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.garage.Garage
 import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.session.ProjectionService
 
 /** 车型列表副标题：仪表尺寸（有才写）· 连接方式。 */
@@ -116,10 +117,12 @@ private fun ModelRow(entry: VehicleEntry, showBrand: Boolean, onClick: () -> Uni
                 if (v.experimental) Text(if (v.link is LinkSpec.ThinkerRide) "（实验）" else "  实验", fontSize = 11.sp, color = Moto.Yellow)
             }
             Text(v.subtitle(), fontSize = 12.sp, color = Moto.TextDim)
-            if (v.link is LinkSpec.ThinkerRide) {
-                val hint = entry.referenceModels?.let { "参考车型 · $it" } ?: "适用于使用「思骑出行」App 投屏的仪表"
-                Text(hint, Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 18.sp, color = Moto.TextDim)
+            val hint = entry.referenceModels?.let { "参考车型 · $it" } ?: when {
+                v.link is LinkSpec.ThinkerRide -> "适用于使用「思骑出行」App 投屏的仪表"
+                v.protocol is ProtocolSpec.EasyRide -> "适用于使用「亿连骑行」App 蓝牙连接的仪表"
+                else -> null
             }
+            if (hint != null) Text(hint, Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 18.sp, color = Moto.TextDim)
         }
         Text("›", color = Moto.TextDim, fontSize = 18.sp)
     }

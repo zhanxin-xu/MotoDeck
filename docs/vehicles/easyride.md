@@ -6,7 +6,58 @@
 - 协议族：PXC（亿连 CarbitLink 的 RV 投屏）。监听、唤醒、帧格式与 [450RR 曼岛一代](kove-450rr-man-island-1.md) 共用 `PxcSessionBase` / `PxcFraming`
 - 来源：对照亿连骑行 5.3.0（versionCode 39）的收发行为（只对比行为，没有使用其代码）
 - 状态：**实验**。在 450RR 曼岛一代上按默认做法实车投屏正常（[验证记录](../validation/easyride-450rr.md)）；其他仪表、其他连接方式没有实车验证
-- 现有的亿连车型（450RR 曼岛一代、450R 24 款、亿连 Wi‑Fi 族 22 款）不受影响，仍按原来的车型配置走
+- 2026-12-13 起，凯越 450RR 曼岛一代、450R 24 款（亿连仪表）并入本档，车型列表不再单列，见下方「适用车型」。亿连 Wi‑Fi 族 22 款仍按原来的车型配置走
+
+## 适用车型
+
+亿连骑行没有公开的车型清单，安装包里也没有：它不按车型判断，只核对仪表握手时报的 `flavor`。
+
+### 选车页的入口
+
+和思骑出行通用一样，「通用仪表」下是本档本身，品牌下放写明车型的快捷入口，选哪个都是同一份配置（`VehicleCatalog`）：
+
+| 品牌 | 参考车型 | 依据 |
+|---|---|---|
+| 凯越 | 450RR 曼岛一代、450R 24 款（亿连仪表，蓝牙名 KY 开头） | 450RR 曼岛一代：用户实车，仪表报 `flavor=50`（[记录](../validation/easyride-450rr.md)）；450R 24 款：车友用 450RR 做法实车通过（[记录](../validation/kove-450r-2024-rider.md)），**本档的默认做法在这款车上没有实车验证** |
+
+并入前这两款是单独的车型（[450RR 曼岛一代](kove-450rr-man-island-1.md)、[450R 24 款](kove-450r-2024.md)）。已保存的车读取时自动迁移到本档（`Vehicles.currentId`），绑定的蓝牙仪表照旧。原来的 450RR 做法保留在「设置 → 诊断与日志」的手动入口，本档连不上时可以用它对照。
+
+暂不放入口的：
+
+- 银钢「智能互联仪表」：厂商说明书写的是用亿连骑行扫仪表二维码连 Wi‑Fi，扫码连接还没做。
+- 赛科龙 RT150E：仪表接受亿连骑行的包名，但它是仪表自己开 Wi‑Fi（[车型说明](zongshen-rt150e.md)），本档还不支持这种连法，继续用原车型配置。
+- 钛极未界 150 等：只有车友视频标题，连法不明。
+
+### 怎么判断一块亿连仪表适不适合本档
+
+亿连骑行连上仪表后，用仪表报的 `flavor` 核对自己的包名，不符就断开。`flavor` 是亿连分给每个宿主 App 的编号，由仪表固件决定，与车型名无关。按亿连骑行 5.3.0 的对照表（只列两轮车相关，品牌是按包名推断）：
+
+| flavor | 宿主 App | 推断的品牌 |
+|---|---|---|
+| **50** | 亿连骑行 `net.easyconn.carman.easyride`（钱江的燃油摩托 App 在渠道 default / 9975 时也认 50） | **本档** |
+| 51 | `net.easyconn.easyride.wws` | 亿连骑行海外版 |
+| 48 / 49 | `net.easyconn.carman.motofun` / `net.easyconn.motofun.wws` | 摩托范 |
+| 52 | `net.easyconn.carman.guangyang` | 光阳 |
+| 65536 / 65537 / 65540 | `com.lxt.cfmoto` / `com.cfmoto` / `com.cfmoto.cfmotointernational` | 春风 |
+| 65541 | `com.cfmoto.zeeho` | 极核 |
+| 65538 / 65545 | `com.cmcciot.lifanmoto` / `com.lifan.pfmoto` | 力帆 |
+| 65539 | `com.qianjiang.ranyoumotorcycle` | 钱江 |
+| 65546 | `com.gwm.motorcycle` | 长城摩托 |
+| 65550 | `com.yadea.smartmotoen` | 雅迪 |
+| 65553 | `com.segway.orv` | 赛格威 |
+| 65554 / 65556 | `com.jczy.cyclone` / `com.jczy.senlan` | 赛科龙 / 森蓝 |
+| 65555 | `com.zhiche.kovemoto` | 凯越自家 App |
+| 65561 | `tayo.com.ZontesIntelligence` | 升仕 |
+| 65569 | `com.benda.motor` | 奔达 |
+
+连接日志里「仪表已识别 …；channel=…，flavor=…」一行写着仪表报的值：
+
+- `flavor=50`：亿连骑行的仪表，用本档。
+- 其他值：官方亿连骑行会断开。MotoDeck 只记录不断开，所以本档也许能连，但这些品牌 App 的协议细节不一定和亿连骑行相同，先找有没有对应品牌的车型配置（如[亿连 Wi‑Fi 族](easyconn-family.md)、[PXC 厂商分支](pxc-vendor-family.md)）。
+
+亿连骑行另按渠道号给十来个仪表定了 dpi（渠道和车型的对应在亿连服务器上，包里查不到），MotoDeck 的 dpi 按自己的规则（见下方「与亿连骑行的已知差异」）。
+
+公开资料（2026-12-13 查）：应用商店介绍和亿连官网都没有车型表；官网称 60 多个两轮品牌在用亿连的互联产品，但没有名单，而且很多品牌用的是亿连 SDK 加自家 App（春风、极核、九号、雅迪、台铃等），不是亿连骑行。能明确对上亿连骑行的只有银钢智能互联仪表（厂商说明书）和凯越 450RR 曼岛一代（实车）。
 
 ## 和按车型的亿连档有什么不同
 
@@ -66,7 +117,7 @@ adb shell am broadcast -n dev.motodeck.debug/dev.motodeck.debug.DebugCommandRece
 
 第一阶段只有蓝牙配网 + 手机建 Wi‑Fi 直连组，和 450RR 曼岛一代用同一条连接（`EasyConnBleLink`，仪表在 `0x50` 回 2）。扫描认亿连服务 UUID、名字含 CARBIT / EASYCONN 或以 KY 开头的设备；找不到时用「显示全部」。
 
-亿连骑行还支持下面这些，还没有做（450RR 上已验证这一档，可以开始）：
+亿连骑行还支持下面这些，还没有做（450RR 上已验证这一档，可以开始；做完扫码后再给银钢等加入口）：
 
 - 扫仪表上的二维码（`action` 位决定连法：蓝牙配网、加入仪表的直连组、连仪表热点等）
 - 蓝牙的另外两种服务（b360、fff0）和两种特征写法，以及 `0x50` 回 0（局域网发现）和 1（手机加入仪表建的组）

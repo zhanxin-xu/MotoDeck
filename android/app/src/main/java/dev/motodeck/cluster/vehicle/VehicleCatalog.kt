@@ -12,7 +12,7 @@ internal data class VehicleEntry(
 }
 
 internal object VehicleCatalog {
-    // 仅列出有配套或演示记录的车型，来源与版本限制见 docs/vehicles/thinkerride.md。
+    // 仅列出有配套或演示记录的车型，来源与版本限制见 docs/vehicles/thinkerride.md、docs/vehicles/easyride.md。
     private val shortcuts = listOf(
         VehicleEntry(Vehicles.THINKER_RIDE, "凯越", "525X（22 / 23 款）、321RR、450 Rally、510F / 510X（意大利版）、800X（海外版）"),
         VehicleEntry(Vehicles.THINKER_RIDE, "高金", "索尔 1000"),
@@ -20,6 +20,8 @@ internal object VehicleCatalog {
         VehicleEntry(Vehicles.THINKER_RIDE, "天鹰", "TT150"),
         VehicleEntry(Vehicles.THINKER_RIDE, "新世纪", "火牙 400"),
         VehicleEntry(Vehicles.THINKER_RIDE, "春风", "250NK（演示仪表，原厂配置待确认）"),
+        // 亿连骑行目前只做了蓝牙配网；扫码连 Wi‑Fi 的仪表（如银钢）等支持扫码后再加
+        VehicleEntry(Vehicles.EASYRIDE, "凯越", "450RR 曼岛一代、450R 24 款（亿连仪表，蓝牙名 KY 开头）"),
     )
 
     // 通用仪表排在品牌列表首位，各品牌内优先展示通用入口，其余车型保持原顺序。

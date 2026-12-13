@@ -22,7 +22,7 @@
 亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）共用的连接方式、协议方言和逐项来源见 [easyconn-family.md](easyconn-family.md)；
 台铃 / 极核（PXC 厂商自家 App 分支）见 [pxc-vendor-family.md](pxc-vendor-family.md)；
 思骑出行通用（ThinkerRide）见 [thinkerride-family.md](thinkerride-family.md)；
-亿连骑行通用（按亿连骑行 5.3.0 的行为，不按车型分方言）见 [easyride.md](easyride.md)；
+亿连骑行通用（按亿连骑行 5.3.0 的行为，不按车型分方言；凯越 450RR 曼岛一代、450R 24 款已并入）见 [easyride.md](easyride.md)；
 九号 4.3 / 5 / 7 寸见 [ninebot-family.md](ninebot-family.md)；
 首驱 4.3 / 5 / 6.2 寸见 [shouqu-family.md](shouqu-family.md)；
 凯越 625X / 摩托莫里尼 X-Cape 1200（Yunmo）见 [yunmo-family.md](yunmo-family.md)；
@@ -30,8 +30,8 @@
 
 | 车型 | 协议族 | 连接方式 | 状态 |
 |---|---|---|---|
-| [凯越 450RR 曼岛一代（亿连仪表）](kove-450rr-man-island-1.md) | PXC | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实车测试通过（2026-12-09） |
-| [凯越 450R 24 款（亿连仪表）](kove-450r-2024.md) | PXC（与 450RR 曼岛一代相同） | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实车验证通过（车友，2026-12-09） |
+| [凯越 450RR 曼岛一代（亿连仪表）](kove-450rr-man-island-1.md) | PXC | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实车测试通过（2026-12-09）；2026-12-13 起并入[亿连骑行通用](easyride.md)，不再单列 |
+| [凯越 450R 24 款（亿连仪表）](kove-450r-2024.md) | PXC（与 450RR 曼岛一代相同） | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实车验证通过（车友，2026-12-09，450RR 做法）；2026-12-13 起并入[亿连骑行通用](easyride.md)，不再单列 |
 | [本田 NS150LA（新大洲本田）](honda-ns150la.md) | PXC（SUNDIRO_HONDA_LA） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [本田 NWG150](honda-nwg150.md) | PXC（SUNDIRO_HONDA_LA） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [本田 NS150GX（25 款）](honda-ns150gx-2025.md) | PXC（SUNDIRO_HONDA_GX） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
