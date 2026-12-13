@@ -5,7 +5,7 @@
 - 车辆配置：`Vehicles.EASYRIDE`；协议：`ProtocolSpec.EasyRide` → `protocol/pxc/EasyRideSession.kt`、`EasyRideReplies.kt`
 - 协议族：PXC（亿连 CarbitLink 的 RV 投屏）。监听、唤醒、帧格式与 [450RR 曼岛一代](kove-450rr-man-island-1.md) 共用 `PxcSessionBase` / `PxcFraming`
 - 来源：对照亿连骑行 5.3.0（versionCode 39）的收发行为（只对比行为，没有使用其代码）
-- 状态：**实验**。只跑过单元测试和假仪表，没有上实车
+- 状态：**实验**。在 450RR 曼岛一代上按默认做法实车投屏正常（[验证记录](../validation/easyride-450rr.md)）；其他仪表、其他连接方式没有实车验证
 - 现有的亿连车型（450RR 曼岛一代、450R 24 款、亿连 Wi‑Fi 族 22 款）不受影响，仍按原来的车型配置走
 
 ## 和按车型的亿连档有什么不同
@@ -66,7 +66,7 @@ adb shell am broadcast -n dev.motodeck.debug/dev.motodeck.debug.DebugCommandRece
 
 第一阶段只有蓝牙配网 + 手机建 Wi‑Fi 直连组，和 450RR 曼岛一代用同一条连接（`EasyConnBleLink`，仪表在 `0x50` 回 2）。扫描认亿连服务 UUID、名字含 CARBIT / EASYCONN 或以 KY 开头的设备；找不到时用「显示全部」。
 
-亿连骑行还支持下面这些，等 450RR 上验证过这一档再做：
+亿连骑行还支持下面这些，还没有做（450RR 上已验证这一档，可以开始）：
 
 - 扫仪表上的二维码（`action` 位决定连法：蓝牙配网、加入仪表的直连组、连仪表热点等）
 - 蓝牙的另外两种服务（b360、fff0）和两种特征写法，以及 `0x50` 回 0（局域网发现）和 1（手机加入仪表建的组）
@@ -83,4 +83,4 @@ adb shell am broadcast -n dev.motodeck.debug/dev.motodeck.debug.DebugCommandRece
 ## 验证
 
 - 单元测试：`EasyRideRepliesTest`（尺寸、encoder、时间、扩展配置），`EasyRideLoopbackTest`（假仪表分别跑默认做法、450RR 做法，以及 flavor=3、supportFunctionEx、手机没网、身份回显不符等分支），`EasyRideKoveParityTest`（450RR 做法与 450RR 车型配置逐字节相同）。
-- **没有上实车。** 计划先在 450RR 曼岛一代上用这一档连一次。
+- 实车：2026-12-13 在 450RR 曼岛一代上按默认做法（全部按亿连骑行）连了两次，各稳定投屏约 15、10 分钟，约 20 帧/秒，画面正常，不需要切回任何一项 450RR 做法，见 [easyride-450rr.md](../validation/easyride-450rr.md)。各切换项、扫码等其他连接方式和其他仪表都没有实车验证。

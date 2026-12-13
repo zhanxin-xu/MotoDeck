@@ -64,7 +64,7 @@
 | [极核 AE6 系列](zeeho-ae6.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [钱江 赛 450 / 骁 650](qj-sai450-xiao650.md) | PXC 厂商分支（ZEEHO_SE_PLUS） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [思骑出行通用](thinkerride.md) | 思骑 ThinkerRide | 仪表 Wi‑Fi，蓝牙辅助可选 | 实验，待实车测试 |
-| [亿连骑行通用](easyride.md) | PXC（按亿连骑行 5.3.0） | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实验，待实车测试 |
+| [亿连骑行通用](easyride.md) | PXC（按亿连骑行 5.3.0） | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实验；450RR 曼岛一代实车投屏正常（[记录](../validation/easyride-450rr.md)），其他仪表待测 |
 | [九号 4.3 寸仪表车型](ninebot-4-3in.md) | 九号 UDP（JPEG_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [九号 5 寸仪表车型](ninebot-5in.md) | 九号 UDP（H264_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [九号 7 寸仪表车型](ninebot-7in.md) | 九号 UDP（H264_KCP） | 仪表 Wi‑Fi：Wi‑Fi 直连（不自动连） | 已移植，待实车测试 |
