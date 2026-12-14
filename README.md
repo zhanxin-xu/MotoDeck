@@ -4,9 +4,32 @@
 
 <h1 align="center">MotoDeck</h1>
 
-<p align="center">安卓手机通用的后台投屏方案：把手机上任意 App 投到摩托车 / 电动车仪表上，手机锁屏放兜里照样出画面。</p>
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
+
+<p align="center">把安卓手机上的导航等 App 投到摩托车或电动车仪表上。免 Root，手机锁屏后也能继续投屏。</p>
+
+<p align="center">
+  <a href="https://github.com/zhanxin-xu/MotoDeck/releases"><img src="https://img.shields.io/github/downloads/zhanxin-xu/MotoDeck/total?label=Release%20downloads&amp;color=0e8874" alt="GitHub 发布附件累计下载次数"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/zhanxin-xu/MotoDeck/releases/latest">下载 APK</a> ·
+  <a href="docs/guide/pairing.md">配对教程</a> ·
+  <a href="docs/vehicles/README.md">查看车型</a> ·
+  <a href="https://github.com/zhanxin-xu/MotoDeck/issues/new?template=vehicle-report.yml">反馈实车体验</a>
+</p>
 
 > **状态**：开发中。目前手机端在小米 17 Pro（Android 17 / HyperOS 4）上验证过。仪表支持情况见[实车验证](#实车验证)，其他测试见[验证记录](docs/validation/README.md)。
+
+## 实车投屏
+
+<p align="center">
+  <img src="docs/images/kove-450rr.gif" width="504" alt="凯越 450RR 曼岛一代的仪表先后显示浅色地图和深色导航画面，右侧保留挡位和车速">
+  <br>
+  <sub>凯越 450RR 曼岛一代 · 2026 年 12 月 9 日 · 两段实拍节选，地图和里程已打码</sub>
+</p>
+
+上图拍的是[实车仪表](docs/validation/m2-real-bike-450rr.md)。锁屏效果在[手机端单独验证](docs/validation/vd-poc.md)过，小米 17 Pro 锁屏后，虚拟屏在 5 分半的测试中持续出帧。
 
 ## 为什么做
 
@@ -51,6 +74,8 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 
 预览版安装包在 [Releases](https://github.com/zhanxin-xu/MotoDeck/releases) 页面。安装前请看发布说明里的已知限制。
 
+下载以 `.apk` 结尾的安装包，可用同名 `.sha256` 文件核对。页首徽章统计所有版本的附件下载次数，包含安装包和校验文件，重复下载也会计入。
+
 ## 支持的车型
 
 目前适配 PXC（亿连等）、ThinkerRide、九号、首驱、Yunmo、凯越 TCP 六套协议、42 个车型和两个通用档位。思骑仪表请选[思骑出行通用（实验）](docs/vehicles/thinkerride.md)，支持 Wi‑Fi 连接和蓝牙辅助投屏；用亿连骑行蓝牙连接的仪表（凯越 450RR 曼岛一代、450R 24 款）请选[亿连骑行通用（实验）](docs/vehicles/easyride.md)。完整列表、各车型参数和来源见[车辆适配说明](docs/vehicles/README.md)。
@@ -64,6 +89,10 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 | 凯越 450RR 曼岛二代（凯越 TCP） | 用户确认已验证。[验证记录](docs/validation/kove-450rr-man-island-2-owner.md) |
 
 其余车型仍待实车验证，在车型列表中标为「实验」。
+
+### 你的车投得上吗？
+
+无论是投屏成功、画面比例不对，还是卡在连接的某一步，都欢迎[填写实车反馈](https://github.com/zhanxin-xu/MotoDeck/issues/new?template=vehicle-report.yml)。请写明年款、仪表、手机系统、MotoDeck 版本和实际结果。只在停车时操作，公开截图和日志前请遮住位置、设备标识及配对信息。
 
 ## 代价与限制
 
