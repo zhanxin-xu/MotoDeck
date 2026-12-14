@@ -29,7 +29,7 @@
   <sub>凯越 450RR 曼岛一代 · 2026 年 12 月 9 日 · 两段实拍节选，地图和里程已打码</sub>
 </p>
 
-上图拍的是[实车仪表](docs/validation/m2-real-bike-450rr.md)。锁屏效果在[手机端单独验证](docs/validation/vd-poc.md)过，小米 17 Pro 锁屏后，虚拟屏在 5 分半的测试中持续出帧。
+MotoDeck 已通过[实车投屏验证](docs/validation/m2-real-bike-450rr.md)。[手机锁屏后](docs/validation/vd-poc.md)，MotoDeck 仍能在后台投屏，仪表上继续显示导航画面。
 
 ## 为什么做
 

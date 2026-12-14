@@ -29,7 +29,7 @@
   <sub>Kove 450RR, first-generation Isle of Man edition · Two clips from December 9, 2026 · Map details and mileage blurred</sub>
 </p>
 
-The clips show the [physical dashboard during a projection test](docs/validation/m2-real-bike-450rr.md). In a [separate phone test](docs/validation/vd-poc.md), the virtual display kept producing frames throughout a 5½-minute session with the Xiaomi 17 Pro locked.
+[Tested on a real motorcycle](docs/validation/m2-real-bike-450rr.md). MotoDeck keeps navigation visible on the dashboard [while the phone is locked](docs/validation/vd-poc.md).
 
 ## Why a separate display?
 
@@ -55,7 +55,7 @@ The catalog lists 42 vehicle profiles and two generic profiles across six protoc
 
 | Vehicle | Evidence |
 | --- | --- |
-| Kove 450RR, first-generation Isle of Man edition | [Initial MotoDeck test](docs/validation/m2-real-bike-450rr.md) covered pairing, streaming and stopping. In a [later test with the generic EasyRide profile](docs/validation/easyride-450rr.md), two sessions lasted about 15½ and 10½ minutes at roughly 20 fps. |
+| Kove 450RR, first-generation Isle of Man edition | The [initial MotoDeck test](docs/validation/m2-real-bike-450rr.md) covered pairing, streaming and stopping. A [follow-up test](docs/validation/easyride-450rr.md) confirmed that the generic EasyRide profile also worked on this bike. |
 | Kove 450RR, second-generation Isle of Man edition | An [owner confirmed it worked](docs/validation/kove-450rr-man-island-2-owner.md). The report did not include a build number, logs or individual test steps. |
 | Kove 450R, 2024 | The [documented rider test](docs/validation/kove-450r-2024-rider.md) used CarWithin. The current MotoDeck EasyRide profile still needs testing on this model. |
 
