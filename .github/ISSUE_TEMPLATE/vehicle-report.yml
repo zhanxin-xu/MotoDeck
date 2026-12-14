@@ -1,0 +1,58 @@
+name: 实车反馈 / Vehicle test
+description: 记录 MotoDeck 在你的车上能否连接、出画和持续投屏。Share what worked or where projection stopped.
+title: "[实车反馈] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        成功或失败都欢迎。请在标题中写上车型和年款，只在停车时操作。安全问题请按[安全策略](https://github.com/zhanxin-xu/MotoDeck/blob/main/SECURITY.md)私下报告。
+
+        Both successful and failed tests help. Include the model and year in the title. Test while parked and report security issues privately.
+  - type: input
+    id: vehicle
+    attributes:
+      label: 车型、年款与仪表 / Vehicle, year and dashboard
+      placeholder: 凯越 450RR 曼岛一代，亿连仪表
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: 手机和系统版本 / Phone and OS version
+      placeholder: Xiaomi 17 Pro, Android 17, HyperOS 4
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: MotoDeck 版本与所选档位 / MotoDeck version and profile
+      description: 如用其他程序测试，请注明应用名称和版本。If you tested another app, give its name and version.
+      placeholder: 0.1.0-preview.10, 亿连骑行通用
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: 实测结果 / Test result
+      options:
+        - 持续投屏正常 / Worked as expected
+        - 有画面但显示异常或中断 / Display or stability issue
+        - 已连接但没有画面 / Connected without video
+        - 无法连接 / Could not connect
+        - 其他 / Other
+    validations:
+      required: true
+  - type: textarea
+    id: observations
+    attributes:
+      label: 测试过程 / Observations
+      description: |
+        请写下测试日期、连接方式、投屏应用和时长。试过锁屏、停止或重连的话，结果如何？如果失败，卡在哪一步？
+        Include the date, connection method, app and duration. If tested, describe locking, stopping or reconnecting. For failures, give the last successful step.
+      placeholder: 蓝牙配网成功，约 10 秒后仪表显示地图。投屏 5 分钟，未测试锁屏和重连。
+  - type: markdown
+    attributes:
+      value: |
+        **公开前请检查**：附件可选。请遮住位置、路线、车牌、设备标识、配对码、密码和账号信息。不要上传密钥。
+
+        **Before posting** — Attachments are optional. Hide locations, routes, plates, device IDs, pairing codes, passwords and account details. Never upload keys.
