@@ -7,6 +7,9 @@ interface ClusterProtocol : AutoCloseable {
     /** [fps] 非空表示仪表在握手里指定了帧率，编码按它来；null 用车辆配置的帧率。 */
     data class VideoSize(val width: Int, val height: Int, val fps: Int? = null)
 
+    /** 不该从头重连的错误（乐骑：原版提示后停下、或原版会崩溃 / 卡住的情况），见 [RetrySpec.relink]。 */
+    class Fatal(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
+
     /** 握手直到仪表准备好拉帧，返回仪表协商出的编码尺寸。失败抛 IOException。 */
     fun start(): VideoSize
 

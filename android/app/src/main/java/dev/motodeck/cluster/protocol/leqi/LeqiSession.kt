@@ -29,6 +29,11 @@ import java.nio.charset.StandardCharsets
  * 5. 编码器的每段输出一个视频报文，时间戳从最近一次发开始投屏算起；出第一帧起每 2 秒发尺寸报文 0x06（手机屏幕高、宽）；
  * 6. 所有报文排进一个发送队列，积压超过 30 包时只放行带 IDR 的报文，放行后恢复。
  * 手机不发结束报文，关连接即结束；控制口只收不发，读不到也不影响投屏。
+ *
+ * **有意照搬、不要「改进」的地方**（见 docs/vehicles/leqi.md）：开始投屏重发和 TCP 视频口连接都不设超时；
+ * 视频报文不拆包、不按 UDP 上限丢包（超限就发送失败、断开）；积压时只放行带 IDR 的报文；控制口读不到数据不重连也不断开。
+ * 乐骑机车会崩溃或卡住的地方（`OK` 不完整、尺寸或帧率不可用、本机 UDP 口被占用、IDR 判断越界）抛 [ClusterProtocol.Fatal] 结束，
+ * 其余断开交给会话从头重连（[dev.motodeck.cluster.vehicle.RetrySpec.relink]），和乐骑机车一样不设次数上限。
  */
 class LeqiSession(
     private val route: ClusterRoute,
@@ -75,7 +80,7 @@ class LeqiSession(
 
     override fun start(): ClusterProtocol.VideoSize {
         try {
-            val target = route.remote ?: throw IOException("连接层没有给出仪表地址，乐骑仪表无法连接")
+            val target = route.remote ?: throw ClusterProtocol.Fatal("连接层没有给出仪表地址，乐骑仪表无法连接")
             remote = target
             log("乐骑：仪表传输方式 ${transport.label}")
             status("正在协商乐骑仪表…")
@@ -94,7 +99,7 @@ class LeqiSession(
     /** 乐骑机车照 `OK` 的横屏宽高和帧率建编码器；尺寸为 0 或帧率不大于 0 时它会出错，这里结束会话。 */
     private fun encoding(cap: KoveTcpFrames.Capability): ClusterProtocol.VideoSize {
         if (cap.c <= 0 || cap.d <= 0 || cap.fps <= 0) {
-            throw IOException("乐骑仪表上报的编码参数无法使用（横屏 ${cap.c}×${cap.d}，${cap.fps}fps）")
+            throw ClusterProtocol.Fatal("乐骑仪表上报的编码参数无法使用（横屏 ${cap.c}×${cap.d}，${cap.fps}fps）")
         }
         log("乐骑：按仪表横屏尺寸编码 ${cap.c}×${cap.d} @ ${cap.fps}fps")
         return ClusterProtocol.VideoSize(cap.c, cap.d, cap.fps)
@@ -121,7 +126,7 @@ class LeqiSession(
                 log("乐骑：控制口第 $attempt 次连接失败：${e.message}")
             }
         }
-        throw IOException("仪表端异常，请重启仪表后再试（控制口连不上）", last)
+        throw ClusterProtocol.Fatal("仪表控制口连续 ${params.controlAttempts} 次连不上，请重启仪表后再试", last)
     }
 
     /**
@@ -190,7 +195,7 @@ class LeqiSession(
         try {
             s.bind(InetSocketAddress(params.udpLocalPort))
         } catch (e: IOException) {
-            throw IOException("本机 UDP ${params.udpLocalPort} 口被占用，无法和乐骑仪表通信", e)
+            throw ClusterProtocol.Fatal("本机 UDP ${params.udpLocalPort} 口被占用，无法和乐骑仪表通信", e)
         }
         s.receiveBufferSize = params.socketBufferBytes
         s.sendBufferSize = params.socketBufferBytes
@@ -219,7 +224,7 @@ class LeqiSession(
             return
         }
         if (length < LeqiFrames.REPLY) {
-            fail(IOException("乐骑仪表的 OK 回包不完整（$length 字节）"))
+            fail(ClusterProtocol.Fatal("乐骑仪表的 OK 回包不完整（$length 字节）"))
             return
         }
         val cap = LeqiFrames.capability(reply)
@@ -394,7 +399,8 @@ class LeqiSession(
         synchronized(lock) {
             if (closed) return
             if (failure == null) {
-                failure = IOException("乐骑会话结束：${error.message}", error)
+                val reason = "乐骑会话结束：${error.message}"
+                failure = if (error is ClusterProtocol.Fatal) ClusterProtocol.Fatal(reason, error) else IOException(reason, error)
                 log("乐骑：会话结束：${error.message}")
             }
             queue.clear()

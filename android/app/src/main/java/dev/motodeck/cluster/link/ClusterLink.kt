@@ -44,6 +44,8 @@ interface ClusterLink {
         val onLog: (String) -> Unit,
         val onRoute: (ClusterRoute) -> Unit,
         val onFailed: (String) -> Unit,
+        /** 连接断了、但按车辆配置应从头重连（乐骑）；连接层已自行释放。没有设置时当作 [onFailed]。 */
+        val onLost: ((String) -> Unit)? = null,
     )
 }
 

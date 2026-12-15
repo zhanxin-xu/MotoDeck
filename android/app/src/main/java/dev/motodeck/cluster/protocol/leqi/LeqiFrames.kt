@@ -2,7 +2,7 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.cluster.protocol.leqi
 
-import java.io.IOException
+import dev.motodeck.cluster.protocol.ClusterProtocol
 
 import dev.motodeck.cluster.protocol.kovetcp.KoveTcpFrames
 
@@ -73,7 +73,7 @@ object LeqiFrames {
         for (i in 0 until packet.size - 15) {
             if (packet[i] != ZERO || packet[i + 13] != ZERO || packet[i + 14] != ZERO || packet[i + 15] != ONE) continue
             // 起始码正好在报文末尾时，乐骑机车会读到报文之外而出错
-            if (i + 16 >= packet.size) throw IOException("报文以起始码结尾，无法判断是否关键帧")
+            if (i + 16 >= packet.size) throw ClusterProtocol.Fatal("报文以起始码结尾，无法判断是否关键帧")
             if ((packet[i + 16].toInt() and 31) == 5) return true
         }
         return false

@@ -128,12 +128,12 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
                 buffer.get(data, 0, info.size)
             }
             codec.releaseOutputBuffer(index, false)
-            if (info.size == 0) continue
             if (systemDefault) {
-                // 只有配置标记的输出不交（配置已在输出格式里交过）；其余原样交出，关键帧前不补 SPS/PPS
+                // 只有标记恰好是「配置」的输出不交（配置已在输出格式里交过）；其余原样交出（空的也交），关键帧前不补 SPS/PPS
                 if (info.flags != MediaCodec.BUFFER_FLAG_CODEC_CONFIG) onFrame(data)
                 continue
             }
+            if (info.size == 0) continue
             data = Avc.annexB(data)
             val adaptive = spec.h264Profile == VideoSpec.H264Profile.ADAPTIVE
             if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {

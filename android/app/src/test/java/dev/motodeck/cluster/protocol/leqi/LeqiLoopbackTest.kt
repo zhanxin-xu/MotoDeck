@@ -134,8 +134,15 @@ class LeqiLoopbackTest {
                 now += 33
                 session.sendFrame(idr)
                 assertArrayEquals(LeqiFrames.video(idr, 106), packet(input))
+                // 仪表关了视频口：断开，交给会话从头重连（不是 Fatal）
+                video.close()
+                val deadline = System.currentTimeMillis() + 3000
+                while (System.currentTimeMillis() < deadline) {
+                    try { session.sendFrame(idr); Thread.sleep(20) } catch (_: IOException) { break }
+                }
+                val error = assertThrows(IOException::class.java) { session.sendFrame(idr) }
+                assertFalse(generateSequence<Throwable>(error) { it.cause }.any { it is ClusterProtocol.Fatal })
                 session.close()
-                assertTrue(eof(video))
             }
         }
     }
@@ -215,7 +222,7 @@ class LeqiLoopbackTest {
                 assertArrayEquals(start, packet(DataInputStream(video.getInputStream())))
                 video.getOutputStream().write(hex(reply))
                 val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
-                assertTrue(error.cause is IOException)
+                assertTrue(error.cause is ClusterProtocol.Fatal)
                 assertTrue(eof(video))
             }
         }
@@ -225,7 +232,7 @@ class LeqiLoopbackTest {
         DatagramSocket(InetSocketAddress(0)).use { taken ->
             DatagramSocket(InetSocketAddress(loopback, 0)).use { dash ->
                 val session = session(route(), params(1, dash.localPort).copy(udpLocalPort = taken.localPort))
-                val error = assertThrows(IOException::class.java) { session.start() }
+                val error = assertThrows(ClusterProtocol.Fatal::class.java) { session.start() }
                 assertTrue(error.message!!.contains("被占用"))
             }
         }
@@ -248,13 +255,14 @@ class LeqiLoopbackTest {
                 now += 20
                 session.sendFrame(idr)
                 assertFirstFrame(List(2) { receive(dash).second }, idr, 20)
-                // 超过 UDP 上限的一段发不出去：和乐骑机车一样结束会话
+                // 超过 UDP 上限的一段发不出去：和乐骑机车一样断开，交给会话从头重连（不是 Fatal）
                 session.sendFrame(byteArrayOf(0, 0, 0, 1, 0x65) + ByteArray(70_000))
                 val deadline = System.currentTimeMillis() + 3000
                 while (System.currentTimeMillis() < deadline) {
                     try { session.sendFrame(idr); Thread.sleep(20) } catch (_: IOException) { break }
                 }
-                assertThrows(IOException::class.java) { session.sendFrame(idr) }
+                val error = assertThrows(IOException::class.java) { session.sendFrame(idr) }
+                assertFalse(generateSequence<Throwable>(error) { it.cause }.any { it is ClusterProtocol.Fatal })
                 assertTrue(eof(control))
                 session.close()
             }
@@ -288,6 +296,7 @@ class LeqiLoopbackTest {
             val first = receive(dash)
             dash.send(DatagramPacket(ok, 12, first.first))
             val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
+            assertTrue(error.cause is ClusterProtocol.Fatal)
             assertTrue(error.cause!!.message!!.contains("不完整"))
         }
     }
@@ -385,7 +394,7 @@ class LeqiLoopbackTest {
             route("aaa9", "aaaa"), params(closedPort, closedPort).copy(controlAttempts = 3),
             { if ("控制口第" in it) attempts++ },
         )
-        val error = assertThrows(IOException::class.java) { session.start() }
+        val error = assertThrows(ClusterProtocol.Fatal::class.java) { session.start() }
         assertTrue(error.message!!.contains("重启仪表"))
         assertEquals(3, attempts)
     }

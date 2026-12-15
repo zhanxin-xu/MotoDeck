@@ -32,6 +32,13 @@ import java.util.UUID
  * （-3 只有蓝牙、-4 手机建 5GHz 直连组、-1 手机开热点，第 4 次还没读到就开热点）→ 写 `aaa2` 热点名、`aaa3` 密码、
  * `aaa4` "1" → 每秒读 `aaa1` 拿仪表 IP；60 秒没拿到就（重新）开热点再发一遍。
  * 写特征只看手机这边是否受理，不受理隔 100ms 再写，不设上限。仪表回 OK 之后蓝牙断开不影响投屏。所有状态在主线程上。
+ *
+ * **有意照搬、不要「改进」的地方**（本档的目标是和乐骑机车行为一致，差别只限平台做不到的，见 docs/vehicles/leqi.md）：
+ * - 直连组密码固定 `12345678`、组名带原始厂商名：乐骑机车就这样建组，仪表端可能按它认；不换成随机密码。
+ * - 连接 GATT、写特征、等直连可用、60 秒重开热点都不设超时或次数上限：乐骑机车没有，用户随时可以停止投屏。
+ * - 结束时不移除 Wi‑Fi 直连组：乐骑机车不移除，下次连接直接沿用。
+ * - 不要求仪表 IP 和手机在同一网段、读回的内容不去空白：乐骑机车不检查。
+ * 乐骑机车会崩溃或卡住的地方（标识不足 12 位、IP 不合法）改成报错结束。
  */
 @SuppressLint("MissingPermission")
 internal class LeqiBleLink(
@@ -92,7 +99,8 @@ internal class LeqiBleLink(
                     runCatching { link.close() }
                     gatt = null
                 } else {
-                    fail("仪表蓝牙断开（$status）")
+                    // 乐骑机车：仪表回 OK 之前蓝牙断开（含没连上），全部释放后从头重连
+                    lose("仪表蓝牙断开（$status）")
                 }
             }
         }
@@ -325,7 +333,8 @@ internal class LeqiBleLink(
             override fun onStopped() {
                 if (closed) return
                 hotspot = null
-                if (routed) fail("手机本地热点已关闭")
+                // 已交出连接后热点没了，视频口随之断开，乐骑机车也会因此从头重连
+                if (routed) lose("手机本地热点已关闭")
                 else startHotspot(retry = true)
             }
         }, main)
@@ -436,6 +445,12 @@ internal class LeqiBleLink(
         callbacks.onFailed(message)
     }
 
+    private fun lose(message: String) {
+        if (closed) return
+        release()
+        callbacks.onLost?.invoke(message) ?: callbacks.onFailed(message)
+    }
+
     override fun onStreaming() {
         main.post { streaming = true }
     }
@@ -486,6 +501,7 @@ internal class LeqiBleLink(
 
         private const val MTU = 512
         private const val ADDRESS_TIMEOUT_MS = 60_000L
+        /** 固定密码，有意照搬乐骑机车（见类注释），不是疏漏。 */
         private const val PASSPHRASE = "12345678"
         private val ANY = InetAddress.getByAddress(ByteArray(4)) as Inet4Address
 

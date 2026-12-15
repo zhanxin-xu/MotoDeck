@@ -76,6 +76,10 @@ class ClusterSession(
         private set
 
     @Volatile private var stopped = false
+    /** 从头重连时开新连接和停止投屏互斥，免得停止后又开出一条连接。 */
+    private val relinkLock = Any()
+    /** 从头重连的次数；旧一轮的协议线程据此知道自己已经被取代。 */
+    @Volatile private var relinks = 0
     @Volatile private var linkUp = false
     @Volatile private var everStreamed = false
     @Volatile private var link: ClusterLink? = null
@@ -90,6 +94,7 @@ class ClusterSession(
                 onLog = { AppLog.i(it) },
                 onRoute = { route -> onRoute(route) },
                 onFailed = { reason -> linkUp = false; finish(reason, linkLost = true) },
+                onLost = { reason -> linkUp = false; relink(reason) },
             ),
         )
         link = l
@@ -106,6 +111,8 @@ class ClusterSession(
     private fun runProtocol(route: ClusterRoute) {
         var attempt = 0
         var lastError = "投屏已结束"
+        var lastFailure: Throwable? = null
+        val round = relinks
         while (!stopped) {
             val p = when (val ps = vehicle.protocol) {
                 is ProtocolSpec.Pxc -> PxcSession(route, ps.variant, PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) })
@@ -190,6 +197,7 @@ class ClusterSession(
                 if (!stopped) {
                     AppLog.e("仪表画面推送中断", t)
                     lastError = t.message ?: t.javaClass.simpleName
+                    lastFailure = t
                 }
             } finally {
                 runCatching { encoder?.close() }
@@ -198,7 +206,14 @@ class ClusterSession(
             // 画面稳定推了一阵才算恢复成功、重试次数清零；握手一成功就清零的话，握手总能成功（如九号 5 寸）、
             // 一推就断的仪表会无限重试
             if (streamingAt > 0 && SystemClock.elapsedRealtime() - streamingAt >= STABLE_STREAM_MS) attempt = 0
+            if (round != relinks) return
             if (stopped || !linkUp) break
+            if (vehicle.reconnect.relink) {
+                // 乐骑：全部释放后从头连接；原版提示后停下或会出错的情况才结束
+                if (generateSequence(lastFailure) { it.cause }.any { it is ClusterProtocol.Fatal }) finish(lastError)
+                else relink(lastError)
+                return
+            }
             if (attempt >= vehicle.reconnect.maxAttempts) {
                 finish("画面推送恢复失败（$lastError）")
                 return
@@ -212,7 +227,8 @@ class ClusterSession(
             val until = SystemClock.elapsedRealtime() + wait
             while (!stopped && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
         }
-        finish(lastError)
+        // 连接层已断开并在从头重连时，这一轮的结束不算会话结束
+        if (round == relinks) finish(lastError)
     }
 
     /** 乐骑：「头 60 个报文总长 × 3」存在本机，下次 TCP 视频口用作缓冲区。 */
@@ -275,7 +291,7 @@ class ClusterSession(
 
     fun stop() {
         if (stopped) return
-        stopped = true
+        synchronized(relinkLock) { stopped = true }
         _phase.value = Phase.ENDED
         protocol?.cancel()
         worker?.let { if (it !== Thread.currentThread()) it.join(3000) }
@@ -284,9 +300,38 @@ class ClusterSession(
         status("仪表投屏已停止")
     }
 
+    /**
+     * 从头重连（[dev.motodeck.cluster.vehicle.RetrySpec.relink]）：关掉协议和连接层，等一会儿重新开始蓝牙配网和握手，
+     * 不设次数上限，直到停止投屏。
+     */
+    private fun relink(reason: String) {
+        if (stopped) return
+        relinks++
+        AppLog.i("连接断开（$reason），全部释放后从头重连")
+        _phase.value = Phase.RECOVERING
+        status("连接断开，正在重新连接…")
+        protocol?.let { p ->
+            p.cancel()
+            Thread({ runCatching { p.close() } }, "cluster-close").start()
+        }
+        protocol = null
+        release()
+        Thread({
+            SystemClock.sleep(vehicle.reconnect.delayFor(0))
+            synchronized(relinkLock) {
+                if (stopped) return@Thread
+                worker = null
+                start()
+            }
+        }, "cluster-relink").start()
+    }
+
     private fun finish(reason: String, linkLost: Boolean = false) {
-        val first = !stopped
-        stopped = true
+        val first: Boolean
+        synchronized(relinkLock) {
+            first = !stopped
+            stopped = true
+        }
         _phase.value = Phase.ENDED
         // 连接层先断（如直连组掉线）时也要让协议和编码循环退出；close 可重复调用。
         // finish 可能在主线程（连接层回调）上跑，close 里可能还要给仪表发结束报文，放到后台线程

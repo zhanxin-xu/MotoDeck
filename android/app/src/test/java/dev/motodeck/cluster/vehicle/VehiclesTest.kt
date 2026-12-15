@@ -463,6 +463,8 @@ class VehiclesTest {
             ),
             leqi.video,
         )
+        // 画面断了全部释放、200ms 后从头连接，不设上限
+        assertEquals(RetrySpec(listOf(200), Int.MAX_VALUE, relink = true), leqi.reconnect)
         val params = (leqi.protocol as ProtocolSpec.Leqi).params
         assertEquals(11113, params.controlPort)
         assertEquals(11111, params.videoPort)
@@ -477,6 +479,7 @@ class VehiclesTest {
             assertEquals(v.title, 1, v.video.iFrameIntervalSec)
             assertFalse(v.title, v.video.constantBitrate)
             assertTrue(v.title, v.video.keyFrameRequestMs > 0)
+            assertFalse(v.title, v.reconnect.relink)
             assertTrue(v.title, v.video.h264Profile != VideoSpec.H264Profile.SYSTEM_DEFAULT)
         }
     }

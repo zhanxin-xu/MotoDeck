@@ -188,6 +188,8 @@ object Vehicles {
         ),
         link = LinkSpec.LeqiBle,
         protocol = ProtocolSpec.Leqi(),
+        // 乐骑机车：画面断了就全部释放，200ms 后从头连接，不设次数上限
+        reconnect = RetrySpec(backoffMs = listOf(200), maxAttempts = Int.MAX_VALUE, relink = true),
         status = VehicleProfile.Status.PORTED_UNTESTED,
         doc = "docs/vehicles/leqi.md",
     )

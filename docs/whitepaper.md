@@ -457,7 +457,7 @@ flowchart LR
 | 连接 | `dev.motodeck.cluster.link` | 找到仪表并建立网络，交出 `ClusterRoute`（本机接口、本机地址、仪表地址） |
 | 协议族 | `dev.motodeck.cluster.protocol` | 握手、媒体协商、保活、按仪表节奏发帧；接口 `ClusterProtocol` |
 | 编码 | `dev.motodeck.cluster.video` | 按仪表协商的尺寸建 H.264 编码器，按帧率重复送最新一帧（仪表逐帧拉取，画面不变时也要有帧） |
-| 编排 | `dev.motodeck.cluster.ClusterSession` + `session.ProjectionService` | 虚拟屏与仪表会话生命周期分开：`ensureDisplay` 没有就建、有就调整到仪表分辨率（见下）→ 连接 → 协议 → 编码循环；仪表协商的尺寸与配置不同时就地调整虚拟屏；仪表会话任一环节失败只结束会话并释放热点，虚拟屏和应用保留，直到「关闭虚拟屏」、停止后台服务或守护进程退出。虚拟屏存在期间前台服务常驻一条低优先级通知（交互设计 5.5）。分级重连：画面推送断了而连接层还在时，按车辆配置 `reconnect` 退避自动重新握手；连接层断了（如熄火）结束会话，界面和通知给「重新连接」，按绑定的蓝牙地址直连 |
+| 编排 | `dev.motodeck.cluster.ClusterSession` + `session.ProjectionService` | 虚拟屏与仪表会话生命周期分开：`ensureDisplay` 没有就建、有就调整到仪表分辨率（见下）→ 连接 → 协议 → 编码循环；仪表协商的尺寸与配置不同时就地调整虚拟屏；仪表会话任一环节失败只结束会话并释放热点，虚拟屏和应用保留，直到「关闭虚拟屏」、停止后台服务或守护进程退出。虚拟屏存在期间前台服务常驻一条低优先级通知（交互设计 5.5）。分级重连：画面推送断了而连接层还在时，按车辆配置 `reconnect` 退避自动重新握手；连接层断了（如熄火）结束会话，界面和通知给「重新连接」，按绑定的蓝牙地址直连。例外是 `reconnect.relink` 的车型（目前只有乐骑机车通用，照乐骑机车的做法）：画面断了或握手前蓝牙断了就全部释放，隔 200ms 从头连接，不设次数上限，只有原版会停下或出错的情况（协议抛 `ClusterProtocol.Fatal`）才结束 |
 
 画面走 虚拟屏 → `SurfaceTexture` → GPU 缩放 → `ImageReader` → Bitmap → GL → 编码器（第 5 节），不做零拷贝。
 
@@ -519,7 +519,7 @@ flowchart LR
 | 首驱 | `protocol/shouqu/ShouquFrames.kt`、`ShouquSession.kt` | 单元测试：CarWithin iOS 冒烟测试的字节夹具（`ShouquFramesTest`）；回环假仪表按冒烟测试的时序跑四款仪表、身份与尺寸核对、超时与取消（`ShouquLoopbackTest`） |
 | Yunmo | `protocol/yunmo/YunmoFrames.kt`、`YunmoSession.kt` | 单元测试：CarWithin iOS `MotorcycleProtocolSmoke.swift` 的 Yunmo 字节用例逐项移植（`YunmoFramesTest`）；回环假仪表跑握手、推送与确认、超时与取消（`YunmoLoopbackTest`） |
 | 凯越 TCP | `protocol/kovetcp/KoveTcpFrames.kt`、`KoveTcpSession.kt` | 单元测试：CarWithin `ProfileTest`、`BmsMeterProtocolTest` 的凯越用例和 iOS `Kove450RRSmoke.swift` 的字节夹具逐项移植（`KoveTcpFramesTest`）；回环假仪表跑两种参数的握手、推送、尺寸报文、仪表退出、超时与取消（`KoveTcpLoopbackTest`） |
-| 乐骑机车通用 | `link/LeqiBleLink.kt`、`protocol/leqi/LeqiFrames.kt`、`LeqiSession.kt` | 单元测试：开始投屏尺寸的 2560 上限、尺寸报文、IDR 判断、`OK` 按无符号读并取偶数、蓝牙名前缀、组名、IP 取值（`LeqiFramesTest`）；回环假仪表跑四种传输组合、每秒重发开始投屏且不设上限、收到 `OK` 后 0.5 秒开始编码与再次 `OK` 重建编码器、不可用的 `OK` 报错结束、积压只放行 IDR、头 60 包定下次 TCP 缓冲区、超过 UDP 上限的包结束会话、本机 UDP 口被占用、控制口断开不影响投屏与连不上（`LeqiLoopbackTest`）；蓝牙配网和系统默认编码器只编译通过，未在手机上跑过 |
+| 乐骑机车通用 | `link/LeqiBleLink.kt`、`protocol/leqi/LeqiFrames.kt`、`LeqiSession.kt` | 单元测试：开始投屏尺寸的 2560 上限、尺寸报文、IDR 判断、`OK` 按无符号读并取偶数、蓝牙名前缀、组名、IP 取值（`LeqiFramesTest`）；回环假仪表跑四种传输组合、每秒重发开始投屏且不设上限、收到 `OK` 后 0.5 秒开始编码与再次 `OK` 重建编码器、不可用的 `OK` 报错结束、积压只放行 IDR、头 60 包定下次 TCP 缓冲区、超过 UDP 上限的包结束会话、本机 UDP 口被占用、控制口断开不影响投屏与连不上（`LeqiLoopbackTest`）；蓝牙配网、系统默认编码器和会话层的从头重连只编译通过，未在手机上跑过 |
 | 加入仪表直连组、连仪表热点 | `link/WifiDirectClientLink.kt`、`link/ClusterHotspotLink.kt` | 只编译通过，未连过真仪表 |
 | 编码（新画布） | 同上 | 手机自测：448×736、480×720、1600×700、896×768 硬件编码，首帧含 SPS/PPS/IDR ✅ |
 | 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测（当时虚拟屏为 1280×704，现已改为原生 640×352）：→ 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |

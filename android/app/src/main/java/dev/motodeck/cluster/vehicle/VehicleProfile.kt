@@ -75,7 +75,15 @@ data class VehicleProfile(
  * 重新握手的退避：第 n 次重试前等 backoffMs[n]（超出取最后一个），最多 [maxAttempts] 次。
  * 握手成功后画面连续推了 10 秒以上再断，次数才清零（`ClusterSession.STABLE_STREAM_MS`）。
  */
-data class RetrySpec(val backoffMs: List<Long> = listOf(1000, 2000, 4000, 8000), val maxAttempts: Int = 5) {
+data class RetrySpec(
+    val backoffMs: List<Long> = listOf(1000, 2000, 4000, 8000),
+    val maxAttempts: Int = 5,
+    /**
+     * true：画面断了（视频口断开、握手前蓝牙断开）就全部释放，等 [backoffMs] 第一项后从头连接（蓝牙配网 + 握手），
+     * 不设次数上限，[ClusterProtocol.Fatal] 才结束。乐骑机车就是这样做的；false：保留连接，只重新握手 [maxAttempts] 次。
+     */
+    val relink: Boolean = false,
+) {
     fun delayFor(attempt: Int): Long = backoffMs[minOf(attempt, backoffMs.size - 1)]
 }
 
