@@ -51,7 +51,7 @@ The background service needs Wi-Fi at startup. Keep either USB debugging or wire
 
 ## Vehicle compatibility
 
-The catalog lists 42 vehicle profiles and two generic profiles across six protocol families. A profile marked **实验** (experimental) still needs testing on the vehicle.
+The catalog lists 42 vehicle profiles and three generic profiles across six protocol families. A profile marked **实验** (experimental) still needs testing on the vehicle.
 
 | Vehicle | Evidence |
 | --- | --- |
@@ -59,7 +59,7 @@ The catalog lists 42 vehicle profiles and two generic profiles across six protoc
 | Kove 450RR, second-generation Isle of Man edition | An [owner confirmed it worked](docs/validation/kove-450rr-man-island-2-owner.md). The report did not include a build number, logs or individual test steps. |
 | Kove 450R, 2024 | The [documented rider test](docs/validation/kove-450r-2024-rider.md) used CarWithin. The current MotoDeck EasyRide profile still needs testing on this model. |
 
-For compatible dashboards, see [亿连骑行通用 (EasyRide)](docs/vehicles/easyride.md) or [思骑出行通用 (ThinkerRide)](docs/vehicles/thinkerride.md). The [full catalog](docs/vehicles/README.md) lists connection methods, display settings and test status.
+For compatible dashboards, see [亿连骑行通用 (EasyRide)](docs/vehicles/easyride.md) or [思骑出行通用 (ThinkerRide)](docs/vehicles/thinkerride.md). Dashboards paired through the 乐骑机车 (Leqi) app can try [乐骑机车通用](docs/vehicles/leqi.md), which has not been tested on a vehicle yet. The [full catalog](docs/vehicles/README.md) lists connection methods, display settings and test status.
 
 **Tried it on your bike?** [Share your results](https://github.com/zhanxin-xu/MotoDeck/issues/new?template=vehicle-report.yml) even if everything worked. If setup failed, tell us the last step that worked. Remove locations, device identifiers and pairing details from anything you post.
 

@@ -447,4 +447,32 @@ class VehiclesTest {
         assertEquals(all450rr.size, all450rr.toSet().size)
         assertEquals(Vehicles.KOVE_450RR_MAN_ISLAND_2, VehicleCatalog.search("曼岛二代").single().profile)
     }
+    /** 乐骑机车通用：照乐骑机车 2.0.7 的取值（docs/vehicles/leqi.md），实验状态，只有通用入口。 */
+    @Test
+    fun leqiUniversalFollowsTheLeqiApp() {
+        val leqi = Vehicles.LEQI
+        assertTrue(leqi in Vehicles.all)
+        assertEquals("通用仪表 乐骑机车通用", leqi.title)
+        assertTrue(leqi.experimental)
+        assertEquals(LinkSpec.LeqiBle, leqi.link)
+        assertEquals(ProtocolSpec.Leqi(), leqi.protocol)
+        assertEquals(
+            VideoSpec(640, 352, 30, 4_000_000, keyFrameRequestMs = 5_000, iFrameIntervalSec = 5, constantBitrate = true),
+            leqi.video,
+        )
+        val params = (leqi.protocol as ProtocolSpec.Leqi).params
+        assertEquals(11113, params.controlPort)
+        assertEquals(11111, params.videoPort)
+        assertEquals(11111, params.udpLocalPort)
+        assertEquals(1_000L, params.startResendMs)
+        assertEquals(2_000L, params.sizeReportMs)
+        assertEquals(7, params.controlAttempts)
+        assertEquals(leqi, VehicleCatalog.search("乐骑").single().profile)
+        // 只有乐骑走这套连接；其他车型的编码参数保持默认（关键帧间隔 1 秒、不指定码率模式）
+        assertEquals(listOf(leqi), Vehicles.all.filter { it.link is LinkSpec.LeqiBle || it.protocol is ProtocolSpec.Leqi })
+        for (v in Vehicles.all.filter { it !== leqi }) {
+            assertEquals(v.title, 1, v.video.iFrameIntervalSec)
+            assertFalse(v.title, v.video.constantBitrate)
+        }
+    }
 }

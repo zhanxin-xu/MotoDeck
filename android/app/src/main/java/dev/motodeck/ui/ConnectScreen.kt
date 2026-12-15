@@ -199,6 +199,8 @@ private fun ConnectFlow(
     val wifi = spec as? LinkSpec.ClusterWifi
     val thinkerRide = spec is LinkSpec.ThinkerRide
     val koveBle = spec is LinkSpec.KoveBle
+    // 乐骑：按蓝牙名列出仪表，由用户自己选（乐骑机车也这样），换了仪表就改绑
+    val leqiBle = spec is LinkSpec.LeqiBle
     // 没有可靠名称规则的车型只能列出附近全部设备，由用户自己选
     val mustShowAll = wifi != null && wifi.namePattern == null
     var showAll by remember { mutableStateOf(mustShowAll) }
@@ -268,7 +270,7 @@ private fun ConnectFlow(
 
     // 附近只有一块符合的仪表时直接连（体验约定 2）
     LaunchedEffect(scan?.scanning, scan?.devices?.size) {
-        if (scan != null && step == Step.Scanning && !showAll && !koveBle && !thinkerRide && wifi?.autoConnect != false && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
+        if (scan != null && step == Step.Scanning && !showAll && !koveBle && !leqiBle && !thinkerRide && wifi?.autoConnect != false && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
     }
     // 成功：添加车辆时这时才保存；重新绑定时替换；回主界面
     LaunchedEffect(succeeded) {
@@ -283,7 +285,7 @@ private fun ConnectFlow(
                 if (existed) Toast.makeText(ctx, "这块仪表已经是「${v.name}」", Toast.LENGTH_LONG).show()
             }
             is ConnectMode.Rebind -> Garage.rebind(mode.vehicleId, device, shape)
-            is ConnectMode.Bound -> if ((koveBle || thinkerRide) && saved?.device != device) {
+            is ConnectMode.Bound -> if ((koveBle || leqiBle || thinkerRide) && saved?.device != device) {
                 Garage.rebind(mode.vehicleId, device, shape)
             } else {
                 Garage.touch(mode.vehicleId)
@@ -362,7 +364,7 @@ private fun ConnectFlow(
                     Text(if (scan.scanning) scan.status else "", Modifier.weight(1f), fontSize = 13.sp, color = Moto.TextDim)
                     Link("重新扫描", Modifier.padding(start = 12.dp), enabled = !scan.scanning) { scanner.start(showAll) }
                 }
-                if ((wifi != null && !mustShowAll) || koveBle) {
+                if ((wifi != null && !mustShowAll) || koveBle || leqiBle) {
                     Link(if (showAll) "只显示认得的仪表" else "找不到？显示附近全部设备") { showAll = !showAll; scanner.start(showAll) }
                 }
                 if (scan.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())

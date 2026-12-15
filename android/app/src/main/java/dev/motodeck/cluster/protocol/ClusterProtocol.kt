@@ -4,7 +4,8 @@ package dev.motodeck.cluster.protocol
 
 /** 一个协议族的一次投屏会话。实现只认自己的参数，不出现车型名（白皮书 13.5）。 */
 interface ClusterProtocol : AutoCloseable {
-    data class VideoSize(val width: Int, val height: Int)
+    /** [fps] 非空表示仪表在握手里指定了帧率，编码按它来；null 用车辆配置的帧率。 */
+    data class VideoSize(val width: Int, val height: Int, val fps: Int? = null)
 
     /** 握手直到仪表准备好拉帧，返回仪表协商出的编码尺寸。失败抛 IOException。 */
     fun start(): VideoSize

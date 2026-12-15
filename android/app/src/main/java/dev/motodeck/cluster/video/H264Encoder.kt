@@ -33,7 +33,7 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, spec.iFrameIntervalSec)
             if (adaptive) {
                 setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_VBR)
                 setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
@@ -55,6 +55,7 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
                 setInteger(MediaFormat.KEY_PRIORITY, 0)
                 setInteger(MediaFormat.KEY_LATENCY, 1)
                 setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                if (spec.constantBitrate) setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_CBR)
                 setInteger(
                     MediaFormat.KEY_PROFILE,
                     if (spec.h264Profile == VideoSpec.H264Profile.MAIN) CodecProfileLevel.AVCProfileMain else CodecProfileLevel.AVCProfileBaseline,

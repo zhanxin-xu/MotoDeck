@@ -24,6 +24,7 @@ import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideSession
 import dev.motodeck.cluster.protocol.yunmo.YunmoSession
 import dev.motodeck.cluster.protocol.kovetcp.KoveTcpSession
+import dev.motodeck.cluster.protocol.leqi.LeqiSession
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
@@ -139,6 +140,11 @@ class ClusterSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     { AppLog.i(it) }, { status(it) },
                 )
+                is ProtocolSpec.Leqi -> LeqiSession(
+                    route, ps.params,
+                    app.resources.displayMetrics.let { ClusterProtocol.VideoSize(it.widthPixels, it.heightPixels) },
+                    vehicle.video.fps, { AppLog.i(it) }, { status(it) },
+                )
             }
             protocol = p
             var encoder: FrameEncoder? = null
@@ -161,13 +167,15 @@ class ClusterSession(
                         h264Profile = VideoSpec.H264Profile.ADAPTIVE,
                     )
                 } else vehicle.video
+                // 仪表在握手里指定了帧率（乐骑）时按它编码、按它出帧
+                    .let { v -> size.fps?.let { v.copy(fps = it) } ?: v }
                 encoder = FrameEncoder.create(size.width, size.height, encoding) { AppLog.i(it) }
                 streamingSince = SystemClock.elapsedRealtime()
                 streamingAt = streamingSince
                 _phase.value = Phase.STREAMING
                 status("投屏中 · ${route.label} · ${size.width}×${size.height}")
                 if (!everStreamed) { everStreamed = true; runCatching(onStreaming).onFailure { AppLog.e("onStreaming", it) } }
-                encodeLoop(encoder, p)
+                encodeLoop(encoder, p, encoding.fps)
             } catch (t: Throwable) {
                 if (!stopped) {
                     AppLog.e("仪表画面推送中断", t)
@@ -198,8 +206,8 @@ class ClusterSession(
     }
 
     /** 仪表逐帧拉取：画面不变也按帧率重复送最后一帧，否则仪表等不到帧会超时断开。 */
-    private fun encodeLoop(encoder: FrameEncoder, p: ClusterProtocol) {
-        val interval = 1_000_000_000L / vehicle.video.fps
+    private fun encodeLoop(encoder: FrameEncoder, p: ClusterProtocol, fps: Int) {
+        val interval = 1_000_000_000L / fps
         val began = System.nanoTime()
         var next = began
         var nextKey = SystemClock.elapsedRealtime()

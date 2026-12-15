@@ -53,6 +53,7 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `vehicle/Vehicles.kt`（`yunmo()`） | `InstrumentOutput.kt` 的 `KOVE_625X`、`MORINI_XCAPE_1200`、`apGateway`，`StreamProfile.yunmo()` | 改写成车辆配置 |
 | `protocol/kovetcp/KoveTcpFrames.kt` | `Kove450RRConnection.java` 的 `packetize()`、`hardVideoPacket()`、`packet()`、`dimensions()`、EY `activate`（`koveHard` 部分经 CarWithin 引入 carwithin-kove，见下文） | 只改成 Kotlin、拆成单独文件 |
 | `protocol/kovetcp/KoveTcpSession.kt` | `Kove450RRConnection.java`、`MirrorSession.java` 的凯越部分（`start()`、`tick()`、`send()`） | `koveHard` 拆成独立参数；尺寸报文由宽高推出；2 秒尺寸报文放到后台线程 |
+| `protocol/leqi/LeqiSession.kt` | 经 MotoDeck 的 `KoveTcpSession.kt` 间接沿用 `Kove450RRConnection.java` 的会话骨架（读线程、出错关连接） | 握手、传输方式、时序与取值按乐骑机车 2.0.7 的行为重写（只对比行为，没有使用其代码），见 `docs/vehicles/leqi.md` |
 | `vehicle/Vehicles.kt`（`koveTcp()`） | `InstrumentOutput.kt` 的 `KOVE_450RR_MAN_ISLAND_2`、`KOVE_800X_HARD`、`apGateway`，`StreamProfile.kove450RR()`、`kove800XHard()` | 改写成车辆配置 |
 
 CarWithin 自身收录的上游里，引入了 MOTO-HUB 的 ThinkerRide 与 Yunmo、carwithin-kove 和 KCP（见下三节）；KoveMirror（MIT，只用于未移植的 800X 2024 旅行版）、CarNine、NineCast（九号车辆蓝牙）等其他上游都没有引入。

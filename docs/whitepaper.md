@@ -500,6 +500,7 @@ flowchart LR
 | 首驱（PXC 式控制帧，手机发投屏请求后仪表回连，[说明](vehicles/shouqu-family.md)） | 手机连仪表的 Wi‑Fi 直连或热点 | 首驱 4.3 寸 / 5 寸（H.264、JPEG 两档）/ 6.2 寸，共 4 款 | 已移植，待实车测试（实验） |
 | Yunmo（TCP 推 JPEG、逐张确认，[说明](vehicles/yunmo-family.md)） | 手机连仪表热点（网关 192.168.4.1）或加入仪表的 Wi‑Fi 直连组 | 凯越 625X、摩托莫里尼 X-Cape 1200，共 2 款 | 已移植，待实车测试（实验） |
 | 凯越 TCP（控制口 + 视频口，H.264 Main，[说明](vehicles/kove-tcp-family.md)） | 手机连仪表热点（网关 192.168.13.1）或加入仪表的 Wi‑Fi 直连组 | 凯越 450RR 曼岛二代、800X 硬汉，共 2 款 | 曼岛二代[已验证（用户反馈）](validation/kove-450rr-man-island-2-owner.md)；800X 硬汉待实车测试（实验），底部 30 像素留边未移植 |
+| [乐骑机车通用](vehicles/leqi.md)（尔雅，与凯越 TCP 同一套报文） | 蓝牙配网，手机建 5GHz Wi‑Fi 直连组或本地热点；控制口有无、视频走 TCP 还是 UDP 按仪表的蓝牙特征 | 通用仪表入口。顺序、间隔、兜底照乐骑机车 2.0.7 的行为；按仪表 `OK` 里的横屏尺寸和帧率编码；会话和配网单独实现，凯越 TCP 族的代码不变 | 实验，只跑过单元测试和假仪表，待实车测试 |
 
 亿连 Wi‑Fi 族与 CarWithin 的差异都在方言参数和连接方式里，没有按车型名写的分支（见 [easyconn-family.md](vehicles/easyconn-family.md)）。台铃 / 极核这一支 PXC 的控制流程与亿连相反（默认每个请求都回、没见过的命令判失败），所以做成 PXC 的第二个分支：连接骨架共用（`PxcSessionBase`），收发各自实现、参数各自一份（`PxcVendorVariant`），同样没有车型名分支（见 [pxc-vendor-family.md](vehicles/pxc-vendor-family.md)）。画面格式（H.264 / JPEG）也是车辆配置（`VideoSpec.codec`），编排层按它选编码器。ThinkerRide 是另一套协议（手机监听、仪表回连、手机推送，CarWithin 移植自 MOTO-HUB），蓝牙辅助按用户选择启用。扫码可以请求指定热点，用户可选加密记住热点。控制与视频就绪后开始推帧，无需等待蓝牙确认或镜像通道。网络保持时各 TCP 端口单独等待重接（见 [thinkerride-family.md](vehicles/thinkerride-family.md)）。九号三种仪表只差画面方式（UDP 直推 H.264、KCP 可靠发送、JPEG），写成一个参数（见 [ninebot-family.md](vehicles/ninebot-family.md)）。Yunmo 两款车只差分辨率（见 [yunmo-family.md](vehicles/yunmo-family.md)）。凯越 TCP 两款在 CarWithin 里靠一个 `koveHard` 开关区分，拆成独立参数（见 [kove-tcp-family.md](vehicles/kove-tcp-family.md)）。首驱四款只差画面方式（JPEG 拉帧、SQ H.264 拉帧、H.264 推流）和允许的尺寸，写成参数（见 [shouqu-family.md](vehicles/shouqu-family.md)）。
 
@@ -518,6 +519,7 @@ flowchart LR
 | 首驱 | `protocol/shouqu/ShouquFrames.kt`、`ShouquSession.kt` | 单元测试：CarWithin iOS 冒烟测试的字节夹具（`ShouquFramesTest`）；回环假仪表按冒烟测试的时序跑四款仪表、身份与尺寸核对、超时与取消（`ShouquLoopbackTest`） |
 | Yunmo | `protocol/yunmo/YunmoFrames.kt`、`YunmoSession.kt` | 单元测试：CarWithin iOS `MotorcycleProtocolSmoke.swift` 的 Yunmo 字节用例逐项移植（`YunmoFramesTest`）；回环假仪表跑握手、推送与确认、超时与取消（`YunmoLoopbackTest`） |
 | 凯越 TCP | `protocol/kovetcp/KoveTcpFrames.kt`、`KoveTcpSession.kt` | 单元测试：CarWithin `ProfileTest`、`BmsMeterProtocolTest` 的凯越用例和 iOS `Kove450RRSmoke.swift` 的字节夹具逐项移植（`KoveTcpFramesTest`）；回环假仪表跑两种参数的握手、推送、尺寸报文、仪表退出、超时与取消（`KoveTcpLoopbackTest`） |
+| 乐骑机车通用 | `link/LeqiBleLink.kt`、`protocol/leqi/LeqiFrames.kt`、`LeqiSession.kt` | 单元测试：开始投屏尺寸的 2560 上限、尺寸报文、SPS / PPS 拆包、`OK` 取偶数、蓝牙名前缀（`LeqiFramesTest`）；回环假仪表跑四种传输组合、每秒重发开始投屏、重复与非 `OK` 回包、帧率兜底、超过 UDP 上限的包、控制口断开与连不上（`LeqiLoopbackTest`）；蓝牙配网只编译通过，未连过真仪表 |
 | 加入仪表直连组、连仪表热点 | `link/WifiDirectClientLink.kt`、`link/ClusterHotspotLink.kt` | 只编译通过，未连过真仪表 |
 | 编码（新画布） | 同上 | 手机自测：448×736、480×720、1600×700、896×768 硬件编码，首帧含 SPS/PPS/IDR ✅ |
 | 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测（当时虚拟屏为 1280×704，现已改为原生 640×352）：→ 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |
