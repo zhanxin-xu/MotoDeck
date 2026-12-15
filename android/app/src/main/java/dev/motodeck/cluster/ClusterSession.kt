@@ -87,32 +87,37 @@ class ClusterSession(
     @Volatile private var worker: Thread? = null
 
     fun start() {
+        // 每条连接记住自己属于第几轮；从头重连后，旧一轮的回调和线程一律作废
+        val round = relinks
         val l = ClusterLinks.open(
             app, vehicle.link, device, ::blePhoneId,
             ClusterLink.Callbacks(
-                onStatus = { message -> status(message) },
+                onStatus = { message -> if (round == relinks) status(message) },
                 onLog = { AppLog.i(it) },
-                onRoute = { route -> onRoute(route) },
-                onFailed = { reason -> linkUp = false; finish(reason, linkLost = true) },
-                onLost = { reason -> linkUp = false; relink(reason) },
+                onRoute = { route -> onRoute(route, round) },
+                onFailed = { reason -> if (round == relinks) { linkUp = false; finish(reason, linkLost = true) } },
+                onLost = { reason -> relink(reason, round) },
             ),
         )
         link = l
         l.start()
     }
 
-    private fun onRoute(route: ClusterRoute) {
-        if (stopped || worker != null) return
-        linkUp = true
+    private fun onRoute(route: ClusterRoute, round: Int) {
+        val current: ClusterLink?
+        synchronized(relinkLock) {
+            if (stopped || round != relinks || worker != null) return
+            linkUp = true
+            current = link
+            worker = Thread({ runProtocol(route, round, current) }, "cluster-session").also { it.start() }
+        }
         status("已连上 ${route.label}（${route.remote?.hostAddress ?: "等待仪表回连"}），协商投屏…")
-        worker = Thread({ runProtocol(route) }, "cluster-session").also { it.start() }
     }
 
-    private fun runProtocol(route: ClusterRoute) {
+    private fun runProtocol(route: ClusterRoute, round: Int, routeLink: ClusterLink?) {
         var attempt = 0
         var lastError = "投屏已结束"
         var lastFailure: Throwable? = null
-        val round = relinks
         while (!stopped) {
             val p = when (val ps = vehicle.protocol) {
                 is ProtocolSpec.Pxc -> PxcSession(route, ps.variant, PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) })
@@ -151,14 +156,22 @@ class ClusterSession(
                     route, ps.params,
                     { app.resources.displayMetrics.let { ClusterProtocol.VideoSize(it.widthPixels, it.heightPixels) } },
                     leqiBufferStore(), { AppLog.i(it) }, { status(it) },
+                    // 仪表回第一个 OK 起蓝牙断开不再结束连接（乐骑机车也是这时记为已连上）
+                    onFirstOk = { routeLink?.onStreaming() },
                 )
             }
-            protocol = p
+            // 登记协议和判断轮次在同一把锁里：从头重连要么取得这个协议去取消，要么这里发现已作废直接退出
+            synchronized(relinkLock) {
+                if (stopped || round != relinks) {
+                    runCatching { p.close() }
+                    return
+                }
+                protocol = p
+            }
             var encoder: FrameEncoder? = null
             var streamingAt = 0L
             try {
                 val size = p.start()
-                link?.onStreaming()
                 if (size.width != vehicle.video.width || size.height != vehicle.video.height) {
                     AppLog.i("仪表协商尺寸 ${size.width}×${size.height}，与配置 ${vehicle.video.width}×${vehicle.video.height} 不同，以仪表为准")
                 }
@@ -176,7 +189,7 @@ class ClusterSession(
                 } else vehicle.video
                 // 仪表在握手里指定了帧率（乐骑）时按它编码、按它出帧
                     .let { v -> size.fps?.let { v.copy(fps = it) } ?: v }
-                encoder = FrameEncoder.create(size.width, size.height, encoding) { AppLog.i(it) }
+                encoder = createEncoder(size.width, size.height, encoding)
                 streamingSince = SystemClock.elapsedRealtime()
                 streamingAt = streamingSince
                 _phase.value = Phase.STREAMING
@@ -189,7 +202,7 @@ class ClusterSession(
                     AppLog.i("仪表要求重新编码：${next.width}×${next.height}" + (next.fps?.let { " @ ${it}fps" } ?: ""))
                     display.resize(DisplaySpec.forCluster(next.width, next.height, vehicle.layoutDpi))
                     val again = encoding.copy(width = next.width, height = next.height, fps = next.fps ?: encoding.fps)
-                    encoder = FrameEncoder.create(next.width, next.height, again) { AppLog.i(it) }
+                    encoder = createEncoder(next.width, next.height, again)
                     status("投屏中 · ${route.label} · ${next.width}×${next.height}")
                     again.fps
                 }
@@ -211,7 +224,7 @@ class ClusterSession(
             if (vehicle.reconnect.relink) {
                 // 乐骑：全部释放后从头连接；原版提示后停下或会出错的情况才结束
                 if (generateSequence(lastFailure) { it.cause }.any { it is ClusterProtocol.Fatal }) finish(lastError)
-                else relink(lastError)
+                else relink(lastError, round)
                 return
             }
             if (attempt >= vehicle.reconnect.maxAttempts) {
@@ -304,26 +317,43 @@ class ClusterSession(
      * 从头重连（[dev.motodeck.cluster.vehicle.RetrySpec.relink]）：关掉协议和连接层，等一会儿重新开始蓝牙配网和握手，
      * 不设次数上限，直到停止投屏。
      */
-    private fun relink(reason: String) {
-        if (stopped) return
-        relinks++
+    private fun relink(reason: String, round: Int) {
+        val oldProtocol: ClusterProtocol?
+        val oldLink: ClusterLink?
+        val next: Int
+        // 同一轮只认领一次：轮次加一，同时取走这一轮的协议和连接
+        synchronized(relinkLock) {
+            if (stopped || round != relinks) return
+            next = ++relinks
+            linkUp = false
+            oldProtocol = protocol
+            protocol = null
+            oldLink = link
+            link = null
+        }
         AppLog.i("连接断开（$reason），全部释放后从头重连")
         _phase.value = Phase.RECOVERING
         status("连接断开，正在重新连接…")
-        protocol?.let { p ->
+        oldProtocol?.let { p ->
             p.cancel()
             Thread({ runCatching { p.close() } }, "cluster-close").start()
         }
-        protocol = null
-        release()
+        oldLink?.close()
         Thread({
             SystemClock.sleep(vehicle.reconnect.delayFor(0))
             synchronized(relinkLock) {
-                if (stopped) return@Thread
+                if (stopped || next != relinks) return@Thread
                 worker = null
                 start()
             }
         }, "cluster-relink").start()
+    }
+
+    /** 本机编码器按这组参数起不来，重连也没用：报错结束（乐骑机车此时也会出错）。 */
+    private fun createEncoder(width: Int, height: Int, spec: VideoSpec): FrameEncoder = try {
+        FrameEncoder.create(width, height, spec) { AppLog.i(it) }
+    } catch (e: Exception) {
+        throw ClusterProtocol.Fatal("手机编码器无法按 ${width}×$height 启动：${e.message}", e)
     }
 
     private fun finish(reason: String, linkLost: Boolean = false) {

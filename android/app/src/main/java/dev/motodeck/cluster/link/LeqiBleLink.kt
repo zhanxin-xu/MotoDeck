@@ -47,6 +47,8 @@ internal class LeqiBleLink(
     private val callbacks: ClusterLink.Callbacks,
 ) : ClusterLink {
     private val main = Handler(Looper.getMainLooper())
+    /** 系统热点回调专用（同在主线程）：释放时清 [main] 的延迟任务，不能连带删掉系统排进来的热点回调。 */
+    private val hotspotEvents = Handler(Looper.getMainLooper())
     private val addressTimeout = Runnable { onAddressTimeout() }
     private var gatt: BluetoothGatt? = null
     private var readResult: ((String) -> Unit)? = null
@@ -57,6 +59,10 @@ internal class LeqiBleLink(
     private var groupFailures = 0
     private var hotspot: WifiManager.LocalOnlyHotspotReservation? = null
     private var hotspotFailures = 0
+    /** 每次申请热点加一；旧申请迟到的回调据此丢弃（开着的就关掉）。 */
+    private var hotspotRequest = 0
+    /** 正在关旧热点或等系统回调；这期间不再重复申请（同一进程重复申请系统会抛异常）。 */
+    private var hotspotOpening = false
     private var closed = false
     private var began = false
     private var identityRead = false
@@ -93,7 +99,7 @@ internal class LeqiBleLink(
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(link: BluetoothGatt, status: Int, state: Int) = dispatch(link) {
             when (state) {
-                BluetoothProfile.STATE_CONNECTED -> link.discoverServices()
+                BluetoothProfile.STATE_CONNECTED -> if (!link.discoverServices()) lose("无法发现仪表蓝牙服务")
                 BluetoothProfile.STATE_DISCONNECTED -> if (streaming) {
                     callbacks.onLog("乐骑：投屏中仪表蓝牙断开（$status），画面继续")
                     runCatching { link.close() }
@@ -220,8 +226,9 @@ internal class LeqiBleLink(
         callbacks.onStatus("正在建立手机 Wi‑Fi 直连组…")
         val manager = context.getSystemService(WifiP2pManager::class.java)
         val channel = manager?.initialize(context, main.looper) {
-            if (!closed) callbacks.onLog("乐骑：Wi‑Fi 直连通道断开")
             p2p = null
+            // 配网中系统直连服务断了就再也等不到回调：从头重连；已交出连接时由视频口决定
+            if (!closed && !routed) lose("Wi‑Fi 直连通道断开") else if (!closed) callbacks.onLog("乐骑：Wi‑Fi 直连通道断开")
         }
         if (manager == null || channel == null) {
             fail("手机不支持 Wi‑Fi 直连")
@@ -293,6 +300,11 @@ internal class LeqiBleLink(
     /** 开手机本地热点；这次连接已经开着一个时先关掉、等 2 秒。失败隔 1 秒重开，连续 5 次后放弃。 */
     private fun startHotspot(retry: Boolean = false) {
         if (closed) return
+        // 上一轮配网（写参数、读 IP、60 秒计时）到此作废，免得在新热点起来前读到旧 IP
+        provisionRound++
+        main.removeCallbacks(addressTimeout)
+        if (hotspotOpening) return
+        hotspotOpening = true
         if (!retry) hotspotFailures = 0
         callbacks.onStatus("正在开启手机本地热点…")
         val open = hotspot ?: return openHotspot()
@@ -307,12 +319,14 @@ internal class LeqiBleLink(
             fail("手机无法建立本地热点")
             return
         }
-        wifi.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
+        val request = ++hotspotRequest
+        val callback = object : WifiManager.LocalOnlyHotspotCallback() {
             override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
-                if (closed) {
+                if (closed || request != hotspotRequest) {
                     reservation.close()
                     return
                 }
+                hotspotOpening = false
                 hotspot = reservation
                 hotspotFailures = 0
                 val config = reservation.softApConfiguration
@@ -320,7 +334,8 @@ internal class LeqiBleLink(
             }
 
             override fun onFailed(reason: Int) {
-                if (closed) return
+                if (closed || request != hotspotRequest) return
+                hotspotOpening = false
                 callbacks.onLog("乐骑：本地热点开启失败（$reason）")
                 if (hotspotFailures > 4) {
                     fail("连接异常，请开关 Wi‑Fi 后再试")
@@ -331,22 +346,29 @@ internal class LeqiBleLink(
             }
 
             override fun onStopped() {
-                if (closed) return
+                if (closed || request != hotspotRequest) return
+                runCatching { hotspot?.close() }
                 hotspot = null
                 // 已交出连接后热点没了，视频口随之断开，乐骑机车也会因此从头重连
                 if (routed) lose("手机本地热点已关闭")
                 else startHotspot(retry = true)
             }
-        }, main)
+        }
+        try {
+            wifi.startLocalOnlyHotspot(callback, hotspotEvents)
+        } catch (e: RuntimeException) {
+            hotspotOpening = false
+            fail("手机无法建立本地热点（${e.javaClass.simpleName}）")
+        }
     }
 
     /** 依次写热点名、密码、"1"，再每秒读一次仪表 IP；60 秒没读到就重新开热点。 */
     private fun provision(ssid: String, password: String) {
         val round = ++provisionRound
         callbacks.onStatus("正在通过蓝牙发送配网参数…")
-        write(SSID, ssid.encodeToByteArray()) {
-            write(PASSWORD, password.encodeToByteArray()) {
-                write(MODE, "1".encodeToByteArray()) {
+        write(SSID, ssid.encodeToByteArray(), round) {
+            write(PASSWORD, password.encodeToByteArray(), round) {
+                write(MODE, "1".encodeToByteArray(), round) {
                     callbacks.onStatus("等待仪表加入手机网络…")
                     main.removeCallbacks(addressTimeout)
                     main.postDelayed(addressTimeout, ADDRESS_TIMEOUT_MS)
@@ -412,7 +434,9 @@ internal class LeqiBleLink(
      * 写一个特征，只看手机这边是否受理（不等仪表回写入结果）：受理了或仪表没有这个特征就继续；
      * 不受理隔 100ms 再写，不设上限。
      */
-    private fun write(id: UUID, value: ByteArray, next: () -> Unit) {
+    private fun write(id: UUID, value: ByteArray, round: Int? = null, next: () -> Unit) {
+        // 配网参数的写入属于某一轮；热点重开后旧一轮的重写直接停下
+        if (round != null && round != provisionRound) return
         val link = gatt ?: return
         val service = link.getService(SERVICE)
         if (service == null) {
@@ -423,7 +447,7 @@ internal class LeqiBleLink(
         if (ch == null || link.writeCharacteristic(ch, value, ch.writeType) == BluetoothStatusCodes.SUCCESS) {
             next()
         } else {
-            later(100) { write(id, value, next) }
+            later(100) { write(id, value, round, next) }
         }
     }
 

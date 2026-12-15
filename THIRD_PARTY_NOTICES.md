@@ -24,7 +24,7 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `link/EasyConnBleLink.kt` | `EasyConnBleLink.kt`（含 #276） | 交出 MotoDeck 的 `ClusterRoute`；蓝牙名前缀改由车辆配置提供；权限只保留 Android 13+ |
 | `protocol/pxc/PxcFraming.kt` | `TailingProtocol.java` | 只保留 PXC 主帧与配套帧 |
 | `protocol/pxc/PxcSession.kt`、`PxcIdentity.kt` | `TailingConnection.java` 的亿连路径 | 按车型的判断改成 `PxcVariant` 参数；身份存储、手机信息改为注入，便于单元测试 |
-| `video/GpuEncoderSurface.java` | `GpuEncoderSurface.java` | 只改了包名 |
+| `video/GpuEncoderSurface.java` | `GpuEncoderSurface.java` | 改了包名；位图尺寸变化时重新分配纹理 |
 | `video/H264Encoder.kt`、`video/Avc.kt` | `MirrorSession.java`、`StreamProfile.avcLevel()` | 只取编码器配置与输出处理 |
 | `vehicle/Vehicles.kt` | `StreamProfile`、`InstrumentModel`、`TailingConnection` 中的 450RR 与亿连 Wi‑Fi 族车型参数 | 改写成车辆配置 |
 | `vehicle/EasyConnDialects.kt` | `TailingConnection` 亿连路径里按 `Transport` / `hondaWake()` 等的判断 | 展开成每种方言一份 `PxcVariant` |

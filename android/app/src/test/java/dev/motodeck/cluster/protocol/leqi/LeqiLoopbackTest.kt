@@ -167,12 +167,19 @@ class LeqiLoopbackTest {
     @Test fun everyOkRestartsTheEncoderHalfASecondLater() {
         ServerSocket(0, 1, loopback).use { videoServer ->
             videoServer.soTimeout = 3000
-            val session = session(route("aaaa"), params(1, videoServer.localPort).copy(okSettleMs = 500))
+            val firstOk = java.util.concurrent.CountDownLatch(1)
+            val session = LeqiSession(
+                route("aaaa"), params(1, videoServer.localPort).copy(okSettleMs = 500), { phone }, MemoryStore(), {},
+                onFirstOk = { firstOk.countDown() },
+            )
             val started = background { session.start() }
             val video = videoServer.accept().apply { soTimeout = 3000 }
             assertArrayEquals(start, packet(DataInputStream(video.getInputStream())))
             val okAt = System.nanoTime()
             video.getOutputStream().write(ok)
+            // 第一个 OK 一到就通知连接层（不等 0.5 秒后开始编码）
+            assertTrue(firstOk.await(400, TimeUnit.MILLISECONDS))
+            assertFalse(started.isDone)
             assertEquals(ClusterProtocol.VideoSize(1024, 470, 30), started.get(3, TimeUnit.SECONDS))
             assertTrue((System.nanoTime() - okAt) / 1_000_000 >= 450)
             assertEquals(null, session.restartWanted())
@@ -187,6 +194,19 @@ class LeqiLoopbackTest {
             assertEquals(ClusterProtocol.VideoSize(512, 256, 15), restart)
             assertTrue((System.nanoTime() - againAt) / 1_000_000 >= 450)
             assertEquals(null, session.restartWanted())
+            // 连着两个 OK：按收到的顺序各重建一次，不会互相覆盖
+            video.getOutputStream().write(hex("4F 4B 00 02 00 01 00 02 00 01 0F D0 07") + ok)
+            Thread.sleep(700)
+            assertEquals(ClusterProtocol.VideoSize(512, 256, 15), session.restartWanted())
+            assertEquals(ClusterProtocol.VideoSize(1024, 470, 30), session.restartWanted())
+            assertEquals(null, session.restartWanted())
+            // 不出帧时编码循环也能从这里得知视频口断了
+            video.close()
+            val deadline = System.currentTimeMillis() + 3000
+            while (System.currentTimeMillis() < deadline) {
+                try { session.restartWanted(); Thread.sleep(20) } catch (_: IOException) { break }
+            }
+            assertThrows(IOException::class.java) { session.restartWanted() }
             session.close()
         }
     }

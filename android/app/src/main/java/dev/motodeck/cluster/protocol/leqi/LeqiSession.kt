@@ -46,6 +46,8 @@ class LeqiSession(
     private val status: (String) -> Unit = {},
     /** 单调时钟（毫秒）。 */
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** 仪表回第一个 `OK` 时（在读线程上）调用：乐骑机车从这时起不再因蓝牙断开而重连。 */
+    private val onFirstOk: () -> Unit = {},
 ) : ClusterProtocol {
     interface BufferStore {
         /** 0 表示还没有记录。 */
@@ -60,7 +62,8 @@ class LeqiSession(
     private var udp: DatagramSocket? = null
     private var remote: InetAddress? = null
     private var capability: KoveTcpFrames.Capability? = null
-    private var restart: ClusterProtocol.VideoSize? = null
+    /** 之后每个 `OK`：到点（收到后 [LeqiParams.okSettleMs]）按收到的顺序交给编码循环重建编码器。 */
+    private val restarts = ArrayDeque<Pair<Long, KoveTcpFrames.Capability>>()
     private var failure: IOException? = null
     private var cancelled = false
     private var closed = false
@@ -229,26 +232,36 @@ class LeqiSession(
         }
         val cap = LeqiFrames.capability(reply)
         log("乐骑：仪表回 OK：竖屏 ${cap.a}×${cap.b}，横屏 ${cap.c}×${cap.d}，${cap.fps}fps，码率 ${cap.tail}kbps")
-        synchronized(lock) {
+        val first = synchronized(lock) {
+            if (closed) return
             if (capability == null) {
                 capability = cap
                 lock.notifyAll()
-                return
+                true
+            } else {
+                // 乐骑机车每收到一次 OK 都隔 0.5 秒按新参数重建编码器
+                restarts.addLast(clock() + params.okSettleMs to cap)
+                false
             }
         }
-        // 乐骑机车每收到一次 OK 都隔 0.5 秒按新参数重建编码器
-        Thread({
-            try {
-                pause(params.okSettleMs)
-                val size = encoding(cap)
-                synchronized(lock) { if (!closed) restart = size }
-            } catch (e: IOException) {
-                fail(e)
-            }
-        }, "leqi-restart").apply { isDaemon = true; start() }
+        if (first) onFirstOk()
     }
 
-    override fun restartWanted(): ClusterProtocol.VideoSize? = synchronized(lock) { restart.also { restart = null } }
+    /** 编码循环每轮都会调用：会话已出错就在这里抛出，不必等下一帧；到点的 `OK` 按顺序取出一个。 */
+    override fun restartWanted(): ClusterProtocol.VideoSize? {
+        val cap = synchronized(lock) {
+            checkHealth()
+            val due = restarts.firstOrNull()?.takeIf { clock() >= it.first } ?: return null
+            restarts.removeFirst()
+            due.second
+        }
+        return try {
+            encoding(cap)
+        } catch (e: IOException) {
+            fail(e)
+            throw e
+        }
+    }
 
     /** 每隔 [LeqiParams.startResendMs] 发一次开始投屏，直到收到 `OK`；不设上限。 */
     private fun negotiate(): KoveTcpFrames.Capability {

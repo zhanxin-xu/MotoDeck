@@ -81,14 +81,17 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
         if (name == null) throw IllegalStateException("手机没有支持 ${width}×$height 的 H.264 Surface 编码器")
         if (adaptive) log("思骑编码配置：" + if (format.containsKey(MediaFormat.KEY_PROFILE)) "High 4.1" else "系统默认")
         codec = if (systemDefault) MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC) else MediaCodec.createByCodecName(name)
+        var surface: GpuEncoderSurface? = null
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            gpu = GpuEncoderSurface(codec.createInputSurface(), width, height)
+            surface = GpuEncoderSurface(codec.createInputSurface(), width, height)
             codec.start()
         } catch (e: Exception) {
+            runCatching { surface?.close() }
             codec.release()
             throw e
         }
+        gpu = surface
         log("编码器 ${codec.name}：${width}×$height ${spec.h264Profile} / ${spec.fps}fps / ${spec.bitrate / 1000}kbps，硬件=${codec.codecInfo.isHardwareAccelerated}")
     }
 
