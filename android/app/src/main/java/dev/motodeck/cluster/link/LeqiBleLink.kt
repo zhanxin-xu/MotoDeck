@@ -55,6 +55,8 @@ internal class LeqiBleLink(
     private var closed = false
     private var began = false
     private var provisioning = false
+    /** 每次配网加一；热点兜底后，上一轮还在排队的读 IP 就作废。 */
+    private var provisionRound = 0
     private var viaGroup = false
     private var streamingRoute = false
     private var features = emptySet<String>()
@@ -165,7 +167,7 @@ internal class LeqiBleLink(
     }
 
     private fun writePhoneType(attempt: Int) {
-        write(IDENTITY, byteArrayOf(0), attempt, onDone = { readMode(0) }) { writePhoneType(it) }
+        write(IDENTITY, byteArrayOf(0), attempt, required = false, onDone = { readMode(0) }) { writePhoneType(it) }
     }
 
     /** 每 300ms 读一次连接方式；读 3 次都不是认识的值就开热点。 */
@@ -326,6 +328,7 @@ internal class LeqiBleLink(
     /** 依次写热点名、密码、"1"（每项失败隔 100ms 重写），再每秒读一次仪表 IP。 */
     private fun provision(ssid: String, password: String, addresses: () -> List<LocalAddress>) {
         provisioning = true
+        val round = ++provisionRound
         callbacks.onStatus("正在通过蓝牙发送配网参数…")
         fun step(id: UUID, value: ByteArray, next: () -> Unit) {
             fun attempt(n: Int) { write(id, value, n, onDone = next) { attempt(it) } }
@@ -337,17 +340,17 @@ internal class LeqiBleLink(
                     callbacks.onStatus("等待仪表加入手机网络…")
                     main.removeCallbacks(addressTimeout)
                     main.postDelayed(addressTimeout, ADDRESS_TIMEOUT_MS)
-                    awaitAddress(addresses)
+                    awaitAddress(round, addresses)
                 }
             }
         }
     }
 
-    private fun awaitAddress(addresses: () -> List<LocalAddress>) {
+    private fun awaitAddress(round: Int, addresses: () -> List<LocalAddress>) {
         later(1_000) {
-            if (!provisioning) return@later
+            if (!provisioning || round != provisionRound) return@later
             read(IP) { reply ->
-                if (!provisioning) return@read
+                if (!provisioning || round != provisionRound) return@read
                 val remote = parseAddress(reply)
                 val local = if (remote == null) null else addresses().singleOrNull { it.reaches(remote) }
                 if (local != null && remote != null) {
@@ -359,7 +362,7 @@ internal class LeqiBleLink(
                         ClusterRoute(local.iface, local.address, remote, device.name, peerName = device.name, features = features),
                     )
                 } else {
-                    awaitAddress(addresses)
+                    awaitAddress(round, addresses)
                 }
             }
         }
@@ -400,30 +403,34 @@ internal class LeqiBleLink(
     }
 
     /**
-     * 写一个特征。仪表没有这个特征时当作写成功（乐骑机车也这样）；写失败隔 100ms 调 [retry]，
-     * 最多 [WRITE_ATTEMPTS] 次（乐骑机车不设上限）。
+     * 写一个特征，和乐骑机车一样只看手机这边是否受理：仪表没有这个特征当作写成功；系统不受理时隔 100ms 重写，
+     * 最多 [WRITE_ATTEMPTS] 次（乐骑机车不设上限），[required] 为 false 时重写不成也继续。仪表回的写入结果只记日志。
      */
-    private fun write(id: UUID, value: ByteArray, attempt: Int, onDone: () -> Unit, retry: (Int) -> Unit) {
-        val link = gatt
+    private fun write(id: UUID, value: ByteArray, attempt: Int, required: Boolean = true, onDone: () -> Unit, retry: (Int) -> Unit) {
+        val link = gatt ?: return
         val ch = characteristic(id)
-        if (link == null) return
         if (ch == null || !canWrite(ch)) {
             onDone()
             return
-        }
-        fun failed() {
-            if (attempt + 1 >= WRITE_ATTEMPTS) fail("仪表拒绝接收蓝牙配网参数")
-            else later(100) { retry(attempt + 1) }
         }
         val type = if (ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         pending = id
-        writeResult = { ok -> if (ok) onDone() else failed() }
-        if (link.writeCharacteristic(ch, value, type) != BluetoothStatusCodes.SUCCESS) {
-            pending = null
-            writeResult = null
-            failed()
+        writeResult = { ok ->
+            if (!ok) callbacks.onLog("乐骑 BLE：仪表回报写入 ${id.toString().substring(4, 8)} 未成功，继续")
+            onDone()
+        }
+        if (link.writeCharacteristic(ch, value, type) == BluetoothStatusCodes.SUCCESS) return
+        pending = null
+        writeResult = null
+        when {
+            attempt + 1 < WRITE_ATTEMPTS -> later(100) { retry(attempt + 1) }
+            required -> fail("仪表拒绝接收蓝牙配网参数")
+            else -> {
+                callbacks.onLog("乐骑 BLE：写入 ${id.toString().substring(4, 8)} 一直不被受理，跳过")
+                onDone()
+            }
         }
     }
 

@@ -76,6 +76,12 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             format.removeKey(MediaFormat.KEY_LEVEL)
             name = codecs.findEncoderForFormat(format)
         }
+        if (name == null && !adaptive && format.containsKey(MediaFormat.KEY_BITRATE_MODE)) {
+            // 编码器不支持恒定码率时退回默认码率模式（乐骑机车通用要 CBR，其他车型不设这一项）
+            format.removeKey(MediaFormat.KEY_BITRATE_MODE)
+            name = codecs.findEncoderForFormat(format)
+            if (name != null) log("编码器不支持恒定码率，改用默认码率模式")
+        }
         if (name == null) throw IllegalStateException("手机没有支持 ${width}×$height 的 H.264 Surface 编码器")
         if (adaptive) log("思骑编码配置：" + if (format.containsKey(MediaFormat.KEY_PROFILE)) "High 4.1" else "系统默认")
         codec = MediaCodec.createByCodecName(name)

@@ -168,6 +168,45 @@ class LeqiLoopbackTest {
         }
     }
 
+    @Test fun tcpVideoSkipsClusterEventsAndFallsBackToPortraitSize() {
+        ServerSocket(0, 1, loopback).use { videoServer ->
+            videoServer.soTimeout = 3000
+            val session = LeqiSession(route("aaaa"), params(1, videoServer.localPort), phone, 25, {})
+            val started = background { session.start() }
+            val video = videoServer.accept()
+            assertArrayEquals(start, packet(DataInputStream(video.getInputStream())))
+            // 凯越 TCP 族仪表在视频口发的 JSON 事件（长度不是 13）、一个杂字节，之后才是 OK
+            val json = "{\"fun\":\"status\"}".toByteArray()
+            val event = ByteBuffer.allocate(12 + json.size).order(ByteOrder.LITTLE_ENDIAN)
+                .put(hex("AA BB CC 0F")).putInt(0).putInt(json.size).put(json).array()
+            // 横屏尺寸为 0：退到竖屏 470×1024
+            video.getOutputStream().write(event + hex("00") + hex("4F 4B D6 01 00 04 00 00 00 00 1E D0 07"))
+            assertEquals(ClusterProtocol.VideoSize(470, 1024, 30), started.get(3, TimeUnit.SECONDS))
+            session.close()
+        }
+    }
+
+    @Test fun udpLocalPortInUseFallsBackToAnyPort() {
+        DatagramSocket(InetSocketAddress(loopback, 0)).use { taken ->
+            DatagramSocket(InetSocketAddress(loopback, 0)).use { dash ->
+                dash.soTimeout = 3000
+                val logs = mutableListOf<String>()
+                val session = LeqiSession(
+                    route(), params(1, dash.localPort).copy(udpLocalPort = taken.localPort), phone, 25,
+                    { synchronized(logs) { logs += it } },
+                )
+                val started = background { session.start() }
+                val first = receive(dash)
+                assertArrayEquals(start, first.second)
+                assertTrue((first.first as InetSocketAddress).port != taken.localPort)
+                dash.send(DatagramPacket(ok, ok.size, first.first))
+                assertEquals(ClusterProtocol.VideoSize(1024, 470, 30), started.get(3, TimeUnit.SECONDS))
+                assertTrue(synchronized(logs) { logs.any { "改用系统分配的端口" in it } })
+                session.close()
+            }
+        }
+    }
+
     @Test fun udpVideoWithControlPort() {
         ServerSocket(0, 1, loopback).use { controlServer ->
             DatagramSocket(InetSocketAddress(loopback, 0)).use { dash ->

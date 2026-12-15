@@ -70,9 +70,14 @@ class LeqiSession(
             if (transport.tcpVideo) openTcpVideo(target) else openUdpVideo()
             val cap = negotiate()
             val fps = cap.fps.takeIf { it in 1..60 } ?: fallbackFps.also { log("乐骑：仪表上报帧率 ${cap.fps} 不可用，改用 $it") }
-            if (cap.c <= 0 || cap.d <= 0) throw IOException("乐骑仪表上报的横屏尺寸无效（${cap.c}×${cap.d}）")
-            log("乐骑：按仪表横屏尺寸编码 ${cap.c}×${cap.d} @ ${fps}fps")
-            return ClusterProtocol.VideoSize(cap.c, cap.d, fps)
+            // 乐骑机车用横屏尺寸；仪表没报横屏（为 0）时退到竖屏尺寸
+            val (width, height) = when {
+                cap.c > 0 && cap.d > 0 -> cap.c to cap.d
+                cap.a > 0 && cap.b > 0 -> (cap.a to cap.b).also { log("乐骑：仪表没报横屏尺寸，改用竖屏 ${cap.a}×${cap.b}") }
+                else -> throw IOException("乐骑仪表上报的尺寸无效（${cap.a}×${cap.b}、${cap.c}×${cap.d}）")
+            }
+            log("乐骑：按仪表尺寸编码 ${width}×$height @ ${fps}fps")
+            return ClusterProtocol.VideoSize(width, height, fps)
         } catch (e: Exception) {
             close()
             throw e
@@ -140,13 +145,36 @@ class LeqiSession(
         s.tcpNoDelay = true
         synchronized(lock) { checkHealth(); videoOut = s.getOutputStream() }
         log("乐骑：TCP 视频口已连接 ${target.hostAddress}:${params.videoPort}")
-        reader("leqi-video") {
-            val input = DataInputStream(s.getInputStream())
-            val reply = ByteArray(LeqiFrames.REPLY)
-            while (true) {
-                synchronized(lock) { if (closed) return@reader }
-                input.readFully(reply)
+        reader("leqi-video") { tcpReplies(DataInputStream(s.getInputStream())) }
+    }
+
+    /**
+     * TCP 视频口的仪表回包。乐骑机车按 13 字节一块读、只认 `OK`；凯越 TCP 族的仪表还会在这里发
+     * `AA BB CC 0F` + JSON 事件，所以这里按报文头跳过整条报文，其他字节逐个跳过，免得错位后再也认不出 `OK`。
+     */
+    private fun tcpReplies(input: DataInputStream) {
+        var first = input.readUnsignedByte()
+        while (true) {
+            synchronized(lock) { if (closed) return }
+            val second = input.readUnsignedByte()
+            if (first == 'O'.code && second == 'K'.code) {
+                val reply = ByteArray(LeqiFrames.REPLY)
+                reply[0] = first.toByte(); reply[1] = second.toByte()
+                input.readFully(reply, 2, LeqiFrames.REPLY - 2)
                 onReply(reply, reply.size)
+                first = input.readUnsignedByte()
+            } else if (first == 0xaa && second == 0xbb) {
+                val third = input.readUnsignedByte()
+                if (third != 0xcc) { first = third; continue }
+                val command = input.readUnsignedByte()
+                input.readInt()
+                val length = Integer.reverseBytes(input.readInt())
+                if (length < 0 || length > KoveTcpFrames.MAX_PAYLOAD) throw IOException("乐骑视频口报文长度无效")
+                input.readFully(ByteArray(length))
+                if (ignoredReplies++ < 3) log("乐骑：忽略仪表视频口报文 0x%02x（%d 字节）".format(command, length))
+                first = input.readUnsignedByte()
+            } else {
+                first = second
             }
         }
     }
