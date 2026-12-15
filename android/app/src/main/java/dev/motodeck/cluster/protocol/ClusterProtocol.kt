@@ -19,6 +19,12 @@ interface ClusterProtocol : AutoCloseable {
     /** 仪表刚重新接入、需要马上从关键帧开始时返回 true（读一次就清掉）。 */
     fun keyFrameWanted(): Boolean = false
 
+    /**
+     * 仪表要求按新参数重新开始编码时返回新的尺寸和帧率，编排层关掉旧编码器、建新的（读一次就清掉）。
+     * 乐骑：仪表每回一次 `OK`，乐骑机车都会重建编码器。其他协议不用。
+     */
+    fun restartWanted(): VideoSize? = null
+
     /** 唤醒正阻塞在 [sendFrame] 里的读，用于停止。 */
     fun cancel()
 

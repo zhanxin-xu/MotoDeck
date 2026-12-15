@@ -34,6 +34,8 @@ data class ClusterDevice(
 /** 连接层：找到仪表、建立网络，交出 [ClusterRoute]；断了调 [Callbacks.onFailed]。 */
 interface ClusterLink {
     fun start()
+    /** 和仪表握手成功、开始推流（乐骑：此后蓝牙断开不再结束连接）。 */
+    fun onStreaming() {}
     /** 释放蓝牙、直连组、网络监听等；可重复调用。 */
     fun close()
 
@@ -83,7 +85,7 @@ object ClusterLinks {
             "凯越", KoveBleLink::binding,
         )
         // 乐骑机车按蓝牙名认仪表（另有服务器下发的名单，拿不到）；仪表广播 AAA0 服务时也认
-        is LinkSpec.LeqiBle -> EasyConnBleLink.Scanner(context, LeqiBleLink.SERVICE, LeqiBleLink::matchesName, "乐骑")
+        is LinkSpec.LeqiBle -> EasyConnBleLink.Scanner(context, null, LeqiBleLink::matchesName, "乐骑")
         is LinkSpec.ClusterWifi -> WifiDirectClientLink.Scanner(context, spec)
         is LinkSpec.ThinkerRide -> if (spec.wifiOnly) null else ThinkerRideBle.Scanner(context)
     }

@@ -519,7 +519,7 @@ flowchart LR
 | 首驱 | `protocol/shouqu/ShouquFrames.kt`、`ShouquSession.kt` | 单元测试：CarWithin iOS 冒烟测试的字节夹具（`ShouquFramesTest`）；回环假仪表按冒烟测试的时序跑四款仪表、身份与尺寸核对、超时与取消（`ShouquLoopbackTest`） |
 | Yunmo | `protocol/yunmo/YunmoFrames.kt`、`YunmoSession.kt` | 单元测试：CarWithin iOS `MotorcycleProtocolSmoke.swift` 的 Yunmo 字节用例逐项移植（`YunmoFramesTest`）；回环假仪表跑握手、推送与确认、超时与取消（`YunmoLoopbackTest`） |
 | 凯越 TCP | `protocol/kovetcp/KoveTcpFrames.kt`、`KoveTcpSession.kt` | 单元测试：CarWithin `ProfileTest`、`BmsMeterProtocolTest` 的凯越用例和 iOS `Kove450RRSmoke.swift` 的字节夹具逐项移植（`KoveTcpFramesTest`）；回环假仪表跑两种参数的握手、推送、尺寸报文、仪表退出、超时与取消（`KoveTcpLoopbackTest`） |
-| 乐骑机车通用 | `link/LeqiBleLink.kt`、`protocol/leqi/LeqiFrames.kt`、`LeqiSession.kt` | 单元测试：开始投屏尺寸的 2560 上限、尺寸报文、SPS / PPS 拆包、`OK` 取偶数、蓝牙名前缀（`LeqiFramesTest`）；回环假仪表跑四种传输组合、每秒重发开始投屏、重复与非 `OK` 回包、视频口夹带事件、横屏尺寸与帧率兜底、超过 UDP 上限的包、本机 UDP 口被占用、控制口断开与连不上（`LeqiLoopbackTest`）；蓝牙配网和编码器的恒定码率设置只编译通过，未在手机上跑过 |
+| 乐骑机车通用 | `link/LeqiBleLink.kt`、`protocol/leqi/LeqiFrames.kt`、`LeqiSession.kt` | 单元测试：开始投屏尺寸的 2560 上限、尺寸报文、IDR 判断、`OK` 按无符号读并取偶数、蓝牙名前缀、组名、IP 取值（`LeqiFramesTest`）；回环假仪表跑四种传输组合、每秒重发开始投屏且不设上限、收到 `OK` 后 0.5 秒开始编码与再次 `OK` 重建编码器、不可用的 `OK` 报错结束、积压只放行 IDR、头 60 包定下次 TCP 缓冲区、超过 UDP 上限的包结束会话、本机 UDP 口被占用、控制口断开不影响投屏与连不上（`LeqiLoopbackTest`）；蓝牙配网和系统默认编码器只编译通过，未在手机上跑过 |
 | 加入仪表直连组、连仪表热点 | `link/WifiDirectClientLink.kt`、`link/ClusterHotspotLink.kt` | 只编译通过，未连过真仪表 |
 | 编码（新画布） | 同上 | 手机自测：448×736、480×720、1600×700、896×768 硬件编码，首帧含 SPS/PPS/IDR ✅ |
 | 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测（当时虚拟屏为 1280×704，现已改为原生 640×352）：→ 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |

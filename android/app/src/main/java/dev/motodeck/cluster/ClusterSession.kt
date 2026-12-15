@@ -142,8 +142,8 @@ class ClusterSession(
                 )
                 is ProtocolSpec.Leqi -> LeqiSession(
                     route, ps.params,
-                    app.resources.displayMetrics.let { ClusterProtocol.VideoSize(it.widthPixels, it.heightPixels) },
-                    vehicle.video.fps, { AppLog.i(it) }, { status(it) },
+                    { app.resources.displayMetrics.let { ClusterProtocol.VideoSize(it.widthPixels, it.heightPixels) } },
+                    leqiBufferStore(), { AppLog.i(it) }, { status(it) },
                 )
             }
             protocol = p
@@ -151,12 +151,12 @@ class ClusterSession(
             var streamingAt = 0L
             try {
                 val size = p.start()
+                link?.onStreaming()
                 if (size.width != vehicle.video.width || size.height != vehicle.video.height) {
                     AppLog.i("仪表协商尺寸 ${size.width}×${size.height}，与配置 ${vehicle.video.width}×${vehicle.video.height} 不同，以仪表为准")
                 }
                 // 虚拟屏比例与输出尺寸跟随仪表实际分辨率：不同就就地调整（dpi 不变，只换比例），不重建
-                val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
-                display.resize(vd)
+                display.resize(DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi))
                 val encoding = if (vehicle.protocol is ProtocolSpec.ThinkerRide) {
                     val memory = ActivityManager.MemoryInfo()
                     app.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
@@ -175,7 +175,17 @@ class ClusterSession(
                 _phase.value = Phase.STREAMING
                 status("投屏中 · ${route.label} · ${size.width}×${size.height}")
                 if (!everStreamed) { everStreamed = true; runCatching(onStreaming).onFailure { AppLog.e("onStreaming", it) } }
-                encodeLoop(encoder, p, encoding.fps)
+                encodeLoop(p, encoding.fps, { encoder!! }) { next ->
+                    // 仪表要求按新参数重新编码（乐骑）：关掉旧编码器，按新尺寸调整虚拟屏后建新的
+                    runCatching { encoder?.close() }
+                    encoder = null
+                    AppLog.i("仪表要求重新编码：${next.width}×${next.height}" + (next.fps?.let { " @ ${it}fps" } ?: ""))
+                    display.resize(DisplaySpec.forCluster(next.width, next.height, vehicle.layoutDpi))
+                    val again = encoding.copy(width = next.width, height = next.height, fps = next.fps ?: encoding.fps)
+                    encoder = FrameEncoder.create(next.width, next.height, again) { AppLog.i(it) }
+                    status("投屏中 · ${route.label} · ${next.width}×${next.height}")
+                    again.fps
+                }
             } catch (t: Throwable) {
                 if (!stopped) {
                     AppLog.e("仪表画面推送中断", t)
@@ -205,9 +215,18 @@ class ClusterSession(
         finish(lastError)
     }
 
+    /** 乐骑：「头 60 个报文总长 × 3」存在本机，下次 TCP 视频口用作缓冲区。 */
+    private fun leqiBufferStore() = object : LeqiSession.BufferStore {
+        private val prefs = app.getSharedPreferences("leqi_session", Context.MODE_PRIVATE)
+        override fun load() = prefs.getInt("tcp_buffer_bytes", 0)
+        override fun save(bytes: Int) { prefs.edit().putInt("tcp_buffer_bytes", bytes).apply() }
+    }
+
     /** 仪表逐帧拉取：画面不变也按帧率重复送最后一帧，否则仪表等不到帧会超时断开。 */
-    private fun encodeLoop(encoder: FrameEncoder, p: ClusterProtocol, fps: Int) {
-        val interval = 1_000_000_000L / fps
+    private fun encodeLoop(
+        p: ClusterProtocol, fps: Int, current: () -> FrameEncoder, restart: (ClusterProtocol.VideoSize) -> Int,
+    ) {
+        var interval = 1_000_000_000L / fps
         val began = System.nanoTime()
         var next = began
         var nextKey = SystemClock.elapsedRealtime()
@@ -216,10 +235,16 @@ class ClusterSession(
         var nextStats = SystemClock.elapsedRealtime() + 5000
         var warnedNoFrame = false
         while (!stopped) {
+            p.restartWanted()?.let { next ->
+                interval = 1_000_000_000L / restart(next)
+                uploadedVersion = -1L
+            }
+            val encoder = current()
             val now = SystemClock.elapsedRealtime()
             if (vehicle.protocol !is ProtocolSpec.ThinkerRide && now >= nextKey) {
                 encoder.requestKeyFrame()
-                nextKey = now + vehicle.video.keyFrameRequestMs
+                // 0：只在开始时要一次（乐骑）
+                nextKey = if (vehicle.video.keyFrameRequestMs > 0) now + vehicle.video.keyFrameRequestMs else Long.MAX_VALUE
             }
             if (p.keyFrameWanted()) encoder.requestKeyFrame()
             val submitted = display.withLatestFrame { bitmap, version ->

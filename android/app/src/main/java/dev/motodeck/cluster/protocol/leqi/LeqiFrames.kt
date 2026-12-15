@@ -2,9 +2,9 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.cluster.protocol.leqi
 
-import dev.motodeck.cluster.protocol.kovetcp.KoveTcpFrames
-import dev.motodeck.cluster.video.Avc
 import java.io.IOException
+
+import dev.motodeck.cluster.protocol.kovetcp.KoveTcpFrames
 
 /**
  * 乐骑机车（尔雅方案）的报文。报文头、尺寸报文、`OK` 能力报告与凯越 TCP 完全相同，直接用 [KoveTcpFrames]；
@@ -18,8 +18,6 @@ object LeqiFrames {
 
     /** 仪表回包固定 13 字节：`OK` + 11 字节能力报告。 */
     const val REPLY = 2 + KoveTcpFrames.OK_BODY
-    /** 一个 UDP 报文最多带多少字节（IPv4 上限）。 */
-    const val MAX_DATAGRAM = 65_507
     /** 乐骑机车收 UDP 回包的缓冲区大小。 */
     const val UDP_RECEIVE = 1472
 
@@ -68,33 +66,35 @@ object LeqiFrames {
         KoveTcpFrames.packet(KoveTcpFrames.CMD_VIDEO, 4 + annexB.size).putInt(milliseconds.toInt()).put(annexB).array()
 
     /**
-     * 一帧拆成几个报文：开头的 SPS、PPS 各自单独一个（乐骑机车把编码器的配置数据分两包发），剩下的整帧一个。
+     * 积压时判断一个待发报文能不能放行：从某个 0 字节起，往后第 13~15 字节是 `00 00 01`、紧接着的 NAL 类型是 5（IDR）。
+     * 视频报文里这正好落在「时间戳之后的第一个起始码」上；判断会越界的位置当作不是。
      */
-    fun split(annexB: ByteArray): List<ByteArray> {
-        if (annexB.isEmpty() || Avc.startLength(annexB, 0) == 0) throw IOException("H.264 帧格式无效")
-        val out = ArrayList<ByteArray>(3)
-        var cursor = 0
-        while (cursor < annexB.size) {
-            val header = cursor + Avc.startLength(annexB, cursor)
-            if (header >= annexB.size) break
-            val type = annexB[header].toInt() and 31
-            if (type != 7 && type != 8) break
-            var end = header + 1
-            while (end < annexB.size && Avc.startLength(annexB, end) == 0) end++
-            out += annexB.copyOfRange(cursor, end)
-            cursor = end
+    fun carriesIdr(packet: ByteArray): Boolean {
+        for (i in 0 until packet.size - 15) {
+            if (packet[i] != ZERO || packet[i + 13] != ZERO || packet[i + 14] != ZERO || packet[i + 15] != ONE) continue
+            // 起始码正好在报文末尾时，乐骑机车会读到报文之外而出错
+            if (i + 16 >= packet.size) throw IOException("报文以起始码结尾，无法判断是否关键帧")
+            if ((packet[i + 16].toInt() and 31) == 5) return true
         }
-        if (cursor < annexB.size) out += annexB.copyOfRange(cursor, annexB.size)
-        return out
+        return false
     }
 
-    /** 回包是不是 `OK` 能力报告。 */
-    fun isOk(reply: ByteArray, length: Int = reply.size) =
-        length >= REPLY && reply[0] == 'O'.code.toByte() && reply[1] == 'K'.code.toByte()
+    private const val ZERO: Byte = 0
+    private const val ONE: Byte = 1
 
-    /** 解析 `OK` 后面的能力报告；四个尺寸奇数加一。 */
+    /** 回包是不是 `OK` 开头（长度不足 13 字节的也算，由调用方处理）。 */
+    fun isOk(reply: ByteArray, length: Int = reply.size) =
+        length >= 2 && reply[0] == 'O'.code.toByte() && reply[1] == 'K'.code.toByte()
+
+    /**
+     * 解析 13 字节的 `OK` 能力报告：四个尺寸是无符号 16 位小端，奇数加一；帧率是有符号的 1 个字节；最后是码率。
+     */
     fun capability(reply: ByteArray): KoveTcpFrames.Capability {
-        val c = KoveTcpFrames.Capability.parse(reply.copyOfRange(2, REPLY))
-        return c.copy(a = roundUpEven(c.a), b = roundUpEven(c.b), c = roundUpEven(c.c), d = roundUpEven(c.d))
+        require(reply.size >= REPLY)
+        fun u16(i: Int) = (reply[i].toInt() and 255) or ((reply[i + 1].toInt() and 255) shl 8)
+        return KoveTcpFrames.Capability(
+            roundUpEven(u16(2)), roundUpEven(u16(4)), roundUpEven(u16(6)), roundUpEven(u16(8)),
+            reply[10].toInt(), u16(11),
+        )
     }
 }

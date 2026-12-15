@@ -31,20 +31,17 @@ class LeqiFramesTest {
         assertArrayEquals(hex("AA BB CC 06 00 00 00 00 04 00 00 00 6E 0A B0 04"), LeqiFrames.size(1200, 2670))
     }
 
-    @Test fun parameterSetsTravelInTheirOwnPackets() {
-        val sps = hex("00 00 00 01 67 42 C0 1E 8C 8D")
-        val pps = hex("00 00 00 01 68 CE 3C 80")
-        val idr = hex("00 00 00 01 65 88 84 00 00 03 00 01")
-        val parts = LeqiFrames.split(sps + pps + idr)
-        assertEquals(3, parts.size)
-        assertArrayEquals(sps, parts[0])
-        assertArrayEquals(pps, parts[1])
-        assertArrayEquals(idr, parts[2])
-        // 普通帧整帧一个报文，3 字节起始码原样保留
-        val slice = hex("00 00 01 41 9A 02 00 00 01 41 9A 03")
-        assertEquals(1, LeqiFrames.split(slice).size)
-        assertArrayEquals(slice, LeqiFrames.split(slice).single())
-        assertThrows(IOException::class.java) { LeqiFrames.split(hex("65 88")) }
+    @Test fun backlogLetsThroughOnlyPacketsCarryingAnIdr() {
+        // 视频报文：时间戳之后第一个起始码的 NAL 类型是 5 才放行
+        assertTrue(LeqiFrames.carriesIdr(LeqiFrames.video(hex("00 00 00 01 65 88 84"), 40)))
+        assertFalse(LeqiFrames.carriesIdr(LeqiFrames.video(hex("00 00 00 01 41 9A 02"), 40)))
+        // SPS、PPS 单独的报文、开始投屏和尺寸报文都不算
+        assertFalse(LeqiFrames.carriesIdr(LeqiFrames.video(hex("00 00 00 01 67 42 C0 1E"), 0)))
+        assertFalse(LeqiFrames.carriesIdr(LeqiFrames.start(1080, 2400)))
+        assertFalse(LeqiFrames.carriesIdr(LeqiFrames.size(1080, 2400)))
+        assertTrue(LeqiFrames.carriesIdr(LeqiFrames.video(hex("00 00 00 01 65"), 0)))
+        // 起始码在报文末尾：乐骑机车在这里会出错
+        assertThrows(IOException::class.java) { LeqiFrames.carriesIdr(LeqiFrames.video(hex("00 00 00 01"), 0)) }
     }
 
     @Test fun videoPacketCarriesMillisecondsAndAnnexB() {
@@ -55,9 +52,14 @@ class LeqiFramesTest {
     @Test fun okReportRoundsOddSizesUp() {
         val ok = hex("4F 4B D5 01 FF 03 FF 03 D5 01 1E D0 07")
         assertTrue(LeqiFrames.isOk(ok))
-        assertFalse(LeqiFrames.isOk(ok, 12))
+        assertTrue(LeqiFrames.isOk(ok, 12))
         assertFalse(LeqiFrames.isOk(hex("AA BB CC 0F 00 00 00 00 00 00 00 00 00")))
         assertEquals(KoveTcpFrames.Capability(470, 1024, 1024, 470, 30, 2000), LeqiFrames.capability(ok))
+        // 尺寸按无符号 16 位读；帧率是有符号的 1 个字节
+        assertEquals(
+            KoveTcpFrames.Capability(40000, 2, 2, 2, -1, 65535),
+            LeqiFrames.capability(hex("4F 4B 40 9C 02 00 02 00 02 00 FF FF FF")),
+        )
     }
 
     @Test fun transportFollowsTheClusterCharacteristics() {
@@ -72,10 +74,15 @@ class LeqiFramesTest {
             assertTrue(name, LeqiBleLink.matchesName(name))
         }
         for (name in listOf("KY055D46", "CARBIT", "Mi Band")) assertFalse(name, LeqiBleLink.matchesName(name))
-        assertEquals("DIRECT-Xiaomi-0042", LeqiBleLink.groupName("Xiaomi", 42))
-        assertEquals("DIRECT-MD-1234", LeqiBleLink.groupName("小米", 1234))
-        val pass = LeqiBleLink.passphrase()
-        assertEquals(8, pass.length)
-        assertTrue(pass.all { it.isDigit() })
+        // 组名：厂商名原样，后缀是当前毫秒数除以 10000 的余数
+        assertEquals("DIRECT-Xiaomi-0042", LeqiBleLink.groupName("Xiaomi", 1_765_000_000_042))
+        assertEquals("DIRECT-Xiaomi-9999", LeqiBleLink.groupName("Xiaomi", 19_999))
+        // aaa1：0.0.0.0、1、2、没有点的不算；算数的取开头的数字和点
+        assertEquals(null, LeqiBleLink.ipText("0.0.0.0"))
+        assertEquals(null, LeqiBleLink.ipText("1"))
+        assertEquals(null, LeqiBleLink.ipText("2"))
+        assertEquals(null, LeqiBleLink.ipText("-4"))
+        assertEquals("10.0.0.20", LeqiBleLink.ipText("10.0.0.20"))
+        assertEquals("10.0.0.7", LeqiBleLink.ipText("10.0.0.7\r\n"))
     }
 }

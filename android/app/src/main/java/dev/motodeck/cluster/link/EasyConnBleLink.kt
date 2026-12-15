@@ -62,7 +62,8 @@ class EasyConnBleLink(
 ) : ClusterLink {
     class Scanner(
         private val context: Context,
-        private val serviceUuid: UUID,
+        /** 仪表广播这个服务也算认得；null 表示只按蓝牙名认（乐骑）。 */
+        private val serviceUuid: UUID?,
         private val matchesName: (String) -> Boolean,
         private val protocolName: String,
         private val binding: (ClusterDevice) -> ClusterDevice = { it },
@@ -100,7 +101,7 @@ class EasyConnBleLink(
                     override fun onScanResult(callbackType: Int, result: ScanResult) {
                         val bleDevice = result.device ?: return
                         val name = (result.scanRecord?.deviceName ?: runCatching { bleDevice.name }.getOrNull()).orEmpty().trim()
-                        val advertisesService = result.scanRecord?.serviceUuids?.contains(ParcelUuid(serviceUuid)) == true
+                        val advertisesService = serviceUuid != null && result.scanRecord?.serviceUuids?.contains(ParcelUuid(serviceUuid)) == true
                         if (!advertisesService && !matchesName(name) && !(showAll && name.isNotEmpty())) return
                         val found = binding(ClusterDevice(
                             bleDevice.address, name.ifEmpty { "$protocolName (${bleDevice.address.takeLast(5)})" },

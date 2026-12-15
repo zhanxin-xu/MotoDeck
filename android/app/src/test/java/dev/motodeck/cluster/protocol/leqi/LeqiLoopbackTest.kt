@@ -46,11 +46,23 @@ class LeqiLoopbackTest {
     private fun route(vararg features: String) = ClusterRoute("lo0", loopback, loopback, "测试", features = features.toSet())
     private fun <T> background(block: () -> T) = FutureTask(block).also { Thread(it, "leqi-test").start() }
 
-    /** 手机侧不用 11111（假仪表也在本机），其余照默认值，只缩短重发间隔和等待。 */
+    /** 手机侧不用 11111（假仪表也在本机），其余照默认值，只缩短重发间隔；收到 OK 后的 0.5 秒另有测试。 */
     private fun params(control: Int, video: Int) = LeqiParams(
         controlPort = control, videoPort = video, udpLocalPort = 0,
-        controlConnectTimeoutMs = 1_000, startResendMs = 150, negotiateTimeoutMs = 3_000,
+        controlConnectTimeoutMs = 1_000, startResendMs = 150, okSettleMs = 0,
     )
+
+    private class MemoryStore : LeqiSession.BufferStore {
+        @Volatile var value = 0
+        override fun load() = value
+        override fun save(bytes: Int) { value = bytes }
+    }
+
+    private fun session(
+        route: ClusterRoute, params: LeqiParams, log: (String) -> Unit = {},
+        store: LeqiSession.BufferStore = MemoryStore(), clock: (() -> Long)? = null,
+    ) = if (clock == null) LeqiSession(route, params, { phone }, store, log)
+    else LeqiSession(route, params, { phone }, store, log, clock = clock)
 
     private fun packet(input: DataInputStream): ByteArray {
         val head = ByteArray(12).also { input.readFully(it) }
@@ -75,15 +87,14 @@ class LeqiLoopbackTest {
         true
     }
 
-    /** 尺寸报文由单独的线程在第一帧时发，和视频报文的先后不固定：分开核对。 */
-    private fun assertFirstFrame(packets: List<ByteArray>, ms: Long) {
-        assertEquals(4, packets.size)
+    /** 尺寸报文由单独的线程在第一帧时发，和视频报文的先后不固定：分开核对。编码器的一段输出原样一个报文。 */
+    private fun assertFirstFrame(packets: List<ByteArray>, frame: ByteArray, ms: Long) {
+        assertEquals(2, packets.size)
         assertEquals(1, packets.count { it.contentEquals(size) })
-        val video = packets.filterNot { it.contentEquals(size) }
-        assertArrayEquals(LeqiFrames.video(sps, ms), video[0])
-        assertArrayEquals(LeqiFrames.video(pps, ms), video[1])
-        assertArrayEquals(LeqiFrames.video(idr, ms), video[2])
+        assertArrayEquals(LeqiFrames.video(frame, ms), packets.single { !it.contentEquals(size) })
     }
+
+    private fun isSize(packet: ByteArray) = packet[3] == 0x06.toByte()
 
     @Test fun controlAndTcpVideoHandshakeResendsStartAndPushes() {
         ServerSocket(0, 1, loopback).use { controlServer ->
@@ -91,9 +102,8 @@ class LeqiLoopbackTest {
                 controlServer.soTimeout = 3000
                 videoServer.soTimeout = 3000
                 var now = 10_000L
-                val session = LeqiSession(
-                    route("aaa9", "aaaa"), params(controlServer.localPort, videoServer.localPort), phone, 25, {},
-                    clock = { now },
+                val session = session(
+                    route("aaa9", "aaaa"), params(controlServer.localPort, videoServer.localPort), clock = { now },
                 ).also { assertEquals(LeqiFrames.Transport(control = true, tcpVideo = true), it.transport) }
                 // 冻结的时钟只用来核对时间戳；重发间隔另用真实时钟的会话测
                 val started = background { session.start() }
@@ -108,27 +118,24 @@ class LeqiLoopbackTest {
                 video.getOutputStream().write(ok.copyOf(5))
                 video.getOutputStream().write(ok.copyOfRange(5, ok.size))
                 assertEquals(ClusterProtocol.VideoSize(1024, 470, 30), started.get(3, TimeUnit.SECONDS))
-                // 再回一次参数不同的 OK：不影响
-                video.getOutputStream().write(hex("4F 4B 00 02 00 01 00 02 00 01 0F D0 07"))
 
                 now += 40
                 session.sendFrame(sps + pps + idr)
-                assertFirstFrame(List(4) { packet(input) }, 40)
+                assertFirstFrame(List(2) { packet(input) }, sps + pps + idr, 40)
                 now += 33
                 session.sendFrame(idr)
                 assertArrayEquals(LeqiFrames.video(idr, 73), packet(input))
                 // 控制口只收不发
                 control.soTimeout = 200
                 assertThrows(SocketTimeoutException::class.java) { control.getInputStream().read() }
-                // 控制口断了，整个会话结束（由会话自动重试）
+                // 控制口断了只是不再读，投屏照常
                 control.close()
-                val deadline = System.currentTimeMillis() + 3000
-                while (System.currentTimeMillis() < deadline) {
-                    try { session.sendFrame(idr); Thread.sleep(20) } catch (_: IOException) { break }
-                }
-                assertThrows(IOException::class.java) { session.sendFrame(idr) }
-                assertTrue(eof(video))
+                Thread.sleep(200)
+                now += 33
+                session.sendFrame(idr)
+                assertArrayEquals(LeqiFrames.video(idr, 106), packet(input))
                 session.close()
+                assertTrue(eof(video))
             }
         }
     }
@@ -136,7 +143,7 @@ class LeqiLoopbackTest {
     @Test fun startIsResentEverySecondUntilOk() {
         ServerSocket(0, 1, loopback).use { videoServer ->
             videoServer.soTimeout = 3000
-            val session = LeqiSession(route("aaaa"), params(1, videoServer.localPort), phone, 25, {})
+            val session = session(route("aaaa"), params(1, videoServer.localPort))
             val started = background { session.start() }
             val video = videoServer.accept().apply { soTimeout = 3000 }
             val input = DataInputStream(video.getInputStream())
@@ -150,59 +157,76 @@ class LeqiLoopbackTest {
         }
     }
 
+    @Test fun everyOkRestartsTheEncoderHalfASecondLater() {
+        ServerSocket(0, 1, loopback).use { videoServer ->
+            videoServer.soTimeout = 3000
+            val session = session(route("aaaa"), params(1, videoServer.localPort).copy(okSettleMs = 500))
+            val started = background { session.start() }
+            val video = videoServer.accept().apply { soTimeout = 3000 }
+            assertArrayEquals(start, packet(DataInputStream(video.getInputStream())))
+            val okAt = System.nanoTime()
+            video.getOutputStream().write(ok)
+            assertEquals(ClusterProtocol.VideoSize(1024, 470, 30), started.get(3, TimeUnit.SECONDS))
+            assertTrue((System.nanoTime() - okAt) / 1_000_000 >= 450)
+            assertEquals(null, session.restartWanted())
+            // 第二次 OK：0.5 秒后要求按新参数重建编码器，取走一次就清掉
+            val againAt = System.nanoTime()
+            video.getOutputStream().write(hex("4F 4B 00 02 00 01 00 02 00 01 0F D0 07"))
+            var restart: ClusterProtocol.VideoSize? = null
+            while (restart == null && (System.nanoTime() - againAt) / 1_000_000 < 3000) {
+                restart = session.restartWanted()
+                if (restart == null) Thread.sleep(20)
+            }
+            assertEquals(ClusterProtocol.VideoSize(512, 256, 15), restart)
+            assertTrue((System.nanoTime() - againAt) / 1_000_000 >= 450)
+            assertEquals(null, session.restartWanted())
+            session.close()
+        }
+    }
+
     @Test fun tcpVideoWithoutControlPortNeverDialsIt() {
         ServerSocket(0, 1, loopback).use { controlServer ->
             ServerSocket(0, 1, loopback).use { videoServer ->
                 controlServer.soTimeout = 300
                 videoServer.soTimeout = 3000
-                val session = LeqiSession(route("aaaa"), params(controlServer.localPort, videoServer.localPort), phone, 25, {})
+                val session = session(route("aaaa"), params(controlServer.localPort, videoServer.localPort))
                 val started = background { session.start() }
                 val video = videoServer.accept()
                 assertArrayEquals(start, packet(DataInputStream(video.getInputStream())))
-                // 帧率 0 不可用：用车辆配置的帧率
-                video.getOutputStream().write(hex("4F 4B D6 01 00 04 00 04 D6 01 00 D0 07"))
-                assertEquals(ClusterProtocol.VideoSize(1024, 470, 25), started.get(3, TimeUnit.SECONDS))
+                video.getOutputStream().write(ok)
+                assertEquals(ClusterProtocol.VideoSize(1024, 470, 30), started.get(3, TimeUnit.SECONDS))
                 assertThrows(SocketTimeoutException::class.java) { controlServer.accept() }
                 session.close()
             }
         }
     }
 
-    @Test fun tcpVideoSkipsClusterEventsAndFallsBackToPortraitSize() {
-        ServerSocket(0, 1, loopback).use { videoServer ->
-            videoServer.soTimeout = 3000
-            val session = LeqiSession(route("aaaa"), params(1, videoServer.localPort), phone, 25, {})
-            val started = background { session.start() }
-            val video = videoServer.accept()
-            assertArrayEquals(start, packet(DataInputStream(video.getInputStream())))
-            // 凯越 TCP 族仪表在视频口发的 JSON 事件（长度不是 13）、一个杂字节，之后才是 OK
-            val json = "{\"fun\":\"status\"}".toByteArray()
-            val event = ByteBuffer.allocate(12 + json.size).order(ByteOrder.LITTLE_ENDIAN)
-                .put(hex("AA BB CC 0F")).putInt(0).putInt(json.size).put(json).array()
-            // 横屏尺寸为 0：退到竖屏 470×1024
-            video.getOutputStream().write(event + hex("00") + hex("4F 4B D6 01 00 04 00 00 00 00 1E D0 07"))
-            assertEquals(ClusterProtocol.VideoSize(470, 1024, 30), started.get(3, TimeUnit.SECONDS))
-            session.close()
+    /** 乐骑机车按 OK 的横屏宽高和帧率建编码器，这些值不可用时它会出错：这里结束会话。 */
+    @Test fun unusableOkEndsTheSession() {
+        for (reply in listOf(
+            "4F 4B D6 01 00 04 00 00 00 00 1E D0 07", // 横屏尺寸为 0
+            "4F 4B D6 01 00 04 00 04 D6 01 00 D0 07", // 帧率 0
+        )) {
+            ServerSocket(0, 1, loopback).use { videoServer ->
+                videoServer.soTimeout = 3000
+                val session = session(route("aaaa"), params(1, videoServer.localPort))
+                val started = background { session.start() }
+                val video = videoServer.accept()
+                assertArrayEquals(start, packet(DataInputStream(video.getInputStream())))
+                video.getOutputStream().write(hex(reply))
+                val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
+                assertTrue(error.cause is IOException)
+                assertTrue(eof(video))
+            }
         }
     }
 
-    @Test fun udpLocalPortInUseFallsBackToAnyPort() {
-        DatagramSocket(InetSocketAddress(loopback, 0)).use { taken ->
+    @Test fun udpLocalPortInUseEndsTheSession() {
+        DatagramSocket(InetSocketAddress(0)).use { taken ->
             DatagramSocket(InetSocketAddress(loopback, 0)).use { dash ->
-                dash.soTimeout = 3000
-                val logs = mutableListOf<String>()
-                val session = LeqiSession(
-                    route(), params(1, dash.localPort).copy(udpLocalPort = taken.localPort), phone, 25,
-                    { synchronized(logs) { logs += it } },
-                )
-                val started = background { session.start() }
-                val first = receive(dash)
-                assertArrayEquals(start, first.second)
-                assertTrue((first.first as InetSocketAddress).port != taken.localPort)
-                dash.send(DatagramPacket(ok, ok.size, first.first))
-                assertEquals(ClusterProtocol.VideoSize(1024, 470, 30), started.get(3, TimeUnit.SECONDS))
-                assertTrue(synchronized(logs) { logs.any { "改用系统分配的端口" in it } })
-                session.close()
+                val session = session(route(), params(1, dash.localPort).copy(udpLocalPort = taken.localPort))
+                val error = assertThrows(IOException::class.java) { session.start() }
+                assertTrue(error.message!!.contains("被占用"))
             }
         }
     }
@@ -213,9 +237,7 @@ class LeqiLoopbackTest {
                 controlServer.soTimeout = 3000
                 dash.soTimeout = 3000
                 var now = 5_000L
-                val session = LeqiSession(
-                    route("aaa9"), params(controlServer.localPort, dash.localPort), phone, 25, {}, clock = { now },
-                )
+                val session = session(route("aaa9"), params(controlServer.localPort, dash.localPort), clock = { now })
                 val started = background { session.start() }
                 val control = controlServer.accept()
                 val first = receive(dash)
@@ -224,14 +246,17 @@ class LeqiLoopbackTest {
                 dash.send(DatagramPacket(ok, ok.size, first.first))
                 assertEquals(ClusterProtocol.VideoSize(1024, 470, 30), started.get(3, TimeUnit.SECONDS))
                 now += 20
-                session.sendFrame(sps + pps + idr)
-                assertFirstFrame(List(4) { receive(dash).second }, 20)
-                // 超过 UDP 上限的一包丢掉，不结束会话
-                session.sendFrame(byteArrayOf(0, 0, 0, 1, 0x65) + ByteArray(LeqiFrames.MAX_DATAGRAM))
                 session.sendFrame(idr)
-                assertArrayEquals(LeqiFrames.video(idr, 20), receive(dash).second)
-                session.close()
+                assertFirstFrame(List(2) { receive(dash).second }, idr, 20)
+                // 超过 UDP 上限的一段发不出去：和乐骑机车一样结束会话
+                session.sendFrame(byteArrayOf(0, 0, 0, 1, 0x65) + ByteArray(70_000))
+                val deadline = System.currentTimeMillis() + 3000
+                while (System.currentTimeMillis() < deadline) {
+                    try { session.sendFrame(idr); Thread.sleep(20) } catch (_: IOException) { break }
+                }
+                assertThrows(IOException::class.java) { session.sendFrame(idr) }
                 assertTrue(eof(control))
+                session.close()
             }
         }
     }
@@ -239,13 +264,13 @@ class LeqiLoopbackTest {
     @Test fun udpVideoOnly() {
         DatagramSocket(InetSocketAddress(loopback, 0)).use { dash ->
             dash.soTimeout = 3000
-            val session = LeqiSession(route(), params(1, dash.localPort), phone, 25, {})
+            val session = session(route(), params(1, dash.localPort))
             assertEquals(LeqiFrames.Transport(control = false, tcpVideo = false), session.transport)
             val started = background { session.start() }
             val first = receive(dash)
             assertArrayEquals(start, first.second)
-            // 短于 13 字节的不算 OK
-            dash.send(DatagramPacket(ok, 12, first.first))
+            // 短于 12 字节的回包丢掉
+            dash.send(DatagramPacket(ok, 11, first.first))
             val again = receive(dash)
             assertArrayEquals(start, again.second)
             dash.send(DatagramPacket(ok, ok.size, again.first))
@@ -254,26 +279,115 @@ class LeqiLoopbackTest {
         }
     }
 
-    @Test fun noOkEndsTheHandshake() {
+    /** 12 字节的 OK 读不到帧率之后的码率，乐骑机车会出错：这里结束会话。 */
+    @Test fun twelveByteOkEndsTheSession() {
         DatagramSocket(InetSocketAddress(loopback, 0)).use { dash ->
-            val session = LeqiSession(route(), params(1, dash.localPort).copy(negotiateTimeoutMs = 500), phone, 25, {})
-            val error = assertThrows(ExecutionException::class.java) { background { session.start() }.get(3, TimeUnit.SECONDS) }
+            dash.soTimeout = 3000
+            val session = session(route(), params(1, dash.localPort))
+            val started = background { session.start() }
+            val first = receive(dash)
+            dash.send(DatagramPacket(ok, 12, first.first))
+            val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
+            assertTrue(error.cause!!.message!!.contains("不完整"))
+        }
+    }
+
+    /** 没有 OK 就一直每秒重发，不设上限；停止投屏才结束。 */
+    @Test fun withoutOkOnlyCancelStopsTheHandshake() {
+        DatagramSocket(InetSocketAddress(loopback, 0)).use { dash ->
+            dash.soTimeout = 3000
+            val session = session(route(), params(1, dash.localPort))
+            val started = background { session.start() }
+            repeat(5) { assertArrayEquals(start, receive(dash).second) }
+            assertFalse(started.isDone)
+            session.cancel()
+            val error = assertThrows(ExecutionException::class.java) { started.get(3, TimeUnit.SECONDS) }
             assertTrue(error.cause is IOException)
-            assertTrue(error.cause!!.message!!.contains("OK"))
+        }
+    }
+
+    /** 队列超过 30 包就进入积压，只放行带 IDR 的报文，放行一个才解除。 */
+    @Test fun backlogDropsUntilAnIdr() {
+        ServerSocket().use { videoServer ->
+            videoServer.receiveBufferSize = 4096
+            videoServer.bind(InetSocketAddress(loopback, 0), 1)
+            videoServer.soTimeout = 3000
+            val session = session(route("aaaa"), params(1, videoServer.localPort).copy(socketBufferBytes = 4096))
+            val started = background { session.start() }
+            val video = videoServer.accept().apply { soTimeout = 5000 }
+            val input = DataInputStream(video.getInputStream())
+            assertArrayEquals(start, packet(input))
+            video.getOutputStream().write(ok)
+            started.get(3, TimeUnit.SECONDS)
+            // 仪表不读：发送线程卡在第一、二个大报文上，后面的排在队列里
+            fun slice(index: Int) = byteArrayOf(0, 0, 0, 1, 0x41, index.toByte()) + ByteArray(200_000)
+            repeat(40) { session.sendFrame(slice(it)) }
+            session.sendFrame(idr)
+            session.sendFrame(slice(99))
+            val received = mutableListOf<ByteArray>()
+            while (received.lastOrNull()?.let { it.size > 20 && it[20] == 0x65.toByte() } != true) {
+                packet(input).let { if (!isSize(it)) received += it }
+            }
+            // 放行 IDR 时队列仍超过 30 包，紧接着的 99 号又进入积压；之后队列读空了也要等下一个 IDR 才恢复
+            fun next(): ByteArray { var p = packet(input); while (isSize(p)) p = packet(input); return p }
+            session.sendFrame(slice(77))
+            session.sendFrame(idr)
+            session.sendFrame(slice(78))
+            assertArrayEquals(idr, next().let { it.copyOfRange(16, it.size) })
+            assertEquals(78, next()[21].toInt())
+            // 视频报文头 16 字节，之后是起始码和 NAL
+            val slices = received.takeWhile { it[20] == 0x41.toByte() }.map { it[21].toInt() }
+            assertEquals(slices.indices.toList(), slices)
+            assertTrue(slices.size in 30..39)
+            assertArrayEquals(idr, received[slices.size].copyOfRange(16, received[slices.size].size))
+            assertEquals(slices.size + 1, received.size)
+            session.close()
+        }
+    }
+
+    /** 头 60 个报文总长 × 3 记下来，下次 TCP 视频口用作缓冲区。 */
+    @Test fun firstSixtyPacketsSizeTheNextTcpBuffer() {
+        val store = MemoryStore()
+        ServerSocket(0, 1, loopback).use { videoServer ->
+            videoServer.soTimeout = 3000
+            val logs = mutableListOf<String>()
+            val session = session(route("aaaa"), params(1, videoServer.localPort), { synchronized(logs) { logs += it } }, store)
+            val started = background { session.start() }
+            val video = videoServer.accept().apply { soTimeout = 3000 }
+            val input = DataInputStream(video.getInputStream())
+            val packets = mutableListOf(packet(input))
+            video.getOutputStream().write(ok)
+            started.get(3, TimeUnit.SECONDS)
+            assertTrue(synchronized(logs) { logs.any { "缓冲区 ${512 * 1024} 字节" in it } })
+            repeat(70) { session.sendFrame(idr + ByteArray(it)) }
+            while (packets.size < 60) packets += packet(input)
+            assertEquals(packets.sumOf { it.size } * 3, store.value)
+            session.close()
+        }
+        ServerSocket(0, 1, loopback).use { videoServer ->
+            videoServer.soTimeout = 3000
+            val logs = mutableListOf<String>()
+            val session = session(route("aaaa"), params(1, videoServer.localPort), { synchronized(logs) { logs += it } }, store)
+            val started = background { session.start() }
+            videoServer.accept().use { video ->
+                video.getOutputStream().write(ok)
+                started.get(3, TimeUnit.SECONDS)
+            }
+            assertTrue(synchronized(logs) { logs.any { "缓冲区 ${store.value} 字节" in it } })
+            session.close()
         }
     }
 
     @Test fun controlPortRefusedGivesUpAfterTheConfiguredAttempts() {
         val closedPort = ServerSocket(0, 1, loopback).use { it.localPort }
         var attempts = 0
-        val session = LeqiSession(
-            route("aaa9", "aaaa"), params(closedPort, closedPort).copy(controlAttempts = 3), phone, 25,
+        val session = session(
+            route("aaa9", "aaaa"), params(closedPort, closedPort).copy(controlAttempts = 3),
             { if ("控制口第" in it) attempts++ },
         )
         val error = assertThrows(IOException::class.java) { session.start() }
         assertTrue(error.message!!.contains("重启仪表"))
         assertEquals(3, attempts)
-        assertFalse(error.message!!.isEmpty())
     }
 
     private fun receive(socket: DatagramSocket): Pair<java.net.SocketAddress, ByteArray> {

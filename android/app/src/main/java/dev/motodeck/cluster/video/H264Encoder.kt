@@ -25,6 +25,7 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
     private val gpu: GpuEncoderSurface
     private val info = MediaCodec.BufferInfo()
     private var csd = ByteArray(0)
+    private val systemDefault = spec.h264Profile == VideoSpec.H264Profile.SYSTEM_DEFAULT
 
     init {
         val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
@@ -34,7 +35,9 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, spec.iFrameIntervalSec)
-            if (adaptive) {
+            if (systemDefault) {
+                if (spec.constantBitrate) setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_CBR)
+            } else if (adaptive) {
                 setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_VBR)
                 setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
                 setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, spec.fps.toFloat())
@@ -55,7 +58,6 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
                 setInteger(MediaFormat.KEY_PRIORITY, 0)
                 setInteger(MediaFormat.KEY_LATENCY, 1)
                 setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-                if (spec.constantBitrate) setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_CBR)
                 setInteger(
                     MediaFormat.KEY_PROFILE,
                     if (spec.h264Profile == VideoSpec.H264Profile.MAIN) CodecProfileLevel.AVCProfileMain else CodecProfileLevel.AVCProfileBaseline,
@@ -70,21 +72,15 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
                 )
             }
         }
-        var name = codecs.findEncoderForFormat(format)
+        var name = if (systemDefault) "" else codecs.findEncoderForFormat(format)
         if (name == null && adaptive && format.containsKey(MediaFormat.KEY_PROFILE)) {
             format.removeKey(MediaFormat.KEY_PROFILE)
             format.removeKey(MediaFormat.KEY_LEVEL)
             name = codecs.findEncoderForFormat(format)
         }
-        if (name == null && !adaptive && format.containsKey(MediaFormat.KEY_BITRATE_MODE)) {
-            // 编码器不支持恒定码率时退回默认码率模式（乐骑机车通用要 CBR，其他车型不设这一项）
-            format.removeKey(MediaFormat.KEY_BITRATE_MODE)
-            name = codecs.findEncoderForFormat(format)
-            if (name != null) log("编码器不支持恒定码率，改用默认码率模式")
-        }
         if (name == null) throw IllegalStateException("手机没有支持 ${width}×$height 的 H.264 Surface 编码器")
         if (adaptive) log("思骑编码配置：" + if (format.containsKey(MediaFormat.KEY_PROFILE)) "High 4.1" else "系统默认")
-        codec = MediaCodec.createByCodecName(name)
+        codec = if (systemDefault) MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC) else MediaCodec.createByCodecName(name)
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             gpu = GpuEncoderSurface(codec.createInputSurface(), width, height)
@@ -93,7 +89,7 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             codec.release()
             throw e
         }
-        log("编码器 $name：${width}×$height ${spec.h264Profile} / ${spec.fps}fps / ${spec.bitrate / 1000}kbps，硬件=${codec.codecInfo.isHardwareAccelerated}")
+        log("编码器 ${codec.name}：${width}×$height ${spec.h264Profile} / ${spec.fps}fps / ${spec.bitrate / 1000}kbps，硬件=${codec.codecInfo.isHardwareAccelerated}")
     }
 
     /** 把一帧画面送进编码器；[changed] 为否时复用上次上传的纹理（画面不变也要按帧率出帧）。 */
@@ -115,6 +111,11 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             if (index == MediaCodec.INFO_TRY_AGAIN_LATER) return
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 val actual = codec.outputFormat
+                if (systemDefault) {
+                    // 输出格式确定时 SPS、PPS 各交一次
+                    for (k in arrayOf("csd-0", "csd-1")) actual.getByteBuffer(k)?.let { onFrame(Avc.bytes(it)) }
+                    continue
+                }
                 csd = ByteArray(0)
                 for (k in arrayOf("csd-0", "csd-1")) if (actual.containsKey(k)) csd = Avc.join(csd, Avc.annexB(Avc.bytes(actual.getByteBuffer(k)!!)))
                 continue
@@ -128,6 +129,11 @@ class H264Encoder(val width: Int, val height: Int, private val spec: VideoSpec, 
             }
             codec.releaseOutputBuffer(index, false)
             if (info.size == 0) continue
+            if (systemDefault) {
+                // 只有配置标记的输出不交（配置已在输出格式里交过）；其余原样交出，关键帧前不补 SPS/PPS
+                if (info.flags != MediaCodec.BUFFER_FLAG_CODEC_CONFIG) onFrame(data)
+                continue
+            }
             data = Avc.annexB(data)
             val adaptive = spec.h264Profile == VideoSpec.H264Profile.ADAPTIVE
             if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {

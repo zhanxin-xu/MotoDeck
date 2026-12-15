@@ -101,7 +101,14 @@ data class VideoSpec(
      */
     val jpegMaxBytes: Int? = null,
 ) {
-    enum class H264Profile { BASELINE, MAIN, ADAPTIVE }
+    enum class H264Profile {
+        BASELINE, MAIN, ADAPTIVE,
+        /**
+         * 系统默认的 AVC 编码器（`createEncoderByType`），只设码率、帧率、关键帧间隔和 [VideoSpec.constantBitrate]，
+         * 不指定档次和级别；SPS、PPS 在输出格式确定时各交一次，之后编码器每段输出原样交出（乐骑机车的做法）。
+         */
+        SYSTEM_DEFAULT,
+    }
 
     enum class Codec {
         /** Annex-B H.264，每帧 4 字节起始码；关键帧前带 SPS/PPS。 */

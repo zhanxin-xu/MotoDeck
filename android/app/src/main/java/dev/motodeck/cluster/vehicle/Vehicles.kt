@@ -176,14 +176,15 @@ object Vehicles {
     /**
      * 乐骑机车通用（乐骑机车 2.0.7 的尔雅投屏模块，和凯越 TCP 同一套报文，docs/vehicles/leqi.md）：
      * 按蓝牙名找仪表、蓝牙配网，按仪表的蓝牙特征选 TCP 或 UDP，按仪表 OK 里的横屏尺寸和帧率编码。
-     * 编码照乐骑机车：4Mbps 恒定码率、关键帧间隔 5 秒；档次乐骑机车不指定，这里固定 Baseline。
+     * 编码照乐骑机车：系统默认编码器、4Mbps 恒定码率、关键帧间隔 5 秒、不指定档次，只在开始时要一次关键帧。
      * 640×352 只是握手前虚拟屏的初始尺寸。
      */
     val LEQI = VehicleProfile(
         id = "leqi", brand = "通用仪表", model = "乐骑机车通用",
         video = VideoSpec(
             width = 640, height = 352, fps = 30, bitrate = 4_000_000,
-            keyFrameRequestMs = 5_000, iFrameIntervalSec = 5, constantBitrate = true,
+            h264Profile = VideoSpec.H264Profile.SYSTEM_DEFAULT,
+            keyFrameRequestMs = 0, iFrameIntervalSec = 5, constantBitrate = true,
         ),
         link = LinkSpec.LeqiBle,
         protocol = ProtocolSpec.Leqi(),

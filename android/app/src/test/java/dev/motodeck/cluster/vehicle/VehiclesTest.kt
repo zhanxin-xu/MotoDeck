@@ -457,7 +457,10 @@ class VehiclesTest {
         assertEquals(LinkSpec.LeqiBle, leqi.link)
         assertEquals(ProtocolSpec.Leqi(), leqi.protocol)
         assertEquals(
-            VideoSpec(640, 352, 30, 4_000_000, keyFrameRequestMs = 5_000, iFrameIntervalSec = 5, constantBitrate = true),
+            VideoSpec(
+                640, 352, 30, 4_000_000, h264Profile = VideoSpec.H264Profile.SYSTEM_DEFAULT,
+                keyFrameRequestMs = 0, iFrameIntervalSec = 5, constantBitrate = true,
+            ),
             leqi.video,
         )
         val params = (leqi.protocol as ProtocolSpec.Leqi).params
@@ -468,11 +471,13 @@ class VehiclesTest {
         assertEquals(2_000L, params.sizeReportMs)
         assertEquals(7, params.controlAttempts)
         assertEquals(leqi, VehicleCatalog.search("乐骑").single().profile)
-        // 只有乐骑走这套连接；其他车型的编码参数保持默认（关键帧间隔 1 秒、不指定码率模式）
+        // 只有乐骑走这套连接；其他车型的编码参数保持原样（关键帧间隔 1 秒、不指定码率模式、定时要关键帧、指定档次）
         assertEquals(listOf(leqi), Vehicles.all.filter { it.link is LinkSpec.LeqiBle || it.protocol is ProtocolSpec.Leqi })
         for (v in Vehicles.all.filter { it !== leqi }) {
             assertEquals(v.title, 1, v.video.iFrameIntervalSec)
             assertFalse(v.title, v.video.constantBitrate)
+            assertTrue(v.title, v.video.keyFrameRequestMs > 0)
+            assertTrue(v.title, v.video.h264Profile != VideoSpec.H264Profile.SYSTEM_DEFAULT)
         }
     }
 }

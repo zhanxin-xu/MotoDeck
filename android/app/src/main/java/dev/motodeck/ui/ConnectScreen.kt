@@ -199,7 +199,7 @@ private fun ConnectFlow(
     val wifi = spec as? LinkSpec.ClusterWifi
     val thinkerRide = spec is LinkSpec.ThinkerRide
     val koveBle = spec is LinkSpec.KoveBle
-    // 乐骑：按蓝牙名列出仪表，由用户自己选（乐骑机车也这样），换了仪表就改绑
+    // 乐骑：只列蓝牙名认得的仪表，由用户自己选（乐骑机车也这样），换了仪表就改绑
     val leqiBle = spec is LinkSpec.LeqiBle
     // 没有可靠名称规则的车型只能列出附近全部设备，由用户自己选
     val mustShowAll = wifi != null && wifi.namePattern == null
@@ -364,7 +364,7 @@ private fun ConnectFlow(
                     Text(if (scan.scanning) scan.status else "", Modifier.weight(1f), fontSize = 13.sp, color = Moto.TextDim)
                     Link("重新扫描", Modifier.padding(start = 12.dp), enabled = !scan.scanning) { scanner.start(showAll) }
                 }
-                if ((wifi != null && !mustShowAll) || koveBle || leqiBle) {
+                if ((wifi != null && !mustShowAll) || koveBle) {
                     Link(if (showAll) "只显示认得的仪表" else "找不到？显示附近全部设备") { showAll = !showAll; scanner.start(showAll) }
                 }
                 if (scan.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
