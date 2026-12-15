@@ -23,7 +23,8 @@ class VehiclesTest {
         val thinker = shortcuts.filter { it.profile === Vehicles.THINKER_RIDE }
         assertEquals(listOf("凯越", "春风", "高金", "力帆·派方", "天鹰", "新世纪").sorted(), thinker.map { it.brand }.sorted())
         assertEquals(listOf("凯越"), shortcuts.filter { it.profile === Vehicles.EASYRIDE }.map { it.brand })
-        assertEquals(thinker.size + 1, shortcuts.size)
+        assertEquals(listOf("台荣"), shortcuts.filter { it.profile === Vehicles.LEQI }.map { it.brand })
+        assertEquals(thinker.size + 2, shortcuts.size)
         assertEquals(Vehicles.all.groupBy { it.brand }, groups.mapValues { (_, rows) ->
             rows.filter { it.referenceModels == null }.map { it.profile }
         }.filterValues { it.isNotEmpty() })
@@ -35,12 +36,15 @@ class VehiclesTest {
         val groups = VehicleCatalog.byBrand
         assertEquals("通用仪表", groups.keys.first())
         assertEquals(Vehicles.THINKER_RIDE, groups.values.first().first().profile)
-        val otherBrands = (Vehicles.all.map { it.brand } + listOf("高金", "力帆·派方", "天鹰", "新世纪"))
+        val otherBrands = (Vehicles.all.map { it.brand } + listOf("高金", "力帆·派方", "天鹰", "新世纪", "台荣"))
             .distinct().filterNot { it == "通用仪表" }
         assertEquals(otherBrands, groups.keys.drop(1))
-        for (rows in groups.values.filter { entries -> entries.any { it.referenceModels != null } }) {
-            assertEquals(Vehicles.THINKER_RIDE, rows.first().profile)
+        // 品牌下的通用入口（思骑、亿连骑行、乐骑）排在该品牌的车型前面
+        for (rows in groups.filterKeys { it != "通用仪表" }.values.filter { entries -> entries.any { it.referenceModels != null } }) {
+            assertTrue(rows.first().referenceModels != null)
+            assertEquals(rows.sortedByDescending { it.referenceModels != null }, rows)
         }
+        assertEquals(Vehicles.THINKER_RIDE, groups.getValue("凯越").first().profile)
     }
 
     @Test
@@ -473,6 +477,10 @@ class VehiclesTest {
         assertEquals(2_000L, params.sizeReportMs)
         assertEquals(7, params.controlAttempts)
         assertEquals(leqi, VehicleCatalog.search("乐骑").single().profile)
+        // 台荣荣250 2025 款走同一份配置
+        for (query in listOf("台荣", "荣250", "台荣荣250", "荣250 Max", "台荣荣250 Pro")) {
+            assertEquals(query, listOf(leqi), VehicleCatalog.search(query).map { it.profile })
+        }
         // 只有乐骑走这套连接；其他车型的编码参数保持原样（关键帧间隔 1 秒、不指定码率模式、定时要关键帧、指定档次）
         assertEquals(listOf(leqi), Vehicles.all.filter { it.link is LinkSpec.LeqiBle || it.protocol is ProtocolSpec.Leqi })
         for (v in Vehicles.all.filter { it !== leqi }) {

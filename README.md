@@ -78,7 +78,7 @@ MotoDeck 换了个思路：**自己建虚拟屏**，不借任何车机 App。
 
 ## 支持的车型
 
-目前适配 PXC（亿连等）、ThinkerRide、九号、首驱、Yunmo、凯越 TCP 六套协议、42 个车型和三个通用档位。思骑仪表请选[思骑出行通用（实验）](docs/vehicles/thinkerride.md)，支持 Wi‑Fi 连接和蓝牙辅助投屏；用亿连骑行蓝牙连接的仪表（凯越 450RR 曼岛一代、450R 24 款）请选[亿连骑行通用（实验）](docs/vehicles/easyride.md)。用乐骑机车 App 投屏的仪表可以试[乐骑机车通用（实验）](docs/vehicles/leqi.md)。完整列表、各车型参数和来源见[车辆适配说明](docs/vehicles/README.md)。
+目前适配 PXC（亿连等）、ThinkerRide、九号、首驱、Yunmo、凯越 TCP 六套协议、42 个车型和三个通用档位。思骑仪表请选[思骑出行通用（实验）](docs/vehicles/thinkerride.md)，支持 Wi‑Fi 连接和蓝牙辅助投屏；用亿连骑行蓝牙连接的仪表（凯越 450RR 曼岛一代、450R 24 款）请选[亿连骑行通用（实验）](docs/vehicles/easyride.md)。用乐骑机车 App 投屏的仪表（台荣荣250 2025 款）可以试[乐骑机车通用（实验）](docs/vehicles/leqi.md)。完整列表、各车型参数和来源见[车辆适配说明](docs/vehicles/README.md)。
 
 ## 实车验证
 
