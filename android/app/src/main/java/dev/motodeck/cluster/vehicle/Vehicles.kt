@@ -173,6 +173,27 @@ object Vehicles {
         doc = "docs/vehicles/easyride.md",
     )
 
+    /**
+     * 乐骑机车通用（乐骑机车 2.0.7 的尔雅投屏模块，和凯越 TCP 同一套报文，docs/vehicles/leqi.md）：
+     * 按蓝牙名找仪表、蓝牙配网，按仪表的蓝牙特征选 TCP 或 UDP，按仪表 OK 里的横屏尺寸和帧率编码。
+     * 编码照乐骑机车：系统默认编码器、4Mbps 恒定码率、关键帧间隔 5 秒、不指定档次，只在开始时要一次关键帧。
+     * 640×352 只是握手前虚拟屏的初始尺寸。
+     */
+    val LEQI = VehicleProfile(
+        id = "leqi", brand = "通用仪表", model = "乐骑机车通用",
+        video = VideoSpec(
+            width = 640, height = 352, fps = 30, bitrate = 4_000_000,
+            h264Profile = VideoSpec.H264Profile.SYSTEM_DEFAULT,
+            keyFrameRequestMs = 0, iFrameIntervalSec = 5, constantBitrate = true,
+        ),
+        link = LinkSpec.LeqiBle,
+        protocol = ProtocolSpec.Leqi(),
+        // 乐骑机车：画面断了就全部释放，200ms 后从头连接，不设次数上限
+        reconnect = RetrySpec(backoffMs = listOf(200), maxAttempts = Int.MAX_VALUE, relink = true),
+        status = VehicleProfile.Status.PORTED_UNTESTED,
+        doc = "docs/vehicles/leqi.md",
+    )
+
     /** 旧车型只在读保存记录时迁移，车型列表不再重复显示。 */
     fun currentId(id: String): String = when (id) {
         "kove-450r-thinkerride", "kove-450-rally", "kove-525x-2022", "kove-800x-thinkerride" -> THINKER_RIDE.id
@@ -350,7 +371,7 @@ object Vehicles {
         TAILING_43,
         ZEEHO_62, ZEEHO_AE5I_PRO, ZEEHO_SE_PLUS, ZEEHO_AE2_PRO, ZEEHO_AE4I_PRO_PLUS, ZEEHO_AE3, ZEEHO_AE6,
         QJ_SAI450,
-        THINKER_RIDE, EASYRIDE,
+        THINKER_RIDE, EASYRIDE, LEQI,
         NINEBOT_43, NINEBOT_5, NINEBOT_7,
         SHOUQU_43, SHOUQU_5, SHOUQU_5_JPEG, SHOUQU_62,
         KOVE_625X, MORINI_X_CAPE_1200,

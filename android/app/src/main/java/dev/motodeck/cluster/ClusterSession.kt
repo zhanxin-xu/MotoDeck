@@ -24,6 +24,7 @@ import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideSession
 import dev.motodeck.cluster.protocol.yunmo.YunmoSession
 import dev.motodeck.cluster.protocol.kovetcp.KoveTcpSession
+import dev.motodeck.cluster.protocol.leqi.LeqiSession
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
@@ -75,6 +76,10 @@ class ClusterSession(
         private set
 
     @Volatile private var stopped = false
+    /** 从头重连时开新连接和停止投屏互斥，免得停止后又开出一条连接。 */
+    private val relinkLock = Any()
+    /** 从头重连的次数；旧一轮的协议线程据此知道自己已经被取代。 */
+    @Volatile private var relinks = 0
     @Volatile private var linkUp = false
     @Volatile private var everStreamed = false
     @Volatile private var link: ClusterLink? = null
@@ -82,29 +87,37 @@ class ClusterSession(
     @Volatile private var worker: Thread? = null
 
     fun start() {
+        // 每条连接记住自己属于第几轮；从头重连后，旧一轮的回调和线程一律作废
+        val round = relinks
         val l = ClusterLinks.open(
             app, vehicle.link, device, ::blePhoneId,
             ClusterLink.Callbacks(
-                onStatus = { message -> status(message) },
+                onStatus = { message -> if (round == relinks) status(message) },
                 onLog = { AppLog.i(it) },
-                onRoute = { route -> onRoute(route) },
-                onFailed = { reason -> linkUp = false; finish(reason, linkLost = true) },
+                onRoute = { route -> onRoute(route, round) },
+                onFailed = { reason -> if (round == relinks) { linkUp = false; finish(reason, linkLost = true) } },
+                onLost = { reason -> relink(reason, round) },
             ),
         )
         link = l
         l.start()
     }
 
-    private fun onRoute(route: ClusterRoute) {
-        if (stopped || worker != null) return
-        linkUp = true
+    private fun onRoute(route: ClusterRoute, round: Int) {
+        val current: ClusterLink?
+        synchronized(relinkLock) {
+            if (stopped || round != relinks || worker != null) return
+            linkUp = true
+            current = link
+            worker = Thread({ runProtocol(route, round, current) }, "cluster-session").also { it.start() }
+        }
         status("已连上 ${route.label}（${route.remote?.hostAddress ?: "等待仪表回连"}），协商投屏…")
-        worker = Thread({ runProtocol(route) }, "cluster-session").also { it.start() }
     }
 
-    private fun runProtocol(route: ClusterRoute) {
+    private fun runProtocol(route: ClusterRoute, round: Int, routeLink: ClusterLink?) {
         var attempt = 0
         var lastError = "投屏已结束"
+        var lastFailure: Throwable? = null
         while (!stopped) {
             val p = when (val ps = vehicle.protocol) {
                 is ProtocolSpec.Pxc -> PxcSession(route, ps.variant, PrefsPxcIdentityStore(app), phoneInfo(), { AppLog.i(it) })
@@ -139,8 +152,22 @@ class ClusterSession(
                     route, ps.params, ClusterProtocol.VideoSize(vehicle.video.width, vehicle.video.height),
                     { AppLog.i(it) }, { status(it) },
                 )
+                is ProtocolSpec.Leqi -> LeqiSession(
+                    route, ps.params,
+                    { app.resources.displayMetrics.let { ClusterProtocol.VideoSize(it.widthPixels, it.heightPixels) } },
+                    leqiBufferStore(), { AppLog.i(it) }, { status(it) },
+                    // 仪表回第一个 OK 起蓝牙断开不再结束连接（乐骑机车也是这时记为已连上）
+                    onFirstOk = { routeLink?.onStreaming() },
+                )
             }
-            protocol = p
+            // 登记协议和判断轮次在同一把锁里：从头重连要么取得这个协议去取消，要么这里发现已作废直接退出
+            synchronized(relinkLock) {
+                if (stopped || round != relinks) {
+                    runCatching { p.close() }
+                    return
+                }
+                protocol = p
+            }
             var encoder: FrameEncoder? = null
             var streamingAt = 0L
             try {
@@ -149,8 +176,7 @@ class ClusterSession(
                     AppLog.i("仪表协商尺寸 ${size.width}×${size.height}，与配置 ${vehicle.video.width}×${vehicle.video.height} 不同，以仪表为准")
                 }
                 // 虚拟屏比例与输出尺寸跟随仪表实际分辨率：不同就就地调整（dpi 不变，只换比例），不重建
-                val vd = DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi)
-                display.resize(vd)
+                display.resize(DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi))
                 val encoding = if (vehicle.protocol is ProtocolSpec.ThinkerRide) {
                     val memory = ActivityManager.MemoryInfo()
                     app.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
@@ -161,17 +187,30 @@ class ClusterSession(
                         h264Profile = VideoSpec.H264Profile.ADAPTIVE,
                     )
                 } else vehicle.video
-                encoder = FrameEncoder.create(size.width, size.height, encoding) { AppLog.i(it) }
+                // 仪表在握手里指定了帧率（乐骑）时按它编码、按它出帧
+                    .let { v -> size.fps?.let { v.copy(fps = it) } ?: v }
+                encoder = createEncoder(size.width, size.height, encoding)
                 streamingSince = SystemClock.elapsedRealtime()
                 streamingAt = streamingSince
                 _phase.value = Phase.STREAMING
                 status("投屏中 · ${route.label} · ${size.width}×${size.height}")
                 if (!everStreamed) { everStreamed = true; runCatching(onStreaming).onFailure { AppLog.e("onStreaming", it) } }
-                encodeLoop(encoder, p)
+                encodeLoop(p, encoding.fps, { encoder!! }) { next ->
+                    // 仪表要求按新参数重新编码（乐骑）：关掉旧编码器，按新尺寸调整虚拟屏后建新的
+                    runCatching { encoder?.close() }
+                    encoder = null
+                    AppLog.i("仪表要求重新编码：${next.width}×${next.height}" + (next.fps?.let { " @ ${it}fps" } ?: ""))
+                    display.resize(DisplaySpec.forCluster(next.width, next.height, vehicle.layoutDpi))
+                    val again = encoding.copy(width = next.width, height = next.height, fps = next.fps ?: encoding.fps)
+                    encoder = createEncoder(next.width, next.height, again)
+                    status("投屏中 · ${route.label} · ${next.width}×${next.height}")
+                    again.fps
+                }
             } catch (t: Throwable) {
                 if (!stopped) {
                     AppLog.e("仪表画面推送中断", t)
                     lastError = t.message ?: t.javaClass.simpleName
+                    lastFailure = t
                 }
             } finally {
                 runCatching { encoder?.close() }
@@ -180,7 +219,14 @@ class ClusterSession(
             // 画面稳定推了一阵才算恢复成功、重试次数清零；握手一成功就清零的话，握手总能成功（如九号 5 寸）、
             // 一推就断的仪表会无限重试
             if (streamingAt > 0 && SystemClock.elapsedRealtime() - streamingAt >= STABLE_STREAM_MS) attempt = 0
+            if (round != relinks) return
             if (stopped || !linkUp) break
+            if (vehicle.reconnect.relink) {
+                // 乐骑：全部释放后从头连接；原版提示后停下或会出错的情况才结束
+                if (generateSequence(lastFailure) { it.cause }.any { it is ClusterProtocol.Fatal }) finish(lastError)
+                else relink(lastError, round)
+                return
+            }
             if (attempt >= vehicle.reconnect.maxAttempts) {
                 finish("画面推送恢复失败（$lastError）")
                 return
@@ -194,12 +240,22 @@ class ClusterSession(
             val until = SystemClock.elapsedRealtime() + wait
             while (!stopped && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
         }
-        finish(lastError)
+        // 连接层已断开并在从头重连时，这一轮的结束不算会话结束
+        if (round == relinks) finish(lastError)
+    }
+
+    /** 乐骑：「头 60 个报文总长 × 3」存在本机，下次 TCP 视频口用作缓冲区。 */
+    private fun leqiBufferStore() = object : LeqiSession.BufferStore {
+        private val prefs = app.getSharedPreferences("leqi_session", Context.MODE_PRIVATE)
+        override fun load() = prefs.getInt("tcp_buffer_bytes", 0)
+        override fun save(bytes: Int) { prefs.edit().putInt("tcp_buffer_bytes", bytes).apply() }
     }
 
     /** 仪表逐帧拉取：画面不变也按帧率重复送最后一帧，否则仪表等不到帧会超时断开。 */
-    private fun encodeLoop(encoder: FrameEncoder, p: ClusterProtocol) {
-        val interval = 1_000_000_000L / vehicle.video.fps
+    private fun encodeLoop(
+        p: ClusterProtocol, fps: Int, current: () -> FrameEncoder, restart: (ClusterProtocol.VideoSize) -> Int,
+    ) {
+        var interval = 1_000_000_000L / fps
         val began = System.nanoTime()
         var next = began
         var nextKey = SystemClock.elapsedRealtime()
@@ -208,10 +264,16 @@ class ClusterSession(
         var nextStats = SystemClock.elapsedRealtime() + 5000
         var warnedNoFrame = false
         while (!stopped) {
+            p.restartWanted()?.let { next ->
+                interval = 1_000_000_000L / restart(next)
+                uploadedVersion = -1L
+            }
+            val encoder = current()
             val now = SystemClock.elapsedRealtime()
             if (vehicle.protocol !is ProtocolSpec.ThinkerRide && now >= nextKey) {
                 encoder.requestKeyFrame()
-                nextKey = now + vehicle.video.keyFrameRequestMs
+                // 0：只在开始时要一次（乐骑）
+                nextKey = if (vehicle.video.keyFrameRequestMs > 0) now + vehicle.video.keyFrameRequestMs else Long.MAX_VALUE
             }
             if (p.keyFrameWanted()) encoder.requestKeyFrame()
             val submitted = display.withLatestFrame { bitmap, version ->
@@ -242,7 +304,7 @@ class ClusterSession(
 
     fun stop() {
         if (stopped) return
-        stopped = true
+        synchronized(relinkLock) { stopped = true }
         _phase.value = Phase.ENDED
         protocol?.cancel()
         worker?.let { if (it !== Thread.currentThread()) it.join(3000) }
@@ -251,9 +313,55 @@ class ClusterSession(
         status("仪表投屏已停止")
     }
 
+    /**
+     * 从头重连（[dev.motodeck.cluster.vehicle.RetrySpec.relink]）：关掉协议和连接层，等一会儿重新开始蓝牙配网和握手，
+     * 不设次数上限，直到停止投屏。
+     */
+    private fun relink(reason: String, round: Int) {
+        val oldProtocol: ClusterProtocol?
+        val oldLink: ClusterLink?
+        val next: Int
+        // 同一轮只认领一次：轮次加一，同时取走这一轮的协议和连接
+        synchronized(relinkLock) {
+            if (stopped || round != relinks) return
+            next = ++relinks
+            linkUp = false
+            oldProtocol = protocol
+            protocol = null
+            oldLink = link
+            link = null
+        }
+        AppLog.i("连接断开（$reason），全部释放后从头重连")
+        _phase.value = Phase.RECOVERING
+        status("连接断开，正在重新连接…")
+        oldProtocol?.let { p ->
+            p.cancel()
+            Thread({ runCatching { p.close() } }, "cluster-close").start()
+        }
+        oldLink?.close()
+        Thread({
+            SystemClock.sleep(vehicle.reconnect.delayFor(0))
+            synchronized(relinkLock) {
+                if (stopped || next != relinks) return@Thread
+                worker = null
+                start()
+            }
+        }, "cluster-relink").start()
+    }
+
+    /** 本机编码器按这组参数起不来，重连也没用：报错结束（乐骑机车此时也会出错）。 */
+    private fun createEncoder(width: Int, height: Int, spec: VideoSpec): FrameEncoder = try {
+        FrameEncoder.create(width, height, spec) { AppLog.i(it) }
+    } catch (e: Exception) {
+        throw ClusterProtocol.Fatal("手机编码器无法按 ${width}×$height 启动：${e.message}", e)
+    }
+
     private fun finish(reason: String, linkLost: Boolean = false) {
-        val first = !stopped
-        stopped = true
+        val first: Boolean
+        synchronized(relinkLock) {
+            first = !stopped
+            stopped = true
+        }
         _phase.value = Phase.ENDED
         // 连接层先断（如直连组掉线）时也要让协议和编码循环退出；close 可重复调用。
         // finish 可能在主线程（连接层回调）上跑，close 里可能还要给仪表发结束报文，放到后台线程

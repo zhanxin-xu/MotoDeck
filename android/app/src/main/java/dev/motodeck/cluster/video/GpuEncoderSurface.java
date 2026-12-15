@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 //
-// 部分代码来自 CarWithin（xmz28，AGPL-3.0）：GpuEncoderSurface.java（上游 4e2ebf2 + #271~#280），只改了包名。
+// 部分代码来自 CarWithin（xmz28，AGPL-3.0）：GpuEncoderSurface.java（上游 4e2ebf2 + #271~#280）。
+// MotoDeck 改动：包名；位图尺寸变了就重新分配纹理（仪表中途改尺寸时虚拟屏会换输出尺寸）。
 package dev.motodeck.cluster.video;
 
 import android.graphics.Bitmap;
@@ -18,6 +19,7 @@ final class GpuEncoderSurface implements AutoCloseable {
     private EGLSurface window=EGL14.EGL_NO_SURFACE;
     private int program,texture,position,uv,sampler;
     private boolean textureReady;
+    private int textureWidth,textureHeight;
     private final FloatBuffer vertices=ByteBuffer.allocateDirect(16*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     GpuEncoderSurface(Surface input,int width,int height) {
         this.input=input;this.width=width;this.height=height;
@@ -59,7 +61,9 @@ final class GpuEncoderSurface implements AutoCloseable {
     void submit(Bitmap bitmap,long ptsUs,boolean changed) {
         GLES20.glViewport(0,0,width,height);GLES20.glUseProgram(program);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);
-        if(!textureReady){GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,bitmap,0);textureReady=true;}
+        if(!textureReady||bitmap.getWidth()!=textureWidth||bitmap.getHeight()!=textureHeight){
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,bitmap,0);textureReady=true;textureWidth=bitmap.getWidth();textureHeight=bitmap.getHeight();
+        }
         else if(changed)GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D,0,0,0,bitmap);
         GLES20.glUniform1i(sampler,0);
         vertices.position(0);GLES20.glVertexAttribPointer(position,2,GLES20.GL_FLOAT,false,16,vertices);GLES20.glEnableVertexAttribArray(position);

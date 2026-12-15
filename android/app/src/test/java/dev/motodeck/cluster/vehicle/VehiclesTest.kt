@@ -23,7 +23,8 @@ class VehiclesTest {
         val thinker = shortcuts.filter { it.profile === Vehicles.THINKER_RIDE }
         assertEquals(listOf("凯越", "春风", "高金", "力帆·派方", "天鹰", "新世纪").sorted(), thinker.map { it.brand }.sorted())
         assertEquals(listOf("凯越"), shortcuts.filter { it.profile === Vehicles.EASYRIDE }.map { it.brand })
-        assertEquals(thinker.size + 1, shortcuts.size)
+        assertEquals(listOf("台荣"), shortcuts.filter { it.profile === Vehicles.LEQI }.map { it.brand })
+        assertEquals(thinker.size + 2, shortcuts.size)
         assertEquals(Vehicles.all.groupBy { it.brand }, groups.mapValues { (_, rows) ->
             rows.filter { it.referenceModels == null }.map { it.profile }
         }.filterValues { it.isNotEmpty() })
@@ -35,12 +36,15 @@ class VehiclesTest {
         val groups = VehicleCatalog.byBrand
         assertEquals("通用仪表", groups.keys.first())
         assertEquals(Vehicles.THINKER_RIDE, groups.values.first().first().profile)
-        val otherBrands = (Vehicles.all.map { it.brand } + listOf("高金", "力帆·派方", "天鹰", "新世纪"))
+        val otherBrands = (Vehicles.all.map { it.brand } + listOf("高金", "力帆·派方", "天鹰", "新世纪", "台荣"))
             .distinct().filterNot { it == "通用仪表" }
         assertEquals(otherBrands, groups.keys.drop(1))
-        for (rows in groups.values.filter { entries -> entries.any { it.referenceModels != null } }) {
-            assertEquals(Vehicles.THINKER_RIDE, rows.first().profile)
+        // 品牌下的通用入口（思骑、亿连骑行、乐骑）排在该品牌的车型前面
+        for (rows in groups.filterKeys { it != "通用仪表" }.values.filter { entries -> entries.any { it.referenceModels != null } }) {
+            assertTrue(rows.first().referenceModels != null)
+            assertEquals(rows.sortedByDescending { it.referenceModels != null }, rows)
         }
+        assertEquals(Vehicles.THINKER_RIDE, groups.getValue("凯越").first().profile)
     }
 
     @Test
@@ -446,5 +450,45 @@ class VehiclesTest {
         assertEquals(setOf(Vehicles.EASYRIDE, Vehicles.KOVE_450RR_MAN_ISLAND_2, Vehicles.KOVE_450RR_HP), all450rr.toSet())
         assertEquals(all450rr.size, all450rr.toSet().size)
         assertEquals(Vehicles.KOVE_450RR_MAN_ISLAND_2, VehicleCatalog.search("曼岛二代").single().profile)
+    }
+    /** 乐骑机车通用：照乐骑机车 2.0.7 的取值（docs/vehicles/leqi.md），实验状态，只有通用入口。 */
+    @Test
+    fun leqiUniversalFollowsTheLeqiApp() {
+        val leqi = Vehicles.LEQI
+        assertTrue(leqi in Vehicles.all)
+        assertEquals("通用仪表 乐骑机车通用", leqi.title)
+        assertTrue(leqi.experimental)
+        assertEquals(LinkSpec.LeqiBle, leqi.link)
+        assertEquals(ProtocolSpec.Leqi(), leqi.protocol)
+        assertEquals(
+            VideoSpec(
+                640, 352, 30, 4_000_000, h264Profile = VideoSpec.H264Profile.SYSTEM_DEFAULT,
+                keyFrameRequestMs = 0, iFrameIntervalSec = 5, constantBitrate = true,
+            ),
+            leqi.video,
+        )
+        // 画面断了全部释放、200ms 后从头连接，不设上限
+        assertEquals(RetrySpec(listOf(200), Int.MAX_VALUE, relink = true), leqi.reconnect)
+        val params = (leqi.protocol as ProtocolSpec.Leqi).params
+        assertEquals(11113, params.controlPort)
+        assertEquals(11111, params.videoPort)
+        assertEquals(11111, params.udpLocalPort)
+        assertEquals(1_000L, params.startResendMs)
+        assertEquals(2_000L, params.sizeReportMs)
+        assertEquals(7, params.controlAttempts)
+        assertEquals(leqi, VehicleCatalog.search("乐骑").single().profile)
+        // 台荣荣250 2025 款走同一份配置
+        for (query in listOf("台荣", "荣250", "台荣荣250", "荣250 Max", "台荣荣250 Pro")) {
+            assertEquals(query, listOf(leqi), VehicleCatalog.search(query).map { it.profile })
+        }
+        // 只有乐骑走这套连接；其他车型的编码参数保持原样（关键帧间隔 1 秒、不指定码率模式、定时要关键帧、指定档次）
+        assertEquals(listOf(leqi), Vehicles.all.filter { it.link is LinkSpec.LeqiBle || it.protocol is ProtocolSpec.Leqi })
+        for (v in Vehicles.all.filter { it !== leqi }) {
+            assertEquals(v.title, 1, v.video.iFrameIntervalSec)
+            assertFalse(v.title, v.video.constantBitrate)
+            assertTrue(v.title, v.video.keyFrameRequestMs > 0)
+            assertFalse(v.title, v.reconnect.relink)
+            assertTrue(v.title, v.video.h264Profile != VideoSpec.H264Profile.SYSTEM_DEFAULT)
+        }
     }
 }

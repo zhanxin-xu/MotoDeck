@@ -120,6 +120,7 @@ private fun ModelRow(entry: VehicleEntry, showBrand: Boolean, onClick: () -> Uni
             val hint = entry.referenceModels?.let { "参考车型 · $it" } ?: when {
                 v.link is LinkSpec.ThinkerRide -> "适用于使用「思骑出行」App 投屏的仪表"
                 v.protocol is ProtocolSpec.EasyRide -> "适用于使用「亿连骑行」App 蓝牙连接的仪表"
+                v.protocol is ProtocolSpec.Leqi -> "适用于使用「乐骑机车」App 投屏的仪表"
                 else -> null
             }
             if (hint != null) Text(hint, Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 18.sp, color = Moto.TextDim)

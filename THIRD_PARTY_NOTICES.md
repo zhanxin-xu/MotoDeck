@@ -24,7 +24,7 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `link/EasyConnBleLink.kt` | `EasyConnBleLink.kt`（含 #276） | 交出 MotoDeck 的 `ClusterRoute`；蓝牙名前缀改由车辆配置提供；权限只保留 Android 13+ |
 | `protocol/pxc/PxcFraming.kt` | `TailingProtocol.java` | 只保留 PXC 主帧与配套帧 |
 | `protocol/pxc/PxcSession.kt`、`PxcIdentity.kt` | `TailingConnection.java` 的亿连路径 | 按车型的判断改成 `PxcVariant` 参数；身份存储、手机信息改为注入，便于单元测试 |
-| `video/GpuEncoderSurface.java` | `GpuEncoderSurface.java` | 只改了包名 |
+| `video/GpuEncoderSurface.java` | `GpuEncoderSurface.java` | 改了包名；位图尺寸变化时重新分配纹理 |
 | `video/H264Encoder.kt`、`video/Avc.kt` | `MirrorSession.java`、`StreamProfile.avcLevel()` | 只取编码器配置与输出处理 |
 | `vehicle/Vehicles.kt` | `StreamProfile`、`InstrumentModel`、`TailingConnection` 中的 450RR 与亿连 Wi‑Fi 族车型参数 | 改写成车辆配置 |
 | `vehicle/EasyConnDialects.kt` | `TailingConnection` 亿连路径里按 `Transport` / `hondaWake()` 等的判断 | 展开成每种方言一份 `PxcVariant` |
@@ -53,6 +53,7 @@ MotoDeck 整体按 [AGPL-3.0-only](LICENSE) 分发。下列第三方代码保留
 | `vehicle/Vehicles.kt`（`yunmo()`） | `InstrumentOutput.kt` 的 `KOVE_625X`、`MORINI_XCAPE_1200`、`apGateway`，`StreamProfile.yunmo()` | 改写成车辆配置 |
 | `protocol/kovetcp/KoveTcpFrames.kt` | `Kove450RRConnection.java` 的 `packetize()`、`hardVideoPacket()`、`packet()`、`dimensions()`、EY `activate`（`koveHard` 部分经 CarWithin 引入 carwithin-kove，见下文） | 只改成 Kotlin、拆成单独文件 |
 | `protocol/kovetcp/KoveTcpSession.kt` | `Kove450RRConnection.java`、`MirrorSession.java` 的凯越部分（`start()`、`tick()`、`send()`） | `koveHard` 拆成独立参数；尺寸报文由宽高推出；2 秒尺寸报文放到后台线程 |
+| `protocol/leqi/LeqiSession.kt` | 经 MotoDeck 的 `KoveTcpSession.kt` 间接沿用 `Kove450RRConnection.java` 的会话骨架（读线程、出错关连接） | 握手、传输方式、时序与取值按乐骑机车 2.0.7 的行为重写（只对比行为，没有使用其代码），见 `docs/vehicles/leqi.md` |
 | `vehicle/Vehicles.kt`（`koveTcp()`） | `InstrumentOutput.kt` 的 `KOVE_450RR_MAN_ISLAND_2`、`KOVE_800X_HARD`、`apGateway`，`StreamProfile.kove450RR()`、`kove800XHard()` | 改写成车辆配置 |
 
 CarWithin 自身收录的上游里，引入了 MOTO-HUB 的 ThinkerRide 与 Yunmo、carwithin-kove 和 KCP（见下三节）；KoveMirror（MIT，只用于未移植的 800X 2024 旅行版）、CarNine、NineCast（九号车辆蓝牙）等其他上游都没有引入。

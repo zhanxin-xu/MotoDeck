@@ -11,6 +11,7 @@ import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideParams
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.yunmo.YunmoParams
 import dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams
+import dev.motodeck.cluster.protocol.leqi.LeqiParams
 
 /**
  * 一款车的全部适配信息，纯数据（白皮书 13.5 原则 1）。协议、连接、编码各层只读这里的参数。
@@ -74,7 +75,15 @@ data class VehicleProfile(
  * 重新握手的退避：第 n 次重试前等 backoffMs[n]（超出取最后一个），最多 [maxAttempts] 次。
  * 握手成功后画面连续推了 10 秒以上再断，次数才清零（`ClusterSession.STABLE_STREAM_MS`）。
  */
-data class RetrySpec(val backoffMs: List<Long> = listOf(1000, 2000, 4000, 8000), val maxAttempts: Int = 5) {
+data class RetrySpec(
+    val backoffMs: List<Long> = listOf(1000, 2000, 4000, 8000),
+    val maxAttempts: Int = 5,
+    /**
+     * true：画面断了（视频口断开、握手前蓝牙断开）就全部释放，等 [backoffMs] 第一项后从头连接（蓝牙配网 + 握手），
+     * 不设次数上限，[ClusterProtocol.Fatal] 才结束。乐骑机车就是这样做的；false：保留连接，只重新握手 [maxAttempts] 次。
+     */
+    val relink: Boolean = false,
+) {
     fun delayFor(attempt: Int): Long = backoffMs[minOf(attempt, backoffMs.size - 1)]
 }
 
@@ -86,6 +95,10 @@ data class VideoSpec(
     val h264Profile: H264Profile = H264Profile.BASELINE,
     /** 每隔多久主动要一个关键帧，便于仪表中途接入或丢帧后恢复（只对 H.264 有意义）。 */
     val keyFrameRequestMs: Long = 500,
+    /** 编码器的关键帧间隔（秒，`KEY_I_FRAME_INTERVAL`）；只对非 ADAPTIVE 的 H.264 有意义。 */
+    val iFrameIntervalSec: Int = 1,
+    /** 是否要求编码器用恒定码率（CBR）；false 时不指定，由编码器决定。只对非 ADAPTIVE 的 H.264 有意义。 */
+    val constantBitrate: Boolean = false,
     /** 仪表收什么格式的画面；协议实现按这个格式收发，不自己判断。 */
     val codec: Codec = Codec.H264,
     /** JPEG 质量（30~95），只在 [codec] 为 JPEG 时用。 */
@@ -96,7 +109,14 @@ data class VideoSpec(
      */
     val jpegMaxBytes: Int? = null,
 ) {
-    enum class H264Profile { BASELINE, MAIN, ADAPTIVE }
+    enum class H264Profile {
+        BASELINE, MAIN, ADAPTIVE,
+        /**
+         * 系统默认的 AVC 编码器（`createEncoderByType`），只设码率、帧率、关键帧间隔和 [VideoSpec.constantBitrate]，
+         * 不指定档次和级别；SPS、PPS 在输出格式确定时各交一次，之后编码器每段输出原样交出（乐骑机车的做法）。
+         */
+        SYSTEM_DEFAULT,
+    }
 
     enum class Codec {
         /** Annex-B H.264，每帧 4 字节起始码；关键帧前带 SPS/PPS。 */
@@ -202,6 +222,15 @@ sealed interface LinkSpec {
     }
 
     /**
+     * 乐骑机车 App 的尔雅 GATT 配网（docs/vehicles/leqi.md）：按蓝牙名找仪表，读仪表要的连接方式，
+     * 手机建 5GHz Wi‑Fi 直连组或本地热点，把热点名和密码写给仪表，再从仪表读它的 IP。
+     */
+    data object LeqiBle : LinkSpec {
+        override val label = "蓝牙配网 + Wi‑Fi"
+        override val prepareHint = "退出乐骑机车 App，打开仪表的手机互联页面"
+    }
+
+    /**
      * 仪表自己开 Wi‑Fi（亿连 Wi‑Fi 族，CarWithin 的 P2P / AP 方式），手机去连它：
      * 默认是加入仪表的 Wi‑Fi 直连组（扫描 → 选仪表 → 系统弹窗确认）；[hotspot] 非空时也可以先在系统 Wi‑Fi 里连上仪表热点再连接。
      */
@@ -264,4 +293,7 @@ sealed interface ProtocolSpec {
 
     /** 凯越 TCP（450RR 曼岛二代 / 800X 硬汉）：手机连仪表控制口 11113、视频口 11111，等 OK 后推 H.264 Main。 */
     data class KoveTcp(val params: KoveTcpParams = KoveTcpParams()) : ProtocolSpec
+
+    /** 乐骑机车通用（尔雅方案，和凯越 TCP 同一套报文）：按仪表蓝牙特征选 TCP / UDP，等 OK 后按仪表上报的尺寸和帧率推 H.264。 */
+    data class Leqi(val params: LeqiParams = LeqiParams()) : ProtocolSpec
 }

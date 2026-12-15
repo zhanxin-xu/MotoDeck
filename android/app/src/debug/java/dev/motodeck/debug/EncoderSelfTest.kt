@@ -48,7 +48,7 @@ object EncoderSelfTest {
                     var nextKey = 0L
                     while (System.nanoTime() - began < seconds * 1_000_000_000L) {
                         val now = System.nanoTime()
-                        if (now >= nextKey) { encoder.requestKeyFrame(); nextKey = now + vehicle.video.keyFrameRequestMs * 1_000_000 }
+                        if (now >= nextKey) { encoder.requestKeyFrame(); nextKey = if (vehicle.video.keyFrameRequestMs > 0) now + vehicle.video.keyFrameRequestMs * 1_000_000 else Long.MAX_VALUE }
                         display.withLatestFrame { bitmap, v ->
                             encoder.submit(bitmap, (now - began) / 1000, v != version)
                             version = v

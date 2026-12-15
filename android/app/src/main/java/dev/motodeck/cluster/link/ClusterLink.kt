@@ -34,6 +34,8 @@ data class ClusterDevice(
 /** 连接层：找到仪表、建立网络，交出 [ClusterRoute]；断了调 [Callbacks.onFailed]。 */
 interface ClusterLink {
     fun start()
+    /** 和仪表握手成功、开始推流（乐骑：此后蓝牙断开不再结束连接）。 */
+    fun onStreaming() {}
     /** 释放蓝牙、直连组、网络监听等；可重复调用。 */
     fun close()
 
@@ -42,6 +44,8 @@ interface ClusterLink {
         val onLog: (String) -> Unit,
         val onRoute: (ClusterRoute) -> Unit,
         val onFailed: (String) -> Unit,
+        /** 连接断了、但按车辆配置应从头重连（乐骑）；连接层已自行释放。没有设置时当作 [onFailed]。 */
+        val onLost: ((String) -> Unit)? = null,
     )
 }
 
@@ -65,6 +69,7 @@ object ClusterLinks {
                 callbacks.onLog, callbacks.onRoute, callbacks.onFailed,
             )
             is LinkSpec.KoveBle -> KoveBleLink(context, device, callbacks)
+            is LinkSpec.LeqiBle -> LeqiBleLink(context, device, callbacks)
             is LinkSpec.ClusterWifi -> if (device.isHotspot) {
                 val hotspot = spec.hotspot ?: error("车辆配置没有热点方式")
                 ClusterHotspotLink(context, ClusterHotspotLink.Rule.of(hotspot), callbacks)
@@ -81,13 +86,15 @@ object ClusterLinks {
             { name -> name.startsWith("KY_", ignoreCase = true) || name.startsWith("iTE", ignoreCase = true) },
             "凯越", KoveBleLink::binding,
         )
+        // 乐骑机车按蓝牙名认仪表（另有服务器下发的名单，拿不到）；仪表广播 AAA0 服务时也认
+        is LinkSpec.LeqiBle -> EasyConnBleLink.Scanner(context, null, LeqiBleLink::matchesName, "乐骑")
         is LinkSpec.ClusterWifi -> WifiDirectClientLink.Scanner(context, spec)
         is LinkSpec.ThinkerRide -> if (spec.wifiOnly) null else ThinkerRideBle.Scanner(context)
     }
 
     /** 连接页需要申请的运行时权限。 */
     fun permissions(spec: LinkSpec): Array<String> = when (spec) {
-        is LinkSpec.EasyConnBle, is LinkSpec.KoveBle -> EasyConnBleLink.permissions(scan = true)
+        is LinkSpec.EasyConnBle, is LinkSpec.KoveBle, is LinkSpec.LeqiBle -> EasyConnBleLink.permissions(scan = true)
         is LinkSpec.ClusterWifi -> WifiDirectClientLink.permissions()
         is LinkSpec.ThinkerRide -> (if (spec.wifiOnly) emptyArray() else ThinkerRideBle.permissions()) +
             (if (spec.requestWifi) arrayOf(android.Manifest.permission.NEARBY_WIFI_DEVICES) else emptyArray())

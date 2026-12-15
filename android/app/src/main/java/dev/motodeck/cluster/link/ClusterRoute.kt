@@ -26,4 +26,6 @@ data class ClusterRoute(
     val bind: ((Socket) -> Unit)? = null,
     /** 用户选中、连接层已核对过的仪表设备名（Wi‑Fi 直连名或蓝牙名）；协议层有的要拿它核对仪表身份。 */
     val peerName: String? = null,
+    /** 连接层读到的仪表能力标记，由对应协议解释（如乐骑：仪表是否提供 `aaa9` / `aaaa` 蓝牙特征）；多数连接方式为空。 */
+    val features: Set<String> = emptySet(),
 )

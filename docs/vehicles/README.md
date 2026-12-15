@@ -23,6 +23,7 @@
 台铃 / 极核（PXC 厂商自家 App 分支）见 [pxc-vendor-family.md](pxc-vendor-family.md)；
 思骑出行通用（ThinkerRide）见 [thinkerride-family.md](thinkerride-family.md)；
 亿连骑行通用（按亿连骑行 5.3.0 的行为，不按车型分方言；凯越 450RR 曼岛一代、450R 24 款已并入）见 [easyride.md](easyride.md)；
+乐骑机车通用（按乐骑机车 2.0.7 的行为，和凯越 TCP 同一套报文）见 [leqi.md](leqi.md)；
 九号 4.3 / 5 / 7 寸见 [ninebot-family.md](ninebot-family.md)；
 首驱 4.3 / 5 / 6.2 寸见 [shouqu-family.md](shouqu-family.md)；
 凯越 625X / 摩托莫里尼 X-Cape 1200（Yunmo）见 [yunmo-family.md](yunmo-family.md)；
@@ -65,6 +66,7 @@
 | [钱江 赛 450 / 骁 650](qj-sai450-xiao650.md) | PXC 厂商分支（ZEEHO_SE_PLUS） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [思骑出行通用](thinkerride.md) | 思骑 ThinkerRide | 仪表 Wi‑Fi，蓝牙辅助可选 | 实验，待实车测试 |
 | [亿连骑行通用](easyride.md) | PXC（按亿连骑行 5.3.0） | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实验；450RR 曼岛一代实车投屏正常（[记录](../validation/easyride-450rr.md)），其他仪表待测 |
+| [乐骑机车通用](leqi.md)（品牌入口：台荣荣250 2025 款） | 尔雅（与凯越 TCP 同一套报文，按乐骑机车 2.0.7） | 蓝牙配网 + 手机建 Wi‑Fi 直连组或本地热点；视频 TCP / UDP 按仪表蓝牙特征 | 实验，只跑过单元测试和假仪表，待实车测试 |
 | [九号 4.3 寸仪表车型](ninebot-4-3in.md) | 九号 UDP（JPEG_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [九号 5 寸仪表车型](ninebot-5in.md) | 九号 UDP（H264_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [九号 7 寸仪表车型](ninebot-7in.md) | 九号 UDP（H264_KCP） | 仪表 Wi‑Fi：Wi‑Fi 直连（不自动连） | 已移植，待实车测试 |
