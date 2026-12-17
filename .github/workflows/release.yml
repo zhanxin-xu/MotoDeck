@@ -44,6 +44,11 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "MOTODECK_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # 回环测试监听写死的端口（10000～56000）；Linux 默认临时端口是 32768～60999，Gradle 等进程对外连接时
+      # 偶尔正好占用测试要绑的端口，测试报 BindException（0.1.0-preview.11、preview.12 发版时多次遇到）。把临时端口挪到测试端口之外
+      - name: 临时端口避开测试端口
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="61000 65499"
+
       - name: 单元测试并打包
         working-directory: android
         env:
