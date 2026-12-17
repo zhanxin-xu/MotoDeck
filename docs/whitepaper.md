@@ -109,6 +109,7 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 | `submitFocusedText` | displayId、输入编号 | 对该屏的焦点输入框执行输入法动作（搜索 / 完成）；编号不对不执行。协议版本 6 起 |
 | `returnInputFocus` | — | 把焦点还给手机主屏上 MotoDeck 获得焦点的输入框，弹键盘前调用。协议版本 6 起 |
 | `endInput` | displayId、输入编号 | App 结束了这次输入（收起键盘、键盘弹不出来）；之后同一个输入框再获得焦点算新的输入。协议版本 6 起 |
+| `getGlobalSetting` | 键（只允许 `adb_enabled`、`development_settings_enabled`、`adb_wifi_enabled`） | 以 shell 身份用 `settings get global` 读真实值，返回 0 / 1，读不到为 -1。Android 17 QPR1 起系统对应用把前两项一律报成 0，App 靠它知道 USB 调试的真实状态（8.3）。协议版本 7 起 |
 
 接口只暴露上面这些固定能力，**不提供执行任意 shell 命令的接口**。
 
@@ -296,6 +297,14 @@ for i in $(seq 1 50); do pidof motodeck_daemon && break; sleep 0.1; done
 2. **只恢复自己改过的开关**：恢复前检查当前值是否仍等于我们设置的值；如果期间用户手动改过，以用户为准。
 3. **失败也恢复**：没连 Wi-Fi、自连超时、握手失败时，同样恢复原状。
 4. 不改动开发者选项总开关 `development_settings_enabled`。
+
+**Android 17 QPR1 起读不到开关状态**（[issue #10](https://github.com/zhanxin-xu/MotoDeck/issues/10)）：AOSP 给 `adb_enabled`、`development_settings_enabled` 加了 `@Readable(redactedValue = "0")`，普通应用（拿到 `WRITE_SECURE_SETTINGS` 也一样）读到的永远是 0，shell 读到的才是真实值；Pixel 从 QPR1 起生效，PixelOS 等跟着生效。`adb_wifi_enabled` 不受影响。系统只会把 1 报成 0，所以 App（`DevSettings`）这样判断：读到 1 就是开；Android 17 以下读到 0 就是关；Android 17 及以上读到 0 时问守护进程（`getGlobalSetting`），守护进程不在就算「不知道」。「不知道」时：
+
+- 运行检查的「开发者选项」「USB 调试保持打开」改成用户点「我已打开」确认；无线调试开着、或已经配对成功过，也算开发者选项开着。守护进程起来后，读到 USB 调试真实是开的就记成确认（App 临时打开的不算），读到是关的就撤销确认。开机自动启动在守护进程起来前靠这份确认判断 USB 调试是否常开。
+- **不知道原值就不临时打开、不记账**：拉起时 USB 调试状态不明就不碰它，等守护进程起来后按真实值走上表。
+- 恢复时读不到（守护进程已退出）就按账关回：账上有说明是我们从关打开的，用户期间只可能把它关掉，写 0 不改变什么；照顾不到的只有用户关掉后又自己打开。停止服务前先让守护进程读一次真实值，尽量不走这条路。
+
+以上只跑过单元测试，没有在受影响的系统上实测。
 
 ### 8.4 Wi-Fi 依赖
 

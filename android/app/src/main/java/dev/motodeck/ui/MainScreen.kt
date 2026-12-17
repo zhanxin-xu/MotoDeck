@@ -86,7 +86,6 @@ import dev.motodeck.check.RunChecks
 import dev.motodeck.dock.LandscapeMode
 import dev.motodeck.dock.QuickApps
 import dev.motodeck.launch.AppLog
-import dev.motodeck.launch.DebugToggles
 import dev.motodeck.launch.Launcher
 import dev.motodeck.launch.WifiState
 import dev.motodeck.session.DisplaySession
@@ -190,7 +189,7 @@ fun MainScreen(open: (Page) -> Unit) {
         onPauseOrDispose {}
     }
     LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
-    val usbOn = remember(tick, rev) { DebugToggles(ctx).get(DebugToggles.USB) == 1 }
+    val usbOn = remember(tick, rev) { RunChecks.isUsbDebugOn(ctx) }
     val wifi = remember(tick, rev) { WifiState.isConnected(ctx) }
 
     val running = daemon?.let { DaemonClient.isCurrent(it) } == true

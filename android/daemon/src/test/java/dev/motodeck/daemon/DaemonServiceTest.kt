@@ -2,11 +2,21 @@
 // Copyright (C) 2026 XuZhanXin and MotoDeck contributors
 package dev.motodeck.daemon
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DaemonServiceTest {
+    @Test
+    fun parseSettingValueOnlyAcceptsZeroAndOne() {
+        assertEquals(1, DaemonService.parseSettingValue("1\n"))
+        assertEquals(0, DaemonService.parseSettingValue("0"))
+        assertEquals(-1, DaemonService.parseSettingValue("null"))
+        assertEquals(-1, DaemonService.parseSettingValue(""))
+        assertEquals(-1, DaemonService.parseSettingValue("2"))
+    }
+
     @Test
     fun parseDisplayLetterboxedMatchesTopActivityOnTargetDisplay() {
         val dump = """

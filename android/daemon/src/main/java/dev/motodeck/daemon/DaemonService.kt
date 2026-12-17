@@ -246,6 +246,14 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         textFields.end(displayId, fieldId)
     }
 
+    // ---------------- 系统设置 ----------------
+
+    override fun getGlobalSetting(key: String?): Int {
+        require(key != null && Protocol.isReadableGlobalSetting(key)) { "bad setting $key" }
+        // 走 settings 命令（调用方是 shell），不受 Android 17 对应用的屏蔽影响
+        return parseSettingValue(exec("settings", "get", "global", key))
+    }
+
     // ---------------- 生命周期 ----------------
 
     override fun shutdown() {
@@ -320,6 +328,9 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
             }
             return fallbackConfigLetterboxed
         }
+
+        /** `settings get` 的输出：0 / 1 原样返回，"null"（没有这一项）或其他内容返回 -1。 */
+        fun parseSettingValue(out: String): Int = when (out.trim()) { "0" -> 0; "1" -> 1; else -> -1 }
 
         fun exec(vararg cmd: String): String {
             val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()

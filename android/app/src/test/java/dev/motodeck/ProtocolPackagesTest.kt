@@ -46,4 +46,14 @@ class ProtocolPackagesTest {
         assertFalse(Protocol.isAppPackage("dev.motodeck.other"))
         assertThrows(IllegalArgumentException::class.java) { Protocol.launchCommand(10186, "com.example.evil") }
     }
+
+    @Test
+    fun daemonOnlyReadsDebugSwitches() {
+        assertTrue(Protocol.isReadableGlobalSetting("adb_enabled"))
+        assertTrue(Protocol.isReadableGlobalSetting("development_settings_enabled"))
+        assertTrue(Protocol.isReadableGlobalSetting("adb_wifi_enabled"))
+        assertFalse(Protocol.isReadableGlobalSetting("android_id"))
+        assertFalse(Protocol.isReadableGlobalSetting("adb_enabled; reboot"))
+        assertFalse(Protocol.isReadableGlobalSetting(null))
+    }
 }

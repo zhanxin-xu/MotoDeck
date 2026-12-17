@@ -54,7 +54,6 @@ import dev.motodeck.auto.AutoLaunch
 import dev.motodeck.check.RunChecks
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.launch.AppLog
-import dev.motodeck.launch.DebugToggles
 import dev.motodeck.launch.Launcher
 import dev.motodeck.launch.Pairing
 import dev.motodeck.launch.PairingProgress
@@ -532,7 +531,7 @@ internal fun AutoLaunchBlock(tick: Int, changed: () -> Unit) {
     val ctx = LocalContext.current
     @Suppress("UNUSED_EXPRESSION") tick
     val enabled = AutoLaunch.isEnabled(ctx)
-    val usbOn = DebugToggles(ctx).get(DebugToggles.USB) == 1
+    val usbOn = RunChecks.isUsbDebugOn(ctx)
     val usbTemp = Launcher.usbIsTemporary(ctx)
     val key = WifiState.networkKey(ctx)
     val remembered = key != null && key in AutoLaunch.knownNetworks(ctx)

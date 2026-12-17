@@ -21,6 +21,7 @@ import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.link.EasyConnBleLink
 import dev.motodeck.launch.AppLog
 import dev.motodeck.launch.DebugToggles
+import dev.motodeck.launch.DevSettings
 import dev.motodeck.launch.Launcher
 import dev.motodeck.launch.Pairing
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +64,8 @@ object RunChecks {
     val isXiaomi: Boolean get() = Build.MANUFACTURER.equals("Xiaomi", true) || Build.BRAND.equals("Redmi", true) || Build.BRAND.equals("POCO", true)
 
     private const val OP_MIUI_AUTO_START = 10008
+    /** Android 17 QPR1 起系统不让应用读开发者选项和 USB 调试的状态，只能请用户确认。 */
+    private const val HIDDEN_HINT = "这台手机的系统不让应用读取这一项，打开后回来点「我已打开」"
     private const val PAIRING_CHANNEL = "pairing"
 
     private val _revision = MutableStateFlow(0)
@@ -118,17 +121,35 @@ object RunChecks {
         return ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
     }
 
+    /**
+     * 开发者选项的已知状态，null = 不知道。Android 17 QPR1 起系统对应用一律报 0（[DevSettings]）：
+     * 此时守护进程在就问它；不在时无线调试开着也能证明开发者选项开着（关掉开发者选项会连带关掉无线调试）。
+     */
+    fun devOptionsState(ctx: Context): Boolean? = when (DevSettings.state(ctx, DevSettings.DEV)) {
+        1 -> true
+        0 -> false
+        else -> if (DebugToggles(ctx).get(DebugToggles.WIFI) == 1) true else null
+    }
+
+    /** 不知道时：用户点过「我已打开」，或已经配对成功过（配对要用无线调试，必须先开开发者选项）。 */
     fun isDevOptionsEnabled(ctx: Context): Boolean =
-        Settings.Global.getInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        devOptionsState(ctx) ?: (confirmed(ctx, Id.DEV_OPTIONS) || Pairing.isPaired(ctx))
+
+    /** USB 调试的已知状态，null = 不知道（系统隐藏、守护进程也不在）。 */
+    fun usbDebugState(ctx: Context): Boolean? = DevSettings.state(ctx, DebugToggles.USB)?.let { it == 1 }
+
+    /** 不知道时以用户的「我已打开」为准；守护进程起来后会按真实值更新这份确认（[DevSettings.rememberUsb]）。 */
+    fun isUsbDebugOn(ctx: Context): Boolean = usbDebugState(ctx) ?: confirmed(ctx, Id.USB_DEBUG)
 
     /** 小米自启动是否已打开：优先反射 AppOps 10008 检测，读不到时退回手动确认。 */
     fun isMiuiAutoStartOk(ctx: Context): Boolean =
         miuiAutoStart(ctx) == true || confirmed(ctx, Id.MIUI_AUTOSTART)
 
     fun all(ctx: Context): List<Item> {
-        val t = DebugToggles(ctx)
-        val devOn = isDevOptionsEnabled(ctx)
-        val usbOn = t.get(DebugToggles.USB) == 1
+        val devKnown = devOptionsState(ctx)
+        val devOn = devKnown ?: (confirmed(ctx, Id.DEV_OPTIONS) || Pairing.isPaired(ctx))
+        val usbKnown = usbDebugState(ctx)
+        val usbOn = usbKnown ?: confirmed(ctx, Id.USB_DEBUG)
         val usbTemp = Launcher.usbIsTemporary(ctx)
         val autoOn = AutoLaunch.isEnabled(ctx)
         return buildList {
@@ -159,20 +180,23 @@ object RunChecks {
             }
             add(Item(
                 Id.DEV_OPTIONS, Group.REQUIRED, "开发者选项",
-                if (isXiaomi) "没有它无法配对和保活。在「我的设备 → 全部参数」里连点「OS 版本」7 次" else "没有它无法配对和保活。在「关于手机」里连点「版本号」7 次",
-                devOn, action = "去打开",
+                (if (isXiaomi) "没有它无法配对和保活。在「我的设备 → 全部参数」里连点「OS 版本」7 次" else "没有它无法配对和保活。在「关于手机」里连点「版本号」7 次") +
+                    if (devKnown == null) "。$HIDDEN_HINT" else "",
+                devOn, manual = devKnown == null, action = "去打开",
             ))
             // 放在开发者选项正下方：首次引导里开完开发者选项后，和下面小米「USB 调试（安全设置）」一次在同一页开完
             add(Item(
                 Id.USB_DEBUG, Group.OUTDOOR, "USB 调试保持打开",
                 when {
                     !devOn -> "请先完成上面的「开发者选项」"
+                    usbKnown == null && !usbOn -> "离开 Wi‑Fi 后后台服务不断开，重启后也能自动就绪。$HIDDEN_HINT"
                     usbOn && usbTemp -> "当前是 App 临时打开的，停止服务时会关回。离开 Wi‑Fi 保活与开机自动启动需要它常开（部分银行 App 可能提示风险，可在设置关闭自动启动）"
                     usbOn -> "离开 Wi‑Fi 后后台服务不断开，重启后也能自动就绪"
                     autoOn -> "关闭时离开 Wi‑Fi 会断开后台服务，且手机重启后无法自动启动；部分银行 App 可能提示风险，如不想常开可在「设置 → 后台服务」关闭自动启动"
                     else -> "已关闭开机自动启动：每次手动启动时会临时打开、停止服务时关回；但手机重启后需在有 Wi‑Fi 时手动启动"
                 },
                 ok = usbOn && !usbTemp,
+                manual = usbKnown == null && devOn,
                 action = when {
                     !devOn -> "需先开开发者选项"
                     usbOn && usbTemp -> "设为常开"

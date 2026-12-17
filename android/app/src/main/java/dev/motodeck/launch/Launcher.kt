@@ -5,6 +5,7 @@ package dev.motodeck.launch
 import android.content.Context
 import android.os.SystemClock
 import dev.motodeck.auto.AutoLaunch
+import dev.motodeck.check.RunChecks
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.protocol.Protocol
 import io.github.muntashirakon.adb.AdbPairingRequiredException
@@ -45,7 +46,8 @@ object Launcher {
                 return fail("没有连接 Wi-Fi：系统只允许在连着 Wi-Fi 时打开无线调试。请连上 Wi-Fi 后再试")
             }
             val wifiTemp = t.turnOnTemporarily(DebugToggles.WIFI)
-            if (wifiTemp && t.get(DebugToggles.USB) == 0) t.turnOnTemporarily(DebugToggles.USB)
+            // 只在确知 USB 调试是关的时候临时打开；系统隐藏了状态（Android 17 起）就不碰，守护进程起来后由 keepAliveWith 按真实值处理
+            if (wifiTemp && t.state(DebugToggles.USB) == 0) t.turnOnTemporarily(DebugToggles.USB)
             if (wifiTemp && !waitWirelessDebugging(t, interactive)) {
                 return fail("系统没有打开无线调试。若出现「允许在此网络上使用无线调试」弹窗，请点允许（建议勾选「始终允许」）后重试")
             }
@@ -83,7 +85,7 @@ object Launcher {
             if (!DaemonClient.isCurrent(info)) return fail("守护进程版本不一致")
             ok = true
             Pairing.markPaired(ctx)
-            keepAliveWith(t)
+            keepAliveWith(ctx, t)
             val key = WifiState.networkKey(ctx)
             if (interactive) AutoLaunch.onManualLaunchOk(ctx, key) else key?.let { AutoLaunch.rememberNetwork(ctx, it) }
             return Result.Ok("守护进程已启动（${SystemClock.elapsedRealtime() - t0}ms）").also { AppLog.i("✅ ${it.message}") }
@@ -122,10 +124,12 @@ object Launcher {
      * @return 是否打开了；USB 调试本来就开着、或没有权限时返回 false
      */
     @Synchronized
-    fun keepAlive(ctx: Context): Boolean = keepAliveWith(DebugToggles(ctx))
+    fun keepAlive(ctx: Context): Boolean = keepAliveWith(ctx, DebugToggles(ctx))
 
-    private fun keepAliveWith(t: DebugToggles): Boolean {
+    private fun keepAliveWith(ctx: Context, t: DebugToggles): Boolean {
         if (!DaemonClient.isAlive()) return false
+        // 系统对应用隐藏 USB 调试状态时（Android 17 起），把守护进程读到的真实值记下，开机时没有守护进程也能用
+        runCatching { DevSettings.rememberUsb(ctx) }.onFailure { AppLog.e("记录 USB 调试状态失败", it) }
         // 拉起已经成功，这里出错不能让整次拉起算失败
         return runCatching { t.turnOnTemporarily(DebugToggles.USB) }
             .onFailure { AppLog.e("USB 保活失败", it) }.getOrDefault(false)
@@ -136,7 +140,11 @@ object Launcher {
 
     /** 「设为常开」：App 临时打开的 USB 调试交给用户，停止服务时不再关回。 */
     @Synchronized
-    fun adoptUsb(ctx: Context) = DebugToggles(ctx).forget(DebugToggles.USB)
+    fun adoptUsb(ctx: Context) {
+        DebugToggles(ctx).forget(DebugToggles.USB)
+        // 系统隐藏 USB 调试状态时，开机自动启动靠这份确认判断它是常开的
+        RunChecks.confirm(ctx, RunChecks.Id.USB_DEBUG)
+    }
 
     /**
      * 守护进程意外退出（不是 [stop]）后：等一会儿看是不是马上被重新拉起（如 App 升级），
@@ -149,7 +157,8 @@ object Launcher {
                 if (!t.pending(DebugToggles.USB)) return@Thread
                 // 退出时 USB 调试已经是关的（多半是用户自己关的）：立刻销账，以用户为准；
                 // 不能等 8 秒后再看，那时用户可能又自己打开了，会被我们误关
-                if (t.get(DebugToggles.USB) == 0) { t.restore(DebugToggles.USB); return@Thread }
+                // 读不到（系统隐藏、守护进程已退出）时照常等，8 秒后按账关回
+                if (t.state(DebugToggles.USB) == 0) { t.restore(DebugToggles.USB, 0); return@Thread }
                 if (DaemonClient.await(8000)) return@Thread
                 AppLog.i("守护进程已退出，关回临时打开的 USB 调试")
                 t.restore(DebugToggles.USB)
@@ -161,13 +170,17 @@ object Launcher {
     @Synchronized
     fun stop(ctx: Context) {
         AutoLaunch.markUserStopped(ctx)
+        // 停之前让守护进程读一次 USB 调试的真实值：停了以后系统隐藏状态时就读不到了
+        val usbReal = DaemonClient.globalSetting(DebugToggles.USB)
         DaemonClient.get()?.let {
             runCatching { it.shutdown() }
             val deadline = SystemClock.elapsedRealtime() + 3000
             while (DaemonClient.isAlive() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
         }
         AppLog.i("守护进程${if (DaemonClient.isAlive()) "仍在运行" else "已停止"}")
-        DebugToggles(ctx).restoreAll()
+        val t = DebugToggles(ctx)
+        t.restore(DebugToggles.WIFI)
+        t.restore(DebugToggles.USB, usbReal)
     }
 
     /**
