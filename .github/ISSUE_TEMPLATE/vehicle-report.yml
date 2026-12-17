@@ -11,8 +11,74 @@ body:
   - type: input
     id: vehicle
     attributes:
-      label: 车型、年款与仪表 / Vehicle, year and dashboard
-      placeholder: 凯越 450RR 曼岛一代，亿连仪表
+      label: 你的车：品牌、车型与年款 / Your motorcycle
+      description: 写车本身，在 MotoDeck 里选的车型在下一项选。The bike itself; the profile you chose in MotoDeck goes below.
+      placeholder: 凯越 525X 22 款
+    validations:
+      required: true
+  - type: dropdown
+    id: profile
+    attributes:
+      label: 在 MotoDeck 里选的车型 / Profile chosen in MotoDeck
+      description: 和 App 选车型页的「品牌 · 车型」一致。Same as the brand and model picked in the app.
+      options:
+        # 自动生成开始：车型
+        - "通用仪表 · 思骑出行通用"
+        - "通用仪表 · 亿连骑行通用"
+        - "通用仪表 · 乐骑机车通用"
+        - "本田 · NS150LA（新大洲本田）"
+        - "本田 · NWG150"
+        - "本田 · NS150GX（25 款）"
+        - "本田 · NS125LA（TFT 仪表）"
+        - "赛科龙 · RT150E"
+        - "春风 · 思骑出行通用：250NK（演示仪表，原厂配置待确认）"
+        - "春风 · 5 寸仪表车型"
+        - "春风 · 6.2 寸仪表车型"
+        - "春风 · 700MT-ADV"
+        - "春风 · 800MT"
+        - "春风 · 675SRR"
+        - "春风 · 500SR"
+        - "春风 · 800MT-X"
+        - "贝纳利 · TRK 502 / 702 / 702X"
+        - "贝纳利 · 552X（24 款）"
+        - "无极 · DS800X"
+        - "无极 · SR150C"
+        - "升仕 · 368E"
+        - "升仕 · 368G"
+        - "升仕 · 703RR"
+        - "升仕 · 150D"
+        - "钱江 · SRT550"
+        - "钱江 · 赛 450 / 骁 650"
+        - "凯越 · 思骑出行通用：525X（22 / 23 款）、321RR、450 Rally、510F / 510X（意大利版）、800X（海外版）"
+        - "凯越 · 亿连骑行通用：450RR 曼岛一代、450R 24 款（亿连仪表，蓝牙名 KY 开头）"
+        - "凯越 · 450RR 高性能版"
+        - "凯越 · 625X"
+        - "凯越 · 450RR 曼岛二代"
+        - "凯越 · 800X 硬汉"
+        - "台铃 · 4.3 寸仪表车型"
+        - "极核 · 6.2 寸仪表车型"
+        - "极核 · AE5i Pro"
+        - "极核 · SE+"
+        - "极核 · AE2 Pro"
+        - "极核 · AE4i Pro+"
+        - "极核 · AE3 / AE3i"
+        - "极核 · AE6 系列"
+        - "九号 · 4.3 寸仪表车型"
+        - "九号 · 5 寸仪表车型"
+        - "九号 · 7 寸仪表车型"
+        - "首驱 · 4.3 寸仪表车型"
+        - "首驱 · 5 寸仪表车型（H.264）"
+        - "首驱 · 5 寸仪表车型（JPEG）"
+        - "首驱 · 6.2 寸仪表车型"
+        - "摩托莫里尼 · X-Cape 1200"
+        - "高金 · 思骑出行通用：索尔 1000"
+        - "力帆·派方 · 思骑出行通用：引力"
+        - "天鹰 · 思骑出行通用：TT150"
+        - "新世纪 · 思骑出行通用：火牙 400"
+        - "台荣 · 乐骑机车通用：荣250 Max、荣250 Pro、荣250 Play（2025 款，7 寸触摸 TFT 仪表）"
+        - "列表里没有（在测试过程里写明仪表平时用的 App）"
+        - "没用 MotoDeck（在测试过程里写明程序和版本）"
+        # 自动生成结束：车型
     validations:
       required: true
   - type: input
@@ -22,12 +88,28 @@ body:
       placeholder: Xiaomi 17 Pro, Android 17, HyperOS 4
     validations:
       required: true
-  - type: input
+  - type: dropdown
     id: build
     attributes:
-      label: MotoDeck 版本与所选档位 / MotoDeck version and profile
-      description: 如用其他程序测试，请注明应用名称和版本。If you tested another app, give its name and version.
-      placeholder: 0.1.0-preview.10, 亿连骑行通用
+      label: MotoDeck 版本 / MotoDeck version
+      description: 在「设置」页能看到。Shown on the Settings screen.
+      options:
+        # 自动生成开始：版本
+        - "0.1.0-preview.12"
+        - "0.1.0-preview.11"
+        - "0.1.0-preview.10"
+        - "0.1.0-preview.9"
+        - "0.1.0-preview.8"
+        - "0.1.0-preview.7"
+        - "0.1.0-preview.6"
+        - "0.1.0-preview.5"
+        - "0.1.0-preview.4"
+        - "0.1.0-preview.3"
+        - "0.1.0-preview.2"
+        - "0.1.0-preview.1"
+        - "其他版本或自己编译（在测试过程里写明）"
+        - "没用 MotoDeck"
+        # 自动生成结束：版本
     validations:
       required: true
   - type: dropdown

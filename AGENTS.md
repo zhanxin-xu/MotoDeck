@@ -35,6 +35,7 @@ cd android
 - 单元测试覆盖协议报文、假仪表回环、车辆配置与虚拟屏规则，不需要手机。结果在 `*/build/test-results/testDebugUnitTest/*.xml`。
 - `NinebotLoopbackTest` 偶尔因本机端口占用失败（`BindException` / `SocketTimeoutException`），单独重跑通过即可。
 - 改了 `cluster/vehicle/` 要跑 `VehiclesTest` 和 `DisplaySpecTest`：已验证车型必须链接存在的验证记录，其余车型必须标「实验」。
+- 实车反馈 issue 模板（`.github/ISSUE_TEMPLATE/vehicle-report.yml`）的「车型」「版本」下拉由 `IssueTemplateTest` 按选车型列表和 `docs/releases/` 生成，不要手改。加车型、发版后跑 `UPDATE_ISSUE_TEMPLATE=1 ./gradlew :app:testDebugUnitTest --tests '*IssueTemplateTest'` 更新；不更新时这个测试失败。
 
 ## 架构约定
 
@@ -81,7 +82,7 @@ cd android
    - 一行「使用条件、已知限制见 0.1.0-preview.1 的发布说明」链接。
    - `## 安装`：安装包名 `MotoDeck-<版本>.apk`、`.sha256`、证书 SHA-256（注明是否与上一版相同）。
    - 末行许可与 CarWithin 致谢、「骑行中请专注路况」。
-3. 提交 `release: <版本>；<要点，用顿号分隔>`（例：`release: 0.1.0-preview.5；同 dpi 渲染字更大、导航不被打断、高德百度自动横屏`），只改版本号和发布说明两个文件。
+3. 提交 `release: <版本>；<要点，用顿号分隔>`（例：`release: 0.1.0-preview.5；同 dpi 渲染字更大、导航不被打断、高德百度自动横屏`），只改版本号、发布说明和实车反馈模板三个文件（写好发布说明后按「构建与测试」里的命令更新模板的版本下拉）。
 4. 打附注标签 `git tag -a v<versionName> -m "MotoDeck <versionName>"`，推送 main 和标签。
 5. CI 跑测试、用正式密钥打包，建标题为 `MotoDeck <版本>` 的草稿发布。下载安装包核对 `.sha256` 和证书后，公开为正式版（不标预发布）：`gh release edit <标签> --draft=false --latest`。
 
