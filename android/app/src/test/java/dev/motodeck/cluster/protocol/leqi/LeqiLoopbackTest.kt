@@ -380,7 +380,9 @@ class LeqiLoopbackTest {
         ServerSocket(0, 1, loopback).use { videoServer ->
             videoServer.soTimeout = 3000
             val logs = mutableListOf<String>()
-            val session = session(route("aaaa"), params(1, videoServer.localPort), { synchronized(logs) { logs += it } }, store)
+            // 积压上限调大：70 帧一口气排进队列，机器慢时会进入积压，第一帧后立刻上报的尺寸报文（不带 IDR）被丢掉，
+            // 但它已计入「头 60 个报文」，收到的报文和记下的总长就对不上（CI 上偶发）。本测试只验证取样规则
+            val session = session(route("aaaa"), params(1, videoServer.localPort).copy(backlogLimit = 1_000), { synchronized(logs) { logs += it } }, store)
             val started = background { session.start() }
             val video = videoServer.accept().apply { soTimeout = 3000 }
             val input = DataInputStream(video.getInputStream())
