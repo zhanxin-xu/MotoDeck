@@ -19,4 +19,4 @@
 | [kove-450rr-man-island-2-owner.md](kove-450rr-man-island-2-owner.md) | 2026-12-11（反馈日期） | 凯越 450RR 曼岛二代：用户确认已验证，测试版本与分项结果未提供 |
 | [kove-525x-2022-thinkerride.md](kove-525x-2022-thinkerride.md) | 2026-12-12（反馈日期） | 凯越 525X 22 款思骑仪表：控制和视频回连的脱敏日志、R2 复测目标及 R3、R4 更正（版本命令字识别错误，兼容握手已删除；R4 对齐视频重连与蓝牙），实车出画待确认 |
 | [easyride-450rr.md](easyride-450rr.md) | 2026-12-13 | 亿连骑行通用 × 450RR 曼岛一代实车：默认全按亿连骑行 5.3.0 的做法，两次各稳定投屏约 15、10 分钟，约 20 帧/秒；顺带记下代理输入拿回焦点失败、保留的虚拟屏上破局失败两处待查问题 |
-| [android17-dev-settings-redacted.md](android17-dev-settings-redacted.md) | 2026-12-17 | issue #10：Android 17 QPR1 对应用隐藏开发者选项和 USB 调试状态；在小米上模拟屏蔽，运行检查不再卡住、自动拉起按确认判断、拉起和停止都不写 USB 调试；受影响的系统待实测 |
+| [android17-dev-settings-redacted.md](android17-dev-settings-redacted.md) | 2026-12-17 | issue #10：Android 17 QPR1 对应用隐藏开发者选项和 USB 调试状态；在小米上模拟屏蔽，运行检查不再卡住、自动拉起按确认判断、拉起和停止都不写 USB 调试；追加：PixelOS 17 用户反馈 preview.12 已能配对（无日志） |
