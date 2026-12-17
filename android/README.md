@@ -29,6 +29,8 @@ adb shell am broadcast -n dev.motodeck/.debug.DebugCommandReceiver -a dev.motode
 |---|---|
 | `PAIR_START`、`PAIR_CODE --es code 123456`、`PAIR_STOP` | 开始配对、交配对码、取消配对（结束配对通知） |
 | `LAUNCH`、`STOP`、`HELLO` | 自连拉起、停止并恢复开关、握手 |
+| `CHECKS` | 把运行检查每一项的状态和调试开关读数写进日志，不改任何东西 |
+| `FAKE_REDACT --ez on true\|false` | 模拟 Android 17 QPR1 对应用隐藏开发者选项和 USB 调试状态（issue #10），只在 App 进程内存里生效，App 重启后失效 |
 | `PROJECT --es app <包名> --ez landscape true [--ei width 1280 --ei height 720 --ei dpi 160]`、`OPEN --es app <包名>`、`UNPROJECT` | 没有虚拟屏就建、有就调整尺寸，再打开 App；`OPEN` 只在现有虚拟屏上切应用；`UNPROJECT` 关闭虚拟屏 |
 | `REVOKE_CHECK --es id MIUI_NOTIF_STYLE` | 撤销运行检查的一项手动确认（只改 App 自己的记录），检查「去处理」 |
 | `ONBOARDING_RESET`、`ONBOARDING_DONE` | 从第 1 步重新走引导（只清引导进度，不清配对）/ 标记引导完成 |

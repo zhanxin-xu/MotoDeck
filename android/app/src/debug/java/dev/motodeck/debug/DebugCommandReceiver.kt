@@ -14,7 +14,9 @@ import dev.motodeck.cluster.protocol.pxc.EasyRideSession
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.Vehicles
+import dev.motodeck.check.RunChecks
 import dev.motodeck.launch.AppLog
+import dev.motodeck.launch.DevSettings
 import dev.motodeck.launch.Launcher
 import dev.motodeck.launch.PairingService
 import dev.motodeck.session.ProjectionService
@@ -91,6 +93,12 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 }
             }
             "STOP" -> { ProjectionService.closeDisplay(ctx); Launcher.stop(ctx) }
+            // FAKE_REDACT --ez on true|false：假装系统对应用隐藏开发者选项和 USB 调试状态（Android 17 QPR1，issue #10），只在本进程内存里生效
+            "FAKE_REDACT" -> {
+                DevSettings.debugForceRedacted = i.getBooleanExtra("on", true)
+                AppLog.i("[debug] 模拟隐藏调试开关状态 = ${DevSettings.debugForceRedacted}")
+                RunChecks.notifyChanged(refreshAsync = false)
+            }
             "HELLO" -> if (DaemonClient.await(3000)) DaemonClient.hello() else AppLog.i("[debug] 守护进程未运行")
             // PROJECT：没有虚拟屏就按尺寸建，有就就地调整；再打开应用。OPEN：只在现有虚拟屏上切应用
             "PROJECT" -> {
@@ -108,6 +116,12 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "REOPEN" -> ProjectionService.reopen(ctx)
             // 引导：ONBOARDING_RESET 从第 1 步重新走（只清引导进度，不清配对）；ONBOARDING_DONE 标记完成
             // 运行检查：REVOKE_CHECK --es id MIUI_NOTIF_STYLE 撤销一项手动确认（只改 App 自己的记录），检查「去处理」
+            // CHECKS：把运行检查每一项的状态和调试开关读数写进日志（不改任何东西）
+            "CHECKS" -> {
+                val t = dev.motodeck.launch.DebugToggles(ctx)
+                AppLog.i("[debug] 调试开关：开发者选项=${RunChecks.devOptionsState(ctx) ?: "不知道"} USB 调试=${RunChecks.usbDebugState(ctx) ?: "不知道"}，${t.describe()}，USB 账=${Launcher.usbIsTemporary(ctx)}")
+                RunChecks.all(ctx).forEach { AppLog.i("[debug] 检查 ${it.id}：ok=${it.ok} manual=${it.manual} action=${it.action} enabled=${it.actionEnabled}") }
+            }
             "REVOKE_CHECK" -> dev.motodeck.check.RunChecks.revoke(ctx, dev.motodeck.check.RunChecks.Id.valueOf(i.getStringExtra("id") ?: "MIUI_NOTIF_STYLE"), "debug")
             "ONBOARDING_RESET" -> dev.motodeck.ui.Onboarding.reset(ctx)
             "ONBOARDING_DONE" -> dev.motodeck.ui.Onboarding.set(ctx, dev.motodeck.ui.Onboarding.Step.DONE)

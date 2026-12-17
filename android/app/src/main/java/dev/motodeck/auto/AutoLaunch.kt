@@ -14,9 +14,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.provider.Settings
+import dev.motodeck.check.RunChecks
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.launch.AppLog
-import dev.motodeck.launch.DebugToggles
 import dev.motodeck.launch.Launcher
 import dev.motodeck.launch.WifiState
 import dev.motodeck.ui.MainActivity
@@ -111,7 +111,13 @@ object AutoLaunch {
         }
         if (p.getInt(KEY_DONE_BOOT, -2) == boot) AppLog.i("本次开机已自动拉起过，守护进程又不在了，再试一次")
 
-        if (DebugToggles(ctx).get(DebugToggles.USB) != 1) {
+        // 系统隐藏 USB 调试状态时（Android 17 起）守护进程还没起来，以运行检查里的确认为准
+        val usbKnown = RunChecks.usbDebugState(ctx)
+        if (usbKnown == null && !RunChecks.isUsbDebugOn(ctx)) {
+            notify(ctx, "读不到 USB 调试状态，没有自动启动", "这台手机的系统不让应用读取 USB 调试状态。请在 MotoDeck 的运行检查里确认「USB 调试保持打开」，之后就会自动启动")
+            return true
+        }
+        if (usbKnown == false) {
             notify(ctx, "USB 调试是关的，没有自动启动", "自动启动会让 USB 调试一直开着，所以只在它本来就开着时进行。需要时请手动启动")
             return true
         }

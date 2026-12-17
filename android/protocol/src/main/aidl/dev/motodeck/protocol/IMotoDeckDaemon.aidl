@@ -83,4 +83,11 @@ interface IMotoDeckDaemon {
      * （比如对方应用回到搜索页、复用了同一个输入框）算新的一次输入，会再通知 App。
      */
     void endInput(int displayId, int fieldId);
+
+    /**
+     * 以 shell 身份读 Settings.Global 里的调试开关（协议版本 7 起）。Android 17 QPR1 起系统对普通应用把
+     * adb_enabled、development_settings_enabled 一律报成 0，App 自己读不到真实值。
+     * key 只能是 Protocol.isReadableGlobalSetting 允许的几个；返回 0 / 1，没有这一项或读不懂时返回 -1。
+     */
+    int getGlobalSetting(String key);
 }

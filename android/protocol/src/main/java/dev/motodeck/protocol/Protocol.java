@@ -5,7 +5,7 @@ package dev.motodeck.protocol;
 /** App 与守护进程共用的常量。用 Java 写，避免守护进程依赖 Kotlin 标准库之外的东西出问题。 */
 public final class Protocol {
     /** IMotoDeckDaemon 有任何变化都要递增。 */
-    public static final int VERSION = 6;
+    public static final int VERSION = 7;
 
     /** 正式版包名。debug 版是 {@link #DEBUG_PACKAGE}，两者可同时安装，各自一个守护进程。 */
     public static final String APP_PACKAGE = "dev.motodeck";
@@ -34,6 +34,14 @@ public final class Protocol {
     public static String dir(String pkg) { return "/data/local/tmp/motodeck" + suffix(pkg); }
     public static String log(String pkg) { return dir(pkg) + "/" + niceName(pkg) + ".log"; }
     public static String pidFile(String pkg) { return dir(pkg) + "/" + niceName(pkg) + ".pid"; }
+
+    /**
+     * {@code getGlobalSetting} 允许读的键：只有调试开关，守护进程不替 App 读别的设置。
+     * 字面值与 Settings.Global.ADB_ENABLED、DEVELOPMENT_SETTINGS_ENABLED 和隐藏的 adb_wifi_enabled 一致。
+     */
+    public static boolean isReadableGlobalSetting(String key) {
+        return "adb_enabled".equals(key) || "development_settings_enabled".equals(key) || "adb_wifi_enabled".equals(key);
+    }
 
     /** 代理输入一次最多写入的字符数，防止误传超长内容。 */
     public static final int MAX_PROXY_TEXT = 500;

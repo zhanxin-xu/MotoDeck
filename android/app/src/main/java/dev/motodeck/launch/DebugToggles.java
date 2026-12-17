@@ -9,6 +9,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
 
+import dev.motodeck.client.DaemonClient;
+
 /**
  * 调试开关的"临时打开、用完恢复"。规则（用户已确认）：
  * - 原本开着的开关一律不动；
@@ -30,7 +32,14 @@ public final class DebugToggles {
         this.journal = this.ctx.getSharedPreferences("toggle_journal", Context.MODE_PRIVATE);
     }
 
+    /**
+     * 本 App 自己读到的值。Android 17 QPR1 起系统对应用把 USB 调试一律报成 0（见 {@link DevSettings}），
+     * 只有无线调试可以直接信它；要判断 USB 调试用 {@link #state}。
+     */
     public int get(String key) { return Settings.Global.getInt(cr, key, 0); }
+
+    /** 真实状态：1 开、0 关、null 不知道（系统不让读、守护进程也不在）。 */
+    public Integer state(String key) { return DevSettings.state(ctx, key); }
 
     boolean canWrite() {
         return ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
@@ -38,21 +47,37 @@ public final class DebugToggles {
 
     /** @return true 表示原本是关的、这次由我们临时打开 */
     boolean turnOnTemporarily(String key) {
-        if (get(key) == 1) return false;
+        Integer now = state(key);
+        if (now == null) {
+            // 不知道原本是开是关就不碰：记成「临时打开」可能日后把用户自己开着的开关关掉
+            AppLog.i(label(key) + "读不到真实状态（系统对应用隐藏），不临时打开");
+            return false;
+        }
+        if (now == 1) return false;
         if (!canWrite()) throw new IllegalStateException(label(key) + "是关的，且本 App 还没有 WRITE_SECURE_SETTINGS：首次请手动打开无线调试");
         if (!journal.edit().putBoolean(key, true).commit()) throw new IllegalStateException("记账失败，不修改开关");
         Settings.Global.putInt(cr, key, 1);
+        DaemonClient.INSTANCE.forgetSetting(key);
         AppLog.i("临时打开 " + label(key) + "（原本是关的，已记账）");
         return true;
     }
 
     /** 只恢复账上记着的开关。 */
-    void restore(String key) {
+    void restore(String key) { restore(key, null); }
+
+    /**
+     * @param known 调用方事先读到的真实状态（例如停止守护进程前让它读的），null 时现读。
+     * 现读也读不到（系统隐藏、守护进程已退出）时按账关回：账上有说明是我们从关打开的，
+     * 用户期间只可能把它关掉，写 0 不改变什么；唯一照顾不到的是用户关掉后又自己打开。
+     */
+    void restore(String key, Integer known) {
         if (!journal.getBoolean(key, false)) return;
-        int now = get(key);
-        if (now == 1) {
+        Integer now = known != null ? known : state(key);
+        if (now == null) AppLog.i(label(key) + "读不到真实状态（系统对应用隐藏），按账关回");
+        if (now == null || now == 1) {
             if (canWrite()) {
                 Settings.Global.putInt(cr, key, 0);
+                DaemonClient.INSTANCE.forgetSetting(key);
                 AppLog.i("已恢复 " + label(key) + " 为关");
             } else {
                 AppLog.i("无权限，无法恢复 " + label(key) + "，保留账目");
@@ -81,12 +106,12 @@ public final class DebugToggles {
     boolean hasPending() { return pending(USB) || pending(WIFI); }
 
     public String describe() {
-        return "USB 调试=" + onOff(get(USB)) + (pending(USB) ? "（临时打开，待恢复）" : "")
+        return "USB 调试=" + onOff(state(USB)) + (pending(USB) ? "（临时打开，待恢复）" : "")
                 + "，无线调试=" + onOff(get(WIFI)) + (pending(WIFI) ? "（临时打开，待恢复）" : "")
                 + "，WRITE_SECURE_SETTINGS=" + (canWrite() ? "有" : "无");
     }
 
     static String label(String key) { return USB.equals(key) ? "USB 调试" : "无线调试"; }
 
-    private static String onOff(int v) { return v == 1 ? "开" : "关"; }
+    private static String onOff(Integer v) { return v == null ? "读不到" : v == 1 ? "开" : "关"; }
 }
