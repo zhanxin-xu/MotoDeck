@@ -9,6 +9,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
 
+import dev.motodeck.client.DaemonClient;
+
 /**
  * 调试开关的"临时打开、用完恢复"。规则（用户已确认）：
  * - 原本开着的开关一律不动；
@@ -55,6 +57,7 @@ public final class DebugToggles {
         if (!canWrite()) throw new IllegalStateException(label(key) + "是关的，且本 App 还没有 WRITE_SECURE_SETTINGS：首次请手动打开无线调试");
         if (!journal.edit().putBoolean(key, true).commit()) throw new IllegalStateException("记账失败，不修改开关");
         Settings.Global.putInt(cr, key, 1);
+        DaemonClient.INSTANCE.forgetSetting(key);
         AppLog.i("临时打开 " + label(key) + "（原本是关的，已记账）");
         return true;
     }
@@ -74,6 +77,7 @@ public final class DebugToggles {
         if (now == null || now == 1) {
             if (canWrite()) {
                 Settings.Global.putInt(cr, key, 0);
+                DaemonClient.INSTANCE.forgetSetting(key);
                 AppLog.i("已恢复 " + label(key) + " 为关");
             } else {
                 AppLog.i("无权限，无法恢复 " + label(key) + "，保留账目");

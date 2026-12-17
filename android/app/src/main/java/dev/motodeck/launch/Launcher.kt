@@ -85,7 +85,9 @@ object Launcher {
             if (!DaemonClient.isCurrent(info)) return fail("守护进程版本不一致")
             ok = true
             Pairing.markPaired(ctx)
-            keepAliveWith(ctx, t)
+            // 自动拉起不临时打开 USB 调试：自动启动只在它本来就常开时进行（交互设计 4.6）。
+            // 系统隐藏状态时靠的是用户确认，确认过时了（其实是关的）就只靠无线调试活着，并撤销确认
+            if (interactive) keepAliveWith(ctx, t) else runCatching { DevSettings.rememberUsb(ctx) }
             val key = WifiState.networkKey(ctx)
             if (interactive) AutoLaunch.onManualLaunchOk(ctx, key) else key?.let { AutoLaunch.rememberNetwork(ctx, it) }
             return Result.Ok("守护进程已启动（${SystemClock.elapsedRealtime() - t0}ms）").also { AppLog.i("✅ ${it.message}") }
@@ -189,6 +191,7 @@ object Launcher {
      */
     @Synchronized
     fun recoverOnStart(ctx: Context) {
+        DevSettings.fixOldJournal(ctx)
         val t = DebugToggles(ctx)
         if (t.pending(DebugToggles.WIFI)) {
             AppLog.i("发现上次未恢复的无线调试，补恢复")

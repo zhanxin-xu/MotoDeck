@@ -86,7 +86,7 @@ object DaemonClient {
      * 守护进程不在、还没握手、版本太旧或读不到时返回 null。旧守护进程不认识这个调用，所以先看握手的协议版本。
      *
      * 守护进程每次要起一个 settings 进程，主线程上不能等：主线程只拿缓存（没有就是 null），
-     * 缓存过期就在后台重读，值变了再通知界面重检。其他线程同步读（短时间内的重复读用缓存）。
+     * 缓存过期就在后台重读，值变了再通知界面重检。其他线程一律现读，记账、恢复开关都靠这个，不能用旧值。
      */
     fun globalSetting(key: String): Int? {
         val info = _state.value ?: return null
@@ -100,7 +100,6 @@ object DaemonClient {
             if (!fresh) refreshAsync(key, d)
             return cached?.value
         }
-        if (fresh) return cached!!.value
         return readNow(key, d)
     }
 
@@ -123,6 +122,11 @@ object DaemonClient {
                 synchronized(settingCache) { refreshing.remove(key) }
             }
         }, "daemon-setting").apply { isDaemon = true }.start()
+    }
+
+    /** App 改了开关后作废缓存，界面下次重检时重读。 */
+    fun forgetSetting(key: String) {
+        synchronized(settingCache) { settingCache.remove(key) }
     }
 
     private class CachedSetting(val binder: IBinder, val at: Long, val value: Int)

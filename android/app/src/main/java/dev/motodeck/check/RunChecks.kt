@@ -64,8 +64,8 @@ object RunChecks {
     val isXiaomi: Boolean get() = Build.MANUFACTURER.equals("Xiaomi", true) || Build.BRAND.equals("Redmi", true) || Build.BRAND.equals("POCO", true)
 
     private const val OP_MIUI_AUTO_START = 10008
-    /** Android 17 QPR1 起系统不让应用读开发者选项和 USB 调试的状态，只能请用户确认。 */
-    private const val HIDDEN_HINT = "这台手机的系统不让应用读取这一项，打开后回来点「我已打开」"
+    /** Android 17 QPR1 起部分系统不让应用读开发者选项和 USB 调试的状态，只能请用户确认。 */
+    private const val HIDDEN_HINT = "已经打开但这里没打勾的，点「我已打开」（部分 Android 17 系统不让应用读取这一项）"
     private const val PAIRING_CHANNEL = "pairing"
 
     private val _revision = MutableStateFlow(0)

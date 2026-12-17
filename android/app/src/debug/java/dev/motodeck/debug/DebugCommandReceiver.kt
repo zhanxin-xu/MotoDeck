@@ -14,7 +14,9 @@ import dev.motodeck.cluster.protocol.pxc.EasyRideSession
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.Vehicles
+import dev.motodeck.check.RunChecks
 import dev.motodeck.launch.AppLog
+import dev.motodeck.launch.DevSettings
 import dev.motodeck.launch.Launcher
 import dev.motodeck.launch.PairingService
 import dev.motodeck.session.ProjectionService
@@ -91,6 +93,12 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 }
             }
             "STOP" -> { ProjectionService.closeDisplay(ctx); Launcher.stop(ctx) }
+            // FAKE_REDACT --ez on true|false：假装系统对应用隐藏开发者选项和 USB 调试状态（Android 17 QPR1，issue #10），只在本进程内存里生效
+            "FAKE_REDACT" -> {
+                DevSettings.debugForceRedacted = i.getBooleanExtra("on", true)
+                AppLog.i("[debug] 模拟隐藏调试开关状态 = ${DevSettings.debugForceRedacted}")
+                RunChecks.notifyChanged(refreshAsync = false)
+            }
             "HELLO" -> if (DaemonClient.await(3000)) DaemonClient.hello() else AppLog.i("[debug] 守护进程未运行")
             // PROJECT：没有虚拟屏就按尺寸建，有就就地调整；再打开应用。OPEN：只在现有虚拟屏上切应用
             "PROJECT" -> {
