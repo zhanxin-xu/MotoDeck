@@ -305,7 +305,7 @@ for i in $(seq 1 50); do pidof motodeck_daemon && break; sleep 0.1; done
 - 0.1.0-preview.11 及以前在这类系统上每次拉起都会把 USB 调试误记成「临时打开」。升级后第一次启动时，如果读数可能被屏蔽且账上有这一笔，只删账、不动开关，免得按旧账关掉用户自己开着的 USB 调试。
 - 恢复时读不到（守护进程已退出）就按账关回：账上有说明是我们从关打开的，用户期间只可能把它关掉，写 0 不改变什么；照顾不到的只有用户关掉后又自己打开。停止服务前先让守护进程读一次真实值，尽量不走这条路。
 
-在受影响的系统上，目前只有 issue #10 报告人反馈 PixelOS 17 装 0.1.0-preview.12 后能完成配对（[验证记录](validation/android17-dev-settings-redacted.md)），守护进程能否读到真实值还没有日志确认。debug 版可以用 `FAKE_REDACT` 广播在不受影响的手机上模拟屏蔽。
+在受影响的系统上，目前只有 issue #10 报告人反馈 PixelOS 17 装 0.1.0-preview.12 后能完成配对（[验证记录](validation/android17-dev-settings-redacted.md)），报告人贴回的日志里 USB 调试显示为「开」（App 自己在这类系统上只会读到 0），间接说明守护进程读到了真实值；开机自动启动在受影响的系统上尚未验证。debug 版可以用 `FAKE_REDACT` 广播在不受影响的手机上模拟屏蔽。
 
 ### 8.4 Wi-Fi 依赖
 
