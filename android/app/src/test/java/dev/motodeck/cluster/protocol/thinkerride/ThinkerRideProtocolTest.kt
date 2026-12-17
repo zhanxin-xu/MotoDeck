@@ -754,7 +754,8 @@ class ThinkerRideProtocolTest {
                         val media = DataInputStream(socket.getInputStream())
                         assertArrayEquals(ThinkerRideFrames.videoHeader(1280, 640), read(media, 69))
                         assertEquals(size, started.get(2, TimeUnit.SECONDS))
-                        assertTrue("写完视频头要马上要关键帧", session.keyFrameWanted())
+                        // 会话写完头才置「要关键帧」，测试读到头时可能还差一点，等它置上（CI 上偶发）
+                        assertTrue("写完视频头要马上要关键帧", awaitKeyFrameWanted(session))
                         assertFalse(session.keyFrameWanted())
                         // 配置包先缓存，第一个 IDR 前单独写一次；之后的 IDR 不再带
                         session.sendFrame(config)
@@ -865,6 +866,15 @@ class ThinkerRideProtocolTest {
 
     private fun readInitialPoll(input: DataInputStream) {
         assertArrayEquals(byteArrayOf(1, 1, 0, 0, 0, 0, 1, 17, 0, 0, 0, 0), read(input, 12))
+    }
+
+    private fun awaitKeyFrameWanted(session: ThinkerRideSession, timeoutMs: Long = 2_000): Boolean {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000
+        while (System.nanoTime() < deadline) {
+            if (session.keyFrameWanted()) return true
+            Thread.sleep(5)
+        }
+        return false
     }
 
     private fun params(base: Int) = ThinkerRideParams(controlPort = base + 18, mirrorPort = base + 57, videoPort = base + 56)
