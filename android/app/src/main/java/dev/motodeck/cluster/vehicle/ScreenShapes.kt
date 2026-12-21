@@ -51,6 +51,16 @@ data class ScreenShapeOptions(
      */
     fun knownModels(code: Int, brand: String?): List<KnownModel> =
         models.filter { it.shape == code && (brand == null || it.brand == brand) }
+
+    /**
+     * 先展示的形状：[brand] 有已知车型时只列这个品牌车型用到的形状，再加上默认形状和当前选中的（[selected]），
+     * 其余收进「显示全部」；没有品牌或这个品牌没有资料时列全部。顺序同 [shapes]。
+     */
+    fun featured(brand: String?, selected: Int?): List<ScreenShape> {
+        if (brand == null || models.none { it.brand == brand }) return shapes
+        val codes = models.filter { it.brand == brand }.map { it.shape }.toSet() + defaultCode + selected(selected).code
+        return shapes.filter { it.code in codes }
+    }
 }
 
 object ScreenShapes {

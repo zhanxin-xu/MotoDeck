@@ -54,6 +54,23 @@ class ScreenShapesTest {
         assertEquals(emptyList<KnownModel>(), options.knownModels(0, "天鹰"))
     }
 
+    /** 品牌入口先只列这个品牌车型用到的形状（加默认和当前选中的）；没有品牌或品牌没资料时列全部。 */
+    @Test fun featuredShapesFollowBrand() {
+        val options = ScreenShapeOptions(
+            shapes = thinker.shapes, defaultCode = 0,
+            models = listOf(
+                KnownModel("凯越", "A", 8, "测试", ShapeConfidence.REFERENCE),
+                KnownModel("凯越", "B", 6, "测试", ShapeConfidence.REFERENCE),
+                KnownModel("高金", "C", 2, "测试", ShapeConfidence.REFERENCE),
+            ),
+        )
+        assertEquals(listOf(0, 8, 6), options.featured("凯越", null).map { it.code })
+        assertEquals(listOf(0, 8, 1, 6), options.featured("凯越", 1).map { it.code })
+        assertEquals(listOf(0, 2), options.featured("高金", 5).map { it.code })
+        assertEquals(thinker.shapes, options.featured(null, null))
+        assertEquals(thinker.shapes, options.featured("天鹰", 8))
+    }
+
     /** 已知车型的品牌必须是选车型列表里的思骑品牌入口，形状编号必须是可选的一档。 */
     @Test fun knownModelsUseCatalogBrandsAndValidShapes() {
         val brands = VehicleCatalog.byBrand.values.flatten().filter { it.profile === Vehicles.THINKER_RIDE }.mapNotNull { it.catalogBrand }.toSet()

@@ -102,7 +102,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit
     if (shapes != null && pickingShape && mode !is ConnectMode.Bound) {
         ScreenShapePicker(
             title = "选择屏幕形状",
-            subtitle = when (mode) { is ConnectMode.Add -> profile.title; else -> saved?.name ?: profile.title },
+            subtitle = when (mode) { is ConnectMode.Add -> brand?.let { "$it ${profile.model}" } ?: profile.title; else -> saved?.name ?: profile.title },
             options = shapes, selected = shape, brand = brand,
             footnote = "开始投屏后记住这次选择，以后可以在车辆设置里修改。",
             // 添加车辆时这是第一步，返回就回到选车型

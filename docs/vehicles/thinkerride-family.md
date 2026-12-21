@@ -68,7 +68,7 @@
 
 分层：编号到尺寸只有协议层一份（`ThinkerRideFrames.SCREEN_SIZES`），会话只拿最终尺寸和 `manualScreen`，不知道品牌和车型。车辆层（`cluster/vehicle/ScreenShapes.kt`）按编号引用它，加上名称、显示顺序和已知车型，由 `VehicleProfile.screenShapes` 对外提供；会在协商时报尺寸的协议返回 null，界面据此决定显不显示形状选择。每个形状下列出的已知车型、来源和可信度见[使用说明](thinkerride.md#屏幕形状)。
 
-车辆保存的是形状编号（`screenShape`）和建车时的品牌入口（`catalogBrand`）。从品牌入口建的车，形状选择只列这个品牌的已知车型；从「通用仪表」建的车和旧车辆列全部并带品牌名。
+车辆保存的是形状编号（`screenShape`）和建车时的品牌入口（`catalogBrand`）。从品牌入口建的车，形状选择先只列这个品牌已知车型用到的形状（加默认和当前选中的，其余收进「显示全部」），每档只写这个品牌的车型；从「通用仪表」建的车和旧车辆列全部并带品牌名。
 
 Garage 加载时将四个旧车型编号映射到通用档，保留车辆名称、显示设置和绑定方式。旧 800X 思骑保留 600×1024，其余沿用默认横屏。0.1.0-preview.12 及以前保存的 `thinkerShape`、`thinkerActivated` 读作 `screenShape`、`knownActivated`；过渡期新旧键都写，装回旧版本不丢。手动热点按通用档绑定，记住的扫码热点按网络名摘要区分，蓝牙绑定按设备区分。
 

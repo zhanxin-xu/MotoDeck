@@ -23,6 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +42,7 @@ import dev.motodeck.cluster.vehicle.ShapeConfidence
 
 /**
  * 选屏幕形状（仪表不报尺寸时，连接前和车辆设置里共用）：每档一张卡片，比例示意 + 尺寸 + 已知车型。
- * [brand] 非空时只列这个品牌的已知车型，为空时列全部并带品牌名。[selected] 为 null 表示没选过，标出默认形状。
+ * [brand] 非空时只列这个品牌的已知车型，为空时列全部并带品牌名。[selected] 为 null 表示没选过，勾选默认形状（就是不选时用的）。
  */
 @Composable
 internal fun ScreenShapePicker(
@@ -52,7 +56,7 @@ internal fun ScreenShapePicker(
     onPick: (Int) -> Unit,
 ) {
     BackHandler(onBack = onBack)
-    val current = selected?.let { options.byCode(it)?.code }
+    val current = options.selected(selected).code
     Column(
         Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -63,7 +67,10 @@ internal fun ScreenShapePicker(
         if (brand != null && options.models.none { it.brand == brand }) {
             Text("还没有「$brand」车型的形状资料，可以先用默认。", fontSize = 13.sp, color = Moto.TextDim)
         }
-        for (shape in options.shapes) {
+        // 品牌入口先只列这个品牌车型用到的形状，其余点开再看
+        val featured = options.featured(brand, selected)
+        var showAll by rememberSaveable { mutableStateOf(false) }
+        for (shape in if (showAll) options.shapes else featured) {
             val chosen = shape.code == current
             val default = shape.code == options.defaultCode
             Row(
@@ -81,20 +88,26 @@ internal fun ScreenShapePicker(
                     }
                     val models = options.knownModels(shape.code, brand)
                     if (models.isNotEmpty()) {
-                        Text(models.joinToString("、") { it.label(showBrand = brand == null) }, fontSize = 12.sp, lineHeight = 17.sp, color = Moto.TextDim)
+                        Text(models.label(showBrand = brand == null), fontSize = 12.sp, lineHeight = 17.sp, color = Moto.TextDim)
                     }
                 }
-                if (chosen || (current == null && default)) {
-                    Text(if (chosen) "✓" else "当前", fontSize = if (chosen) 18.sp else 12.sp, color = if (chosen) Moto.Accent else Moto.TextDim)
+                Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterEnd) {
+                    if (chosen) Text("✓", fontSize = 18.sp, color = Moto.Accent)
                 }
             }
+        }
+        if (!showAll && featured.size < options.shapes.size) {
+            Link("我的车不在上面？显示全部 ${options.shapes.size} 种尺寸") { showAll = true }
         }
         Text("车型资料来自车主反馈和公开资料，标「${ShapeConfidence.VERIFIED.label}」的才经过实车验证。$footnote", fontSize = 12.sp, lineHeight = 18.sp, color = Moto.TextDim)
         Spacer(Modifier.height(8.dp))
     }
 }
 
-private fun KnownModel.label(showBrand: Boolean) = (if (showBrand) title else model) + "（${confidence.label}）"
+/** 「450R（思骑仪表）、450 Rally · 参考资料」：同一可信度的车型放一起，可信度写在后面。 */
+private fun List<KnownModel>.label(showBrand: Boolean) = groupBy { it.confidence }.entries.joinToString("；") { (confidence, models) ->
+    models.joinToString("、") { if (showBrand) it.title else it.model } + " · ${confidence.label}"
+}
 
 /** 屏幕比例示意：在 [box] 见方的格子里按宽高比画一个圆角框。 */
 @Composable
