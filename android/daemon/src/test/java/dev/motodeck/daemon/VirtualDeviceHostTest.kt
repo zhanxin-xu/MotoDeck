@@ -5,12 +5,24 @@ package dev.motodeck.daemon
 import dev.motodeck.protocol.Protocol
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VirtualDeviceHostTest {
     private val ours = "02:00:00:4d:44:02"
+
+    @Test
+    fun onlyAndroid17AndAboveUseVirtualDevice() {
+        assertEquals(37, VirtualDeviceHost.MIN_SDK) // Android 17 = API 37（CINNAMON_BUN）
+        assertFalse(VirtualDeviceHost.isEnabled(34)) // 14
+        assertFalse(VirtualDeviceHost.isEnabled(35)) // 15
+        assertFalse(VirtualDeviceHost.isEnabled(36)) // 16
+        assertTrue(VirtualDeviceHost.isEnabled(37)) // 17
+        assertTrue(VirtualDeviceHost.isEnabled(38))
+    }
 
     @Test
     fun virtualDeviceFlagsDropOnlyOwnDisplayGroup() {

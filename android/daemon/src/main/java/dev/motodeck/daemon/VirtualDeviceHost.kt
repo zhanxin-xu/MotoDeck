@@ -23,6 +23,9 @@ import java.util.concurrent.Executor
  * 为什么：Android 17 起普通虚拟屏归默认电源组，手机锁屏 / 息屏时跟着进入休眠，画面停住（issue #13，PixelOS 17）。
  * 虚拟设备的屏在自己的显示组和电源组里，锁状态设为 ALWAYS_UNLOCKED，不随手机锁屏休眠。
  *
+ * 只在 Android 17（API 37）及以上启用（用户决定）：锁屏黑屏只在 17 上出现；14 会被系统强加 ROTATES_WITH_CONTENT
+ * 且检测不到；14～16 没有实测。16 及以下完全不碰这里（不建配对、不查配对），保持原来的普通虚拟屏。
+ *
  * 做法：
  * 1. 以 shell 身份建一个 CDM 配对（包名 com.android.shell，设备配置 COMPANION_DEVICE_APP_STREAMING），
  *    MAC 用 MotoDeck 自己的本地管理地址，正式版和 debug 版各一个，删配对时不会删到别的工具或另一个版本的；
@@ -45,7 +48,7 @@ internal class VirtualDeviceHost(private val context: Context, appPackage: Strin
 
     /** 在虚拟设备上建屏；失败抛异常（调用方退回普通虚拟屏），并且不留下空的虚拟设备和配对。 */
     fun createDisplay(name: String, width: Int, height: Int, densityDpi: Int, surface: Surface?, flags: Int): VirtualDisplay {
-        if (Build.VERSION.SDK_INT < MIN_SDK) throw UnsupportedOperationException("系统 API ${Build.VERSION.SDK_INT} 低于 $MIN_SDK")
+        if (!enabled) throw UnsupportedOperationException("系统 API ${Build.VERSION.SDK_INT} 低于 $MIN_SDK")
         try {
             val dev = device ?: openDevice().also { device = it }
             val config = VirtualDisplayConfig.Builder(name, width, height, densityDpi)
@@ -55,8 +58,8 @@ internal class VirtualDeviceHost(private val context: Context, appPackage: Strin
             val vd = dev.javaClass.getMethod(
                 "createVirtualDisplay", VirtualDisplayConfig::class.java, Executor::class.java, VirtualDisplay.Callback::class.java
             ).invoke(dev, config, null, null) as VirtualDisplay? ?: throw IllegalStateException("createVirtualDisplay 返回 null")
-            // Android 14、15（consistentDisplayFlags 关闭时）会给虚拟设备的屏强加 ROTATES_WITH_CONTENT，客户端去不掉；
-            // 带上它手机版高德请求竖屏时整块屏跟着转（白皮书 6.1），所以这种情况不用虚拟设备。15 起 Display 上才看得到这一位
+            // 保险：Android 14、15（consistentDisplayFlags 关闭时）系统会给虚拟设备的屏强加 ROTATES_WITH_CONTENT，客户端去不掉；
+            // 带上它手机版高德请求竖屏时整块屏跟着转（白皮书 6.1）。17 上按 AOSP 源码不会再加，万一厂商系统加了就退回
             if (vd.display.flags and DISPLAY_FLAG_ROTATES_WITH_CONTENT != 0) {
                 vd.release()
                 throw IllegalStateException("系统给虚拟设备的屏加了 ROTATES_WITH_CONTENT")
@@ -82,7 +85,7 @@ internal class VirtualDeviceHost(private val context: Context, appPackage: Strin
 
     /** 守护进程启动时：删掉上次异常退出留下的、本版本地址的配对（虚拟设备本身随旧进程的 Binder 死亡已被系统关闭）。 */
     fun removeStaleAssociation() {
-        if (Build.VERSION.SDK_INT < MIN_SDK) return
+        if (!enabled) return
         val id = findAssociation() ?: return
         disassociate()
         Dlog.i("已删除上次留下的虚拟设备配对 id=$id")
@@ -112,6 +115,7 @@ internal class VirtualDeviceHost(private val context: Context, appPackage: Strin
     }
 
     private fun closeDevice() {
+        if (!enabled) return
         val dev = device
         device = null
         if (dev != null) {
@@ -121,7 +125,7 @@ internal class VirtualDeviceHost(private val context: Context, appPackage: Strin
         if (dev != null) Dlog.i("已关闭虚拟设备并删除配对")
     }
 
-    /** 建配对：先用位置参数（Android 14 到 17 实测 / 源码都支持），查不到再试帮助里写的选项格式。 */
+    /** 建配对：先用位置参数（AOSP 14 和 main 源码、小米 17 Pro 实测都是位置参数），查不到再试帮助里写的选项格式。 */
     private fun associate(): Int {
         for (args in listOf(associateArgs(userId, address), associateOptionArgs(userId, address))) {
             val out = DaemonService.exec(*args)
@@ -143,8 +147,10 @@ internal class VirtualDeviceHost(private val context: Context, appPackage: Strin
     private fun findAssociation(): Int? = parseAssociationId(DaemonService.exec(*listArgs(userId)), SHELL_PACKAGE, address)
 
     companion object {
-        /** 虚拟设备的 createVirtualDisplay(VirtualDisplayConfig, …) 从 Android 14 起可用。 */
-        const val MIN_SDK = 34
+        /** 只在 Android 17（API 37，CINNAMON_BUN）及以上启用；接口本身 14 起就有，见类注释。 */
+        const val MIN_SDK = 37
+        val enabled: Boolean get() = isEnabled(Build.VERSION.SDK_INT)
+        fun isEnabled(sdk: Int): Boolean = sdk >= MIN_SDK
         private const val SHELL_PACKAGE = "com.android.shell"
         private const val PROFILE = "android.app.role.COMPANION_DEVICE_APP_STREAMING"
         private const val LOCK_STATE_ALWAYS_UNLOCKED = 1

@@ -108,10 +108,11 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         require(width in 64..8192 && height in 64..8192 && densityDpi in MIN_DPI..1000) { "bad size ${width}x$height/$densityDpi" }
         require(displays.size < MAX_DISPLAYS) { "too many displays" }
         val displayName = "motodeck-" + (name ?: "display").take(32)
-        // Android 14 起一律先走虚拟设备，失败（没有配对、系统不支持、任何异常）自动退回普通虚拟屏，不加开关
-        val viaDevice = runCatching { virtualDevice.createDisplay(displayName, width, height, densityDpi, surface, DISPLAY_FLAGS) }
-            .onFailure { Dlog.i("虚拟设备建屏失败，退回普通虚拟屏：$it") }
-            .getOrNull()
+        // Android 17 起一律先走虚拟设备，失败（没有配对、系统不支持、任何异常）自动退回普通虚拟屏，不加开关；16 及以下直接建普通虚拟屏
+        val viaDevice = if (!VirtualDeviceHost.enabled) null else
+            runCatching { virtualDevice.createDisplay(displayName, width, height, densityDpi, surface, DISPLAY_FLAGS) }
+                .onFailure { Dlog.i("虚拟设备建屏失败，退回普通虚拟屏：$it") }
+                .getOrNull()
         val vd = viaDevice ?: displayManager.createVirtualDisplay(displayName, width, height, densityDpi, surface, DISPLAY_FLAGS)
         val id = vd.display.displayId
         displays[id] = vd
