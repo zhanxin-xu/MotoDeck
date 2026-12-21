@@ -9,6 +9,9 @@ internal data class VehicleEntry(
     val referenceModels: String? = null,
 ) {
     val title get() = "$brand ${profile.model}"
+
+    /** 建车时记进车辆的品牌（[dev.motodeck.garage.SavedVehicle.catalogBrand]）；「通用仪表」不是车辆品牌，记为 null。 */
+    val catalogBrand: String? get() = brand.takeIf { it != Vehicles.GENERIC_BRAND }
 }
 
 internal object VehicleCatalog {

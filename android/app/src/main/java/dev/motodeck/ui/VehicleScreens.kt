@@ -54,14 +54,16 @@ private fun VehicleProfile.subtitle() = listOfNotNull(screenInch?.let { "${it.to
 
 /** B1 选车型（交互设计 4.7）：品牌 → 车型两级，搜索时直接列结果；顶部「接着添加」。 */
 @Composable
-fun SelectModelScreen(brand: String?, onBack: () -> Unit, onBrand: (String) -> Unit, onPick: (String) -> Unit) {
+fun SelectModelScreen(brand: String?, onBack: () -> Unit, onBrand: (String) -> Unit, onPick: (modelId: String, catalogBrand: String?) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val back = { if (query.isNotEmpty()) query = "" else onBack() }
     BackHandler(onBack = back)
     var notListed by remember { mutableStateOf(false) }
     val vehicles by Garage.vehicles.collectAsState()
-    val pick = { id: String -> Garage.lastPickedModel = id; onPick(id) }
-    val resume = (listOfNotNull(Garage.lastPickedModel) + vehicles.map { it.modelId }).distinct().mapNotNull { Vehicles.byId(it) }
+    // 记下品牌入口：形状选择按它只列这个品牌的已知车型
+    val pick = { entry: VehicleEntry -> Garage.rememberPick(entry.profile.id, entry.catalogBrand); onPick(entry.profile.id, entry.catalogBrand) }
+    val lastPicked = Garage.lastPickedModel
+    val resume = (listOfNotNull(lastPicked) + vehicles.map { it.modelId }).distinct().mapNotNull { Vehicles.byId(it) }
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -71,16 +73,23 @@ fun SelectModelScreen(brand: String?, onBack: () -> Unit, onBrand: (String) -> U
             query.isNotBlank() -> {
                 val hits = VehicleCatalog.search(query)
                 if (hits.isEmpty()) Text("没有找到「$query」", color = Moto.TextDim)
-                hits.forEach { ModelRow(it, showBrand = true) { pick(it.profile.id) } }
+                hits.forEach { ModelRow(it, showBrand = true) { pick(it) } }
             }
             brand != null -> {
                 Link("‹ 全部品牌", onClick = onBack)
-                VehicleCatalog.byBrand[brand].orEmpty().forEach { ModelRow(it, showBrand = false) { pick(it.profile.id) } }
+                VehicleCatalog.byBrand[brand].orEmpty().forEach { ModelRow(it, showBrand = false) { pick(it) } }
             }
             else -> {
                 if (resume.isNotEmpty()) {
                     Text("接着添加", fontSize = 13.sp, color = Moto.TextDim)
-                    resume.forEach { ModelRow(VehicleEntry(it), showBrand = true) { pick(it.id) } }
+                    resume.forEach { p ->
+                        val entry = VehicleEntry(p)
+                        ModelRow(entry, showBrand = true) {
+                            // 「接着添加」沿用上次的品牌入口；已有车辆的车型按车型本身的品牌
+                            val b = if (p.id == lastPicked) Garage.lastPickedBrand else entry.catalogBrand
+                            Garage.rememberPick(p.id, b); onPick(p.id, b)
+                        }
+                    }
                     Text("全部品牌", fontSize = 13.sp, color = Moto.TextDim)
                 }
                 VehicleCatalog.byBrand.forEach { (b, models) ->
@@ -143,6 +152,20 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
     var confirmDelete by remember { mutableStateOf(false) }
     val model = v.model
     val auto = model?.let { DisplaySpec.clusterDpi(it.video.width, it.video.height, it.layoutDpi) }
+    val shapes = model?.screenShapes
+    var pickingShape by rememberSaveable(id) { mutableStateOf(false) }
+    val cluster by ProjectionService.cluster.collectAsState()
+    val currentId by Garage.currentId.collectAsState()
+    val projecting = cluster != null && currentId == v.id
+    if (shapes != null && pickingShape) {
+        ScreenShapePicker(
+            title = "屏幕形状", subtitle = v.name, options = shapes, selected = v.screenShape, brand = v.catalogBrand,
+            footnote = if (projecting) "正在投屏，改了以后断开、重新连接仪表时生效。" else "改了以后下次连接仪表时生效。",
+            onBack = { pickingShape = false },
+            onPick = { Garage.update(v.copy(screenShape = it)); pickingShape = false },
+        )
+        return
+    }
 
     Column(Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -156,9 +179,12 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
             }
             OutlinedButton(onClick = { open(Page.Connect(ConnectMode.Rebind(v.id))) }) { Text(if (model?.link is LinkSpec.ThinkerRide) "切换连接方式" else "重新绑定") }
         }
-        if (model?.link is LinkSpec.ThinkerRide && v.thinkerActivated) {
+        if (shapes != null) {
+            ScreenShapeRow(shapes.selected(v.screenShape), note = if (projecting) "改了以后重新连接仪表时生效" else "改了以后下次连接时生效") { pickingShape = true }
+        }
+        if (model?.link is LinkSpec.ThinkerRide && v.knownActivated) {
             Text("思骑激活：已记住这台车激活过，连接时不等仪表确认", fontSize = 13.sp, color = Moto.TextDim)
-            Link("清除（下次连接重新等仪表确认）") { Garage.update(v.copy(thinkerActivated = false)) }
+            Link("清除（下次连接重新等仪表确认）") { Garage.update(v.copy(knownActivated = false)) }
         }
         if (model != null && auto != null) {
             Text("显示大小（高级）", fontSize = 13.sp, color = Moto.TextDim)

@@ -50,10 +50,8 @@ import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.link.KoveBleLink
 import dev.motodeck.cluster.vehicle.LinkSpec
-import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.BuildConfig
 import dev.motodeck.cluster.protocol.thinkerride.THINKER_REVISION
-import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerNetwork
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
@@ -92,17 +90,35 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit
             Link("返回", onClick = onBack)
         }
     val thinker = profile.link as? LinkSpec.ThinkerRide
-    var shape by rememberSaveable(profile.id) { mutableStateOf(saved?.thinkerShape) }
+    // 仪表不报尺寸时要用户选屏幕形状（界面只看车辆配置给没给可选形状）
+    val shapes = profile.screenShapes
+    val brand = if (mode is ConnectMode.Add) mode.catalogBrand else saved?.catalogBrand
+    var shape by rememberSaveable(profile.id) { mutableStateOf(saved?.screenShape) }
+    // 添加车辆时第一步先选形状；重新绑定时在连接方式页里改
+    var pickingShape by rememberSaveable(profile.id) { mutableStateOf(shapes != null && mode is ConnectMode.Add) }
     var wifiOnly by rememberSaveable(profile.id, mode is ConnectMode.Bound) {
         mutableStateOf(if (mode is ConnectMode.Bound) thinker?.wifiOnly else null)
     }
+    if (shapes != null && pickingShape && mode !is ConnectMode.Bound) {
+        ScreenShapePicker(
+            title = "选择屏幕形状",
+            subtitle = when (mode) { is ConnectMode.Add -> brand?.let { "$it ${profile.model}" } ?: profile.title; else -> saved?.name ?: profile.title },
+            options = shapes, selected = shape, brand = brand,
+            footnote = "开始投屏后记住这次选择，以后可以在车辆设置里修改。",
+            // 添加车辆时这是第一步，返回就回到选车型
+            onBack = if (mode is ConnectMode.Add) onBack else ({ pickingShape = false }),
+            onPick = { shape = it; pickingShape = false },
+        )
+        return
+    }
     if (thinker != null && wifiOnly == null) {
-        BackHandler(onBack = onBack)
+        val back = if (shapes != null && mode is ConnectMode.Add) ({ pickingShape = true }) else onBack
+        BackHandler(onBack = back)
         Column(
             Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            TopBar("选择连接方式", onBack)
+            TopBar("选择连接方式", back)
             Text(profile.title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Text("请先退出思骑等投屏 App。两种方式都通过仪表热点传输画面。", color = Moto.TextDim, fontSize = 14.sp)
             for (only in listOf(thinker.wifiOnly, !thinker.wifiOnly)) {
@@ -116,28 +132,18 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit
                     Text(if (only) "若未连接仪表热点，将打开扫码。也可手动选择热点。" else "先选择仪表蓝牙。画面仍走 Wi‑Fi，可扫码指定热点。", fontSize = 14.sp)
                 }
             }
-            var expanded by remember { mutableStateOf(false) }
-            val selectedSize = shape?.let(ThinkerRideFrames::screenSize)
-            val label = selectedSize?.let { "${it.width}×${it.height}" } ?: "自动（默认 1280×640）"
-            Link("投屏尺寸 · $label  ▾") { expanded = !expanded }
-            if (expanded) {
-                Text("画面拉伸或方向不对时，选择与仪表匹配的尺寸。", fontSize = 13.sp, color = Moto.TextDim)
-                Link("自动") { shape = null; expanded = false }
-                for (row in listOf(0, 7, 8, 3, 2, 1, 6, 4).chunked(2)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                        for (code in row) {
-                            val dim = checkNotNull(ThinkerRideFrames.screenSize(code))
-                            Link("${dim.width}×${dim.height}") { shape = code; expanded = false }
-                        }
-                    }
-                }
+            if (shapes != null) {
+                ScreenShapeRow(shapes.selected(shape), note = "开始投屏后记住，可在车辆设置里修改") { pickingShape = true }
             }
-            Text("开始推流后记住本次选择。可在车辆设置里切换。", color = Moto.TextDim, fontSize = 13.sp)
         }
         return
     }
     // 从「我的车辆」添加或重新绑定可以绕过首页的「启动」。先建好后台服务再申请仪表权限、扫码或扫描。
-    val chooseAgain: (() -> Unit)? = if (thinker != null && mode !is ConnectMode.Bound) ({ wifiOnly = null }) else null
+    val chooseAgain: (() -> Unit)? = when {
+        thinker != null && mode !is ConnectMode.Bound -> ({ wifiOnly = null })
+        shapes != null && mode is ConnectMode.Add -> ({ pickingShape = true })
+        else -> null
+    }
     val previous = chooseAgain ?: onBack
     val daemon by DaemonClient.state.collectAsState()
     val launching by Starter.launching.collectAsState()
@@ -148,10 +154,13 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit
     }
     val selected = if (thinker != null) {
         val base = checkNotNull(Vehicles.byId(profile.id))
-        base.withThinkerScreen(shape).withThinkerActivated(saved?.thinkerActivated == true).copy(link = thinker.copy(wifiOnly = wifiOnly == true, requestWifi = mode is ConnectMode.Bound && saved?.thinkerNetwork != null), layoutDpi = profile.layoutDpi)
-    } else profile
+        base.withScreenShape(shape).withKnownActivated(saved?.knownActivated == true).copy(link = thinker.copy(wifiOnly = wifiOnly == true, requestWifi = mode is ConnectMode.Bound && saved?.thinkerNetwork != null), layoutDpi = profile.layoutDpi)
+    } else profile.withScreenShape(shape)
     key(selected.id, selected.link) {
-        ConnectFlow(mode, saved, selected, onBack = previous, onConnected = onConnected, canChooseAgain = chooseAgain != null)
+        ConnectFlow(
+            mode, saved, selected, shape = shape.takeIf { shapes != null },
+            onBack = previous, onConnected = onConnected, canChooseAgain = thinker != null && chooseAgain != null,
+        )
     }
 }
 
@@ -191,10 +200,11 @@ private fun ConnectionStartup(title: String, readiness: ConnectionReadiness, onB
 @Composable
 private fun ConnectFlow(
     mode: ConnectMode, saved: dev.motodeck.garage.SavedVehicle?, profile: VehicleProfile,
+    /** 用户选的屏幕形状（不需要选的车型为 null），连接成功时记进车辆。 */
+    shape: Int?,
     onBack: () -> Unit, onConnected: () -> Unit, canChooseAgain: Boolean,
 ) {
     val ctx = LocalContext.current
-    val shape = (profile.protocol as? ProtocolSpec.ThinkerRide)?.params?.manualScreen
     val spec = profile.link
     val wifi = spec as? LinkSpec.ClusterWifi
     val thinkerRide = spec is LinkSpec.ThinkerRide
@@ -279,9 +289,9 @@ private fun ConnectFlow(
         val activated = ProjectionService.cluster.value?.thinkerActivated == true
         when (mode) {
             is ConnectMode.Add -> {
-                val (v, existed) = Garage.addOrSwitch(mode.modelId, device, shape)
-                if (activated) Garage.markThinkerActivated(v.id)
-                Garage.lastPickedModel = null
+                val (v, existed) = Garage.addOrSwitch(mode.modelId, device, shape, mode.catalogBrand)
+                if (activated) Garage.markActivated(v.id)
+                Garage.forgetPick()
                 if (existed) Toast.makeText(ctx, "这块仪表已经是「${v.name}」", Toast.LENGTH_LONG).show()
             }
             is ConnectMode.Rebind -> Garage.rebind(mode.vehicleId, device, shape)
@@ -292,8 +302,8 @@ private fun ConnectFlow(
             }
         }
         if (activated) when (mode) {
-            is ConnectMode.Rebind -> Garage.markThinkerActivated(mode.vehicleId)
-            is ConnectMode.Bound -> Garage.markThinkerActivated(mode.vehicleId)
+            is ConnectMode.Rebind -> Garage.markActivated(mode.vehicleId)
+            is ConnectMode.Bound -> Garage.markActivated(mode.vehicleId)
             is ConnectMode.Add -> {}
         }
         onConnected()

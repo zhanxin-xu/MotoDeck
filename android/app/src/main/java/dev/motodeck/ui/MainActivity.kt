@@ -46,8 +46,8 @@ sealed interface Page {
 
 /** 连接页的三种用途（交互设计 7.3）。 */
 sealed interface ConnectMode {
-    /** 添加车辆（B2）：扫描选仪表，第一次连接成功才保存。 */
-    data class Add(val modelId: String) : ConnectMode
+    /** 添加车辆（B2）：扫描选仪表，第一次连接成功才保存。[catalogBrand] 是选车型时的品牌入口，「通用仪表」为 null。 */
+    data class Add(val modelId: String, val catalogBrand: String? = null) : ConnectMode
     /** 连已保存的车：按绑定的仪表地址直连。 */
     data class Bound(val vehicleId: String) : ConnectMode
     /** 重新绑定：扫描选仪表，成功才替换。 */
@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
                 Page.Diagnostics -> DiagnosticsScreen(log, onBack = back)
                 is Page.SelectModel -> SelectModelScreen(
                     brand = page.brand, onBack = back, onBrand = { open(Page.SelectModel(it)) },
-                    onPick = { open(Page.Connect(ConnectMode.Add(it))) },
+                    onPick = { id, brand -> open(Page.Connect(ConnectMode.Add(id, brand))) },
                 )
                 is Page.Connect -> ConnectScreen(page.mode, onBack = back, onConnected = done)
                 is Page.VehicleSettings -> VehicleSettingsScreen(page.id, open = open, onBack = back)

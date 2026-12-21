@@ -92,6 +92,15 @@ object ClusterLinks {
         is LinkSpec.ThinkerRide -> if (spec.wifiOnly) null else ThinkerRideBle.Scanner(context)
     }
 
+    /**
+     * 已保存的绑定决定连接方式的细节，车辆配置只给初次推荐：
+     * 思骑按绑定的是热点还是蓝牙走 Wi‑Fi 连接或蓝牙辅助，记过扫码热点的下次再请求它。
+     */
+    fun forBinding(spec: LinkSpec, device: ClusterDevice): LinkSpec = when (spec) {
+        is LinkSpec.ThinkerRide -> spec.copy(wifiOnly = device.isHotspot, requestWifi = device.thinkerNetwork != null)
+        else -> spec
+    }
+
     /** 连接页需要申请的运行时权限。 */
     fun permissions(spec: LinkSpec): Array<String> = when (spec) {
         is LinkSpec.EasyConnBle, is LinkSpec.KoveBle, is LinkSpec.LeqiBle -> EasyConnBleLink.permissions(scan = true)
