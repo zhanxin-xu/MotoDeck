@@ -163,6 +163,8 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
 - 建不成配对、系统没有 virtualdevice 服务、反射失败；
 - 系统给设备上的屏加了 `ROTATES_WITH_CONTENT`：AOSP 的 14、15（`consistentDisplayFlags` 关闭时）会强加这一位，与上面「不加」冲突，14 的 Display 上还看不到这一位。17 按源码不会再加，这条检查只是防厂商系统改动的保险：看到就释放并退回。
 
+实测（小米 17 Pro，HyperOS 4）：屏进自己的显示组和电源组；锁屏约 5.5 分钟虚拟屏没有休眠令牌、高德导航持续刷新；触摸、改尺寸、破局、代理输入照旧；停止投屏和 App 被杀后屏、设备、配对都清掉。PixelOS 17 待报告人验证。见[验证记录](validation/vdm-virtual-device-display.md)。
+
 参考：思路来自 NectarLink [#365](https://github.com/thtbee/nectarlink/pull/365)（GPL-3.0-or-later）及同一作者的 Scrcpy Launcher；MotoDeck 按 AOSP 接口独立实现，未复制其代码。
 
 ### 6.2 横屏铺满
