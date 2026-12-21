@@ -17,7 +17,7 @@ object ClusterConnect {
         val profile = v.profile ?: return AppLog.i("车型 ${v.modelId} 已不受支持")
         attach(ctx, profile, v.device) {
             Garage.touch(v.id)
-            if (ProjectionService.cluster.value?.thinkerActivated == true) Garage.markThinkerActivated(v.id)
+            if (ProjectionService.cluster.value?.thinkerActivated == true) Garage.markActivated(v.id)
             onStreaming()
         }
     }

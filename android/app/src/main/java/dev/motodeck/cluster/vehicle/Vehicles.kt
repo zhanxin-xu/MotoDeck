@@ -14,6 +14,9 @@ import dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams
 
 /** 车型清单。新增车型 = 在这里加一份配置 + 在 docs/vehicles/ 写一份适配说明。 */
 object Vehicles {
+    /** 不属于某个车辆品牌的通用配置（按仪表用的 App 分），在选车型列表里排第一。 */
+    const val GENERIC_BRAND = "通用仪表"
+
     /**
      * 450RR 曼岛一代按 CarWithin 实测写死的亿连做法（450RR 做法）。见 docs/vehicles/kove-450rr-man-island-1.md
      *
@@ -150,7 +153,7 @@ object Vehicles {
 
     /** 思骑出行通用配置，尺寸按仪表信息或手动选择，默认横屏。 */
     val THINKER_RIDE = VehicleProfile(
-        id = "thinkerride", brand = "通用仪表", model = "思骑出行通用",
+        id = "thinkerride", brand = GENERIC_BRAND, model = "思骑出行通用",
         video = VideoSpec(1280, 640, 30, 1280 * 640 * 3),
         link = LinkSpec.ThinkerRide(wifiOnly = true), protocol = ProtocolSpec.ThinkerRide(),
         status = VehicleProfile.Status.PORTED_UNTESTED,
@@ -164,7 +167,7 @@ object Vehicles {
      * 画面尺寸以媒体协商为准，这里的 640×352 只是协商前的初值。见 docs/vehicles/easyride.md
      */
     val EASYRIDE = VehicleProfile(
-        id = "easyride", brand = "通用仪表", model = "亿连骑行通用",
+        id = "easyride", brand = GENERIC_BRAND, model = "亿连骑行通用",
         video = VideoSpec(width = 640, height = 352, fps = 30, bitrate = 4_194_304),
         // 亿连骑行列出附近所有有名字的蓝牙设备；这里先认亿连服务 UUID 和常见名字，找不到时用「显示全部」
         link = LinkSpec.EasyConnBle(namePrefixes = listOf("KY")),
@@ -180,7 +183,7 @@ object Vehicles {
      * 640×352 只是握手前虚拟屏的初始尺寸。
      */
     val LEQI = VehicleProfile(
-        id = "leqi", brand = "通用仪表", model = "乐骑机车通用",
+        id = "leqi", brand = GENERIC_BRAND, model = "乐骑机车通用",
         video = VideoSpec(
             width = 640, height = 352, fps = 30, bitrate = 4_000_000,
             h264Profile = VideoSpec.H264Profile.SYSTEM_DEFAULT,

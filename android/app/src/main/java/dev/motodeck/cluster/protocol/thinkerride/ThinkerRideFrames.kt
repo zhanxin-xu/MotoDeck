@@ -146,18 +146,23 @@ object ThinkerRideFrames {
 
     fun productQuery(): ByteArray = byteArrayOf(1, 14, 0, 0, 0, 0)
 
+    /**
+     * 思骑编码器认的 screenShape 编号 → 编码尺寸（思骑 3.7.1；0 也是没有资料时的默认）。
+     * 这是唯一一份编号到尺寸的映射，车辆层的「屏幕形状」按编号引用它。
+     */
+    val SCREEN_SIZES: Map<Int, VideoSize> = linkedMapOf(
+        0 to VideoSize(1280, 640),
+        1 to VideoSize(480, 800),
+        2 to VideoSize(800, 800),
+        3 to VideoSize(800, 640),
+        4 to VideoSize(640, 1284),
+        6 to VideoSize(600, 1024),
+        7 to VideoSize(1024, 600),
+        8 to VideoSize(800, 480),
+    )
+
     /** 仅接受编码器中已知的尺寸，未知值由调用方使用车型配置。 */
-    fun screenSize(shape: Int): VideoSize? = when (shape) {
-        0 -> VideoSize(1280, 640)
-        1 -> VideoSize(480, 800)
-        2 -> VideoSize(800, 800)
-        3 -> VideoSize(800, 640)
-        4 -> VideoSize(640, 1284)
-        6 -> VideoSize(600, 1024)
-        7 -> VideoSize(1024, 600)
-        8 -> VideoSize(800, 480)
-        else -> null
-    }
+    fun screenSize(shape: Int): VideoSize? = SCREEN_SIZES[shape]
 
     /** 思骑在编码输出端丢弃过短或尾部大段补零的 IDR。 */
     fun blankIdr(bytes: ByteArray): Boolean {

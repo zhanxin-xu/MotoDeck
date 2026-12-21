@@ -125,9 +125,10 @@ class DebugCommandReceiver : BroadcastReceiver() {
             "REVOKE_CHECK" -> dev.motodeck.check.RunChecks.revoke(ctx, dev.motodeck.check.RunChecks.Id.valueOf(i.getStringExtra("id") ?: "MIUI_NOTIF_STYLE"), "debug")
             "ONBOARDING_RESET" -> dev.motodeck.ui.Onboarding.reset(ctx)
             "ONBOARDING_DONE" -> dev.motodeck.ui.Onboarding.set(ctx, dev.motodeck.ui.Onboarding.Step.DONE)
-            // 车辆：GARAGE_ADD --es address AA:BB.. --es name KY..（不连接，直接保存，测界面用）；GARAGE_CLEAR 删除全部
+            // 车辆：GARAGE_ADD --es address AA:BB.. --es name KY..（不连接，直接保存，测界面用）[--ei shape 屏幕形状] [--es brand 品牌入口]；GARAGE_CLEAR 删除全部
             "GARAGE_ADD" -> dev.motodeck.garage.Garage.addOrSwitch(i.getStringExtra("vehicle") ?: Vehicles.KOVE_450RR_MAN_ISLAND_1.id,
-                ClusterDevice(i.getStringExtra("address") ?: "00:11:22:33:44:55", i.getStringExtra("name") ?: "KYTEST"))
+                ClusterDevice(i.getStringExtra("address") ?: "00:11:22:33:44:55", i.getStringExtra("name") ?: "KYTEST"),
+                shape = if (i.hasExtra("shape")) i.getIntExtra("shape", 0) else null, catalogBrand = i.getStringExtra("brand"))
             "GARAGE_CLEAR" -> dev.motodeck.garage.Garage.vehicles.value.forEach { dev.motodeck.garage.Garage.delete(it.id) }
             // 模拟投屏中仪表断开（everStreamed=true），检查「仪表已断开 / 重新连接」
             "FAKE_DISCONNECT" -> ProjectionService.debugSetLastEnd(ProjectionService.Companion.LastEnd(Vehicles.KOVE_450RR_MAN_ISLAND_1,

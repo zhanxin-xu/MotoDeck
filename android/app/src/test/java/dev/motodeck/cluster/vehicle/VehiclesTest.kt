@@ -268,7 +268,7 @@ class VehiclesTest {
             val hotspot = id == "kove-525x-2022"
             val saved = dev.motodeck.garage.SavedVehicle(
                 "id", "旧车", Vehicles.currentId(id), if (hotspot) "hotspot:$id" else "ble", "仪表",
-                thinkerShape = Vehicles.legacyShape(id),
+                screenShape = Vehicles.legacyShape(id),
             )
             val profile = checkNotNull(saved.profile)
             assertEquals(Vehicles.THINKER_RIDE.id, profile.id)

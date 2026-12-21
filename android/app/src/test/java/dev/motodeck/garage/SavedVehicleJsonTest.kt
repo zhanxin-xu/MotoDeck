@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 XuZhanXin and MotoDeck contributors
+package dev.motodeck.garage
+
+import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.cluster.vehicle.ProtocolSpec
+import dev.motodeck.cluster.vehicle.Vehicles
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 车辆保存格式必须向后兼容：旧版本存的车读得出来，设置不丢。 */
+class SavedVehicleJsonTest {
+    private fun legacy(extra: String) = JSONObject(
+        """{"id":"v1","name":"我的车","modelId":"thinkerride","deviceAddress":"hotspot:thinkerride","deviceName":"仪表热点","lastConnected":5$extra}""",
+    )
+
+    @Test fun readsPreviewTwelveFormat() {
+        val v = SavedVehicleJson.read(legacy(""","layoutDpi":200,"thinkerShape":8,"thinkerActivated":true,"thinkerFlags":3"""))
+        assertEquals(8, v.screenShape)
+        assertTrue(v.knownActivated)
+        assertEquals(3, v.thinkerFlags)
+        assertEquals(200, v.layoutDpi)
+        assertNull(v.catalogBrand)
+        val profile = checkNotNull(v.profile)
+        assertEquals(800 to 480, profile.video.width to profile.video.height)
+        assertTrue((profile.link as LinkSpec.ThinkerRide).wifiOnly)
+        assertTrue((profile.protocol as ProtocolSpec.ThinkerRide).params.knownActivated)
+    }
+
+    @Test fun readsOldestFormatAndMigratesModels() {
+        val o = JSONObject("""{"id":"v1","name":"800X","modelId":"kove-800x-thinkerride","deviceAddress":"AA:BB","deviceName":"KY"}""")
+        val v = SavedVehicleJson.read(o)
+        assertEquals(Vehicles.THINKER_RIDE.id, v.modelId)
+        assertEquals(6, v.screenShape)
+        assertFalse(v.knownActivated)
+        assertNull(v.layoutDpi)
+        // 没选过形状的旧思骑车：保持 null（车型默认），不写成 0
+        assertNull(SavedVehicleJson.read(legacy("")).screenShape)
+        assertNull(SavedVehicleJson.read(legacy(""","catalogBrand":""""")).catalogBrand)
+    }
+
+    @Test fun newKeysWinAndRoundTrip() {
+        val v = SavedVehicleJson.read(legacy(""","screenShape":7,"thinkerShape":8,"catalogBrand":"凯越","knownActivated":true"""))
+        assertEquals(7, v.screenShape)
+        assertEquals("凯越", v.catalogBrand)
+        val written = SavedVehicleJson.write(v)
+        assertEquals(v, SavedVehicleJson.read(written))
+        // 过渡期也写旧键，装回旧版本不丢形状和激活记录
+        assertEquals(7, written.getInt("thinkerShape"))
+        assertTrue(written.getBoolean("thinkerActivated"))
+        val plain = SavedVehicleJson.write(SavedVehicle("v2", "车", "easyride", "AA:BB", "KY"))
+        assertFalse(plain.has("screenShape") || plain.has("catalogBrand") || plain.has("knownActivated") || plain.has("thinkerShape"))
+    }
+
+    @Test fun bindingKeepsOnlySealedNetworkAndUpdatesDevice() {
+        val v = SavedVehicle("v1", "车", "thinkerride", "hotspot:thinkerride", "仪表热点", screenShape = 6, catalogBrand = "凯越")
+        val rebound = v.boundTo(dev.motodeck.cluster.link.ClusterDevice("AA:BB", "TR123", thinkerFlags = 2))
+        assertEquals("AA:BB" to "TR123", rebound.deviceAddress to rebound.deviceName)
+        assertEquals(2, rebound.thinkerFlags)
+        assertNull(rebound.thinkerNetwork)
+        assertEquals(6 to "凯越", rebound.screenShape to rebound.catalogBrand)
+        assertFalse((checkNotNull(rebound.profile).link as LinkSpec.ThinkerRide).wifiOnly)
+    }
+}

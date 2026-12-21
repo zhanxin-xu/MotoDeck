@@ -16,8 +16,9 @@
 | `link.label` | 连接方式（`LinkSpec`） | 选车型列表副标题里的连接方式，如「蓝牙 + Wi‑Fi 直连」 | 由连接方式给出，同一种连接的车共用 |
 | `link.prepareHint` | 连接方式（`LinkSpec`） | 连接页、仪表已断开时告诉用户在仪表上做什么 | 同上 |
 | `layoutDpi` | `VehicleProfile` | 见上：自动 dpi 不合适时手动指定 | 自动算 |
+| `screenShapes` | `VehicleProfile`（由协议族决定，数据在 `ScreenShapes.kt`） | 仪表不报尺寸时，连接前和车辆设置里的「屏幕形状」选项：编号、尺寸、名称、各形状的已知车型（品牌、车型、来源、可信度）。目前只有思骑 | null：协商时会报尺寸，不显示形状选择 |
 
-用户保存的车辆（`garage/Garage.kt`）只存名称、车型 id、绑定的仪表（蓝牙地址或 Wi‑Fi 直连设备地址 + 名称；热点方式是按车型的固定值）和用户在「显示大小」里调的 dpi；其余都从车型配置读，车型配置更新后已保存的车跟着变。
+用户保存的车辆（`garage/Garage.kt`）只存名称、车型 id、绑定的仪表（蓝牙地址或 Wi‑Fi 直连设备地址 + 名称；热点方式是按车型的固定值）、用户在「显示大小」里调的 dpi、选的屏幕形状编号（`screenShape`）、建车时的品牌入口（`catalogBrand`，「通用仪表」为空）和是否确认过仪表已激活（`knownActivated`）；其余都从车型配置读，车型配置更新后已保存的车跟着变。保存格式向后兼容，读写集中在 `SavedVehicleJson`，由 `SavedVehicleJsonTest` 检查。
 
 亿连 Wi‑Fi 族（仪表自己开 Wi‑Fi 的亿连车型）共用的连接方式、协议方言和逐项来源见 [easyconn-family.md](easyconn-family.md)；
 台铃 / 极核（PXC 厂商自家 App 分支）见 [pxc-vendor-family.md](pxc-vendor-family.md)；

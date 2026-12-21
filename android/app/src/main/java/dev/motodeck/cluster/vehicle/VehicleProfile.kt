@@ -8,7 +8,6 @@ import dev.motodeck.cluster.protocol.pxc.PxcVendorVariant
 import dev.motodeck.cluster.protocol.shouqu.ShouquParams
 import dev.motodeck.cluster.protocol.ninebot.NinebotParams
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideParams
-import dev.motodeck.cluster.protocol.thinkerride.ThinkerRideFrames
 import dev.motodeck.cluster.protocol.yunmo.YunmoParams
 import dev.motodeck.cluster.protocol.kovetcp.KoveTcpParams
 import dev.motodeck.cluster.protocol.leqi.LeqiParams
@@ -42,21 +41,29 @@ data class VehicleProfile(
 ) {
     val title get() = "$brand $model"
 
-    /** 用户选定的尺寸优先于仪表提示。自动时保留车型默认值。 */
-    fun withThinkerScreen(shape: Int?): VehicleProfile {
-        val thinker = protocol as? ProtocolSpec.ThinkerRide ?: return this
-        val chosen = shape?.let(ThinkerRideFrames::screenSize) ?: return this
-        return copy(
-            video = video.copy(width = chosen.width, height = chosen.height, bitrate = chosen.width * chosen.height * 3),
-            protocol = thinker.copy(params = thinker.params.copy(manualScreen = shape)),
-        )
+    /** 仪表不报尺寸、要用户选的屏幕形状；协商时会报尺寸的协议为 null（界面据此决定显不显示形状选择）。 */
+    val screenShapes: ScreenShapeOptions? get() = when (protocol) {
+        is ProtocolSpec.ThinkerRide -> ScreenShapes.THINKER_RIDE
+        else -> null
     }
 
-    /** 思骑：这台车在本机记过「已激活」时，连接不等版本和激活结果（见 ThinkerRideSession）。 */
-    fun withThinkerActivated(known: Boolean): VehicleProfile {
-        val thinker = protocol as? ProtocolSpec.ThinkerRide ?: return this
+    /** 用户选定的形状优先于车型默认尺寸；没选过（null）、不认得或协议不需要选时保持原样。 */
+    fun withScreenShape(code: Int?): VehicleProfile {
+        val shape = screenShapes?.byCode(code) ?: return this
+        val chosen = when (protocol) {
+            is ProtocolSpec.ThinkerRide -> protocol.copy(params = protocol.params.copy(manualScreen = shape.code))
+            else -> protocol
+        }
+        return copy(video = video.copy(width = shape.width, height = shape.height, bitrate = shape.width * shape.height * 3), protocol = chosen)
+    }
+
+    /** 这台车在本机记过「仪表确认过激活」时，连接不等版本和激活结果（目前只有思骑需要，见 ThinkerRideSession）。 */
+    fun withKnownActivated(known: Boolean): VehicleProfile {
         if (!known) return this
-        return copy(protocol = thinker.copy(params = thinker.params.copy(knownActivated = true)))
+        return when (protocol) {
+            is ProtocolSpec.ThinkerRide -> copy(protocol = protocol.copy(params = protocol.params.copy(knownActivated = true)))
+            else -> this
+        }
     }
 
     /** 还没实车验证的车型在列表里标「实验」。 */
