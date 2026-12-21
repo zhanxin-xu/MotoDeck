@@ -46,6 +46,8 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
     private var client: IBinder? = null
     private var clientDeath: IBinder.DeathRecipient? = null
     private val startedAt = SystemClock.elapsedRealtime()
+    /** 虚拟设备（白皮书 6.1）：屏先建在它上面，锁屏时不随手机休眠；建不成退回普通虚拟屏。 */
+    private val virtualDevice = VirtualDeviceHost(context, DaemonMain.appPackage)
     /** 代理输入（白皮书 6.3）。只处理本守护进程建的屏。 */
     private val textFields = TextFieldBridge(DaemonMain.appPackage) { id -> synchronized(this) { id in displays } }
 
@@ -105,16 +107,20 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
     override fun createDisplay(name: String?, width: Int, height: Int, densityDpi: Int, surface: Surface?): Int {
         require(width in 64..8192 && height in 64..8192 && densityDpi in MIN_DPI..1000) { "bad size ${width}x$height/$densityDpi" }
         require(displays.size < MAX_DISPLAYS) { "too many displays" }
-        val vd = displayManager.createVirtualDisplay(
-            "motodeck-" + (name ?: "display").take(32), width, height, densityDpi, surface, DISPLAY_FLAGS
-        )
+        val displayName = "motodeck-" + (name ?: "display").take(32)
+        // Android 17 起一律先走虚拟设备，失败（没有配对、系统不支持、任何异常）自动退回普通虚拟屏，不加开关；16 及以下直接建普通虚拟屏
+        val viaDevice = if (!VirtualDeviceHost.enabled) null else
+            runCatching { virtualDevice.createDisplay(displayName, width, height, densityDpi, surface, DISPLAY_FLAGS) }
+                .onFailure { Dlog.i("虚拟设备建屏失败，退回普通虚拟屏：$it") }
+                .getOrNull()
+        val vd = viaDevice ?: displayManager.createVirtualDisplay(displayName, width, height, densityDpi, surface, DISPLAY_FLAGS)
         val id = vd.display.displayId
         displays[id] = vd
         // 输入法弹在手机主屏：仪表上不出现键盘，虚拟屏分辨率也不用迁就键盘（白皮书 6.3）。
         // 预览里的输入由代理输入接管（TextFieldBridge）；保持 FALLBACK 而不是 HIDE：代理写字时焦点会短暂落到虚拟屏，
         // HIDE 会让系统立刻收起 MotoDeck 的键盘，FALLBACK 下实测键盘不收、不闪
         runCatching { applyImePolicy(id, 1 /* DISPLAY_IME_POLICY_FALLBACK_DISPLAY */) }.onFailure { Dlog.i("setDisplayImePolicy 失败: $it") }
-        Dlog.i("建屏 id=$id ${width}x$height/$densityDpi flags=0x${Integer.toHexString(vd.display.flags)} surface=${surface != null}")
+        Dlog.i("建屏（${if (viaDevice != null) "虚拟设备" else "普通虚拟屏"}）id=$id ${width}x$height/$densityDpi flags=0x${Integer.toHexString(vd.display.flags)} surface=${surface != null}")
         return id
     }
 
@@ -136,6 +142,7 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
         own(displayId).release()
         displays.remove(displayId)
         Dlog.i("释放屏 $displayId")
+        virtualDevice.onDisplayReleased(displayId)
     }
 
     private fun own(displayId: Int): VirtualDisplay =
@@ -264,11 +271,21 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
     }
 
     fun releaseEverything() {
-        val vds: List<VirtualDisplay>
-        synchronized(this) { vds = displays.values.toList(); displays.clear() }
-        vds.forEach { runCatching { it.release() } }
-        if (vds.isNotEmpty()) Dlog.i("已释放 ${vds.size} 块屏")
+        synchronized(this) {
+            val vds = displays.values.toList()
+            displays.clear()
+            vds.forEach { runCatching { it.release() } }
+            if (vds.isNotEmpty()) Dlog.i("已释放 ${vds.size} 块屏")
+            // 屏都放掉之后再关虚拟设备、删配对
+            runCatching { virtualDevice.releaseAll() }.onFailure { Dlog.i("关闭虚拟设备失败：$it") }
+        }
         textFields.stop()
+    }
+
+    /** 守护进程启动时清掉上次异常退出留下的配对。 */
+    @Synchronized
+    fun removeStaleVirtualDevice() {
+        runCatching { virtualDevice.removeStaleAssociation() }.onFailure { Dlog.i("清理旧配对失败：$it") }
     }
 
     @Synchronized

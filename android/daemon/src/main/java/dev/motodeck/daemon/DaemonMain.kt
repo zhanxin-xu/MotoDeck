@@ -46,6 +46,7 @@ object DaemonMain {
         Workarounds.apply()
         context = FakeContext(Workarounds.systemContext())
         service = DaemonService(appUid, context)
+        service.removeStaleVirtualDevice()
 
         Thread(::watch, "app-watcher").apply { isDaemon = true }.start()
         Looper.loop()
