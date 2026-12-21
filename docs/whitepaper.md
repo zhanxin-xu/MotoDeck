@@ -163,7 +163,7 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
 - 建不成配对、系统没有 virtualdevice 服务、反射失败；
 - 系统给设备上的屏加了 `ROTATES_WITH_CONTENT`：AOSP 的 14、15（`consistentDisplayFlags` 关闭时）会强加这一位，与上面「不加」冲突，14 的 Display 上还看不到这一位。17 按源码不会再加，这条检查只是防厂商系统改动的保险：看到就释放并退回。
 
-实测（小米 17 Pro，HyperOS 4）：屏进自己的显示组和电源组；锁屏约 5.5 分钟虚拟屏没有休眠令牌、高德导航持续刷新；触摸、改尺寸、破局、代理输入照旧；停止投屏和 App 被杀后屏、设备、配对都清掉。PixelOS 17 待报告人验证。见[验证记录](validation/vdm-virtual-device-display.md)。
+实测（小米 17 Pro，HyperOS 4）：屏进自己的显示组和电源组；锁屏约 5.5 分钟虚拟屏没有休眠令牌、高德导航持续刷新；触摸、改尺寸、破局、代理输入照旧；停止投屏和 App 被杀后屏、设备、配对都清掉；守护进程被强杀后，下次启动会删掉留下的配对和角色。PixelOS 17 待报告人验证。见[验证记录](validation/vdm-virtual-device-display.md)。
 
 参考：思路来自 NectarLink [#365](https://github.com/thtbee/nectarlink/pull/365)（GPL-3.0-or-later）及同一作者的 Scrcpy Launcher；MotoDeck 按 AOSP 接口独立实现，未复制其代码。
 
@@ -568,7 +568,7 @@ HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck �
 3. **依赖隐藏 API**：`DisplayManager` 私有构造、`InputManagerGlobal`、`IWindowManager` 等可能随系统版本变化，需要按版本适配（scrcpy 的经验可参考）。
 4. **厂商策略可能收紧**：厂商可能限制 shell 建屏、启动 App 或无线调试。
 5. **小尺寸仪表的布局**：手机版高德在最短边小于约 686dp 的屏上只有竖屏布局；为了横屏，小分辨率仪表上字会很小（450RR 约 78dpi）。
-6. **虚拟设备建屏的副作用**（6.1）：投屏期间 shell 持有一个 CDM 应用串流配对和对应角色，停止投屏即删除；守护进程被强杀时配对会留到下次启动才清。只在 Android 17 及以上启用；17 上只在小米 HyperOS 4 一台实测过，PixelOS 等其他 17 系统待验证，出问题时会自动退回普通虚拟屏（也就回到锁屏可能黑屏的老问题）。
+6. **虚拟设备建屏的副作用**（6.1）：投屏期间 shell 持有一个 CDM 应用串流配对和对应角色，停止投屏即删除；守护进程被强杀时配对会留到下次启动才清（已实测）。只在 Android 17 及以上启用；17 上只在小米 HyperOS 4 一台实测过，PixelOS 等其他 17 系统待验证，出问题时会自动退回普通虚拟屏（也就回到锁屏可能黑屏的老问题）。
 
 ## 15. 许可与来源
 

@@ -88,3 +88,18 @@
 ## 6. 其他
 
 - debug 版重装后 App 显示「还没有配对」：`files/` 里原来没有 `adbkey.enc`，重装后新生成；之前是否配过对、为什么丢，没查。正式版不受影响。
+
+## 7. 追加：守护进程强杀后重启（同日 13:48）
+
+补测第 5 节标「未测」的一项。设备、系统和被测提交不变（手机上仍是 11:46 安装的 `c6915ac` 构建）；守护进程从电脑上按 `Protocol.launchCommand` 拉起，同第 2 节。
+
+| 步骤 | 结果 |
+|---|---|
+| 投屏（`PROJECT`） | ✅ 「建屏（虚拟设备）」屏 344，虚拟设备 deviceId=3、配对 id=4，shell 持有 `COMPANION_DEVICE_APP_STREAMING` 角色 |
+| `kill -9` 守护进程 | 系统随 Binder 死亡关掉了虚拟设备和屏（`dumpsys virtualdevice` 0 个设备，`motodeck-main` 屏 0 块），App 记「守护进程已退出」；**配对 id=4 和 shell 的串流角色留下了**，就是要清的残留 |
+| 重新拉起守护进程 | ✅ 启动后 0.3 秒记「已删除上次留下的虚拟设备配对 id=4」；`cmd companiondevice list 0` 无配对，角色持有者为空；守护进程没被连带杀掉，随后正常给 App 发 Binder、握手 |
+| 清理后再投屏、停止 | ✅ 新建虚拟设备 deviceId=4、配对 id=5，屏 345 flags=0xe88；`UNPROJECT` 后「已关闭虚拟设备并删除配对」，配对 0 个、角色为空、虚拟设备 0 个、`motodeck-main` 屏 0 块 |
+
+另：第一次 `PROJECT` 广播比守护进程送达 Binder 早约 0.2 秒，App 报「守护进程未运行」，是测试脚本时序问题，等握手后重发即正常。
+
+测完：force-stop 高德，停掉本次拉起的 debug 守护进程，复查配对 0 个。
