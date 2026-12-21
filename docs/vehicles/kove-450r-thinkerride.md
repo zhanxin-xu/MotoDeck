@@ -2,6 +2,8 @@
 
 > **历史配置，已从列表撤下。** 请改选[思骑出行通用（实验）](thinkerride.md)。以下保留旧版参数与测试来源，现行流程见[协议说明](thinkerride-family.md)。
 
+> **更正（2026-12-21）**：目前没有证据表明有用思骑仪表的凯越 450R。CarWithin 的 `KOVE_450R` 很可能指的是 450 Rally（450 Rally 用 1280×640 实车出画有开源项目佐证，见 [thinkerride.md「屏幕形状」](thinkerride.md#屏幕形状)）；国内 24 款 450R 用的是亿连仪表（[kove-450r-2024.md](kove-450r-2024.md)）。旧车型编号 `kove-450r-thinkerride` 只用来迁移旧车辆，形状选择的已知车型里不列 450R。下文保留原样。
+
 - 车辆配置：`Vehicles.KOVE_450R`（id `kove-450r-thinkerride`）
 - 协议族：ThinkerRide（TCP 推送 + 蓝牙配对）；连接方式：手机先连上仪表热点，连接页扫描并记住仪表蓝牙
 - 来源：CarWithin（xmz28，AGPL-3.0）上游 `4e2ebf2` + #271~#280 的 `InstrumentOutput.kt` 中 `KOVE_450R`（标题「凯越 450R（曼岛一代）（实验）」）、`StreamProfile.kove450R()`；CarWithin 的 ThinkerRide 实现移植自 MOTO-HUB（`16b14b8`，Copyright (C) 2026 Vincenzo Buonomano and the MOTO-HUB contributors，AGPL-3.0）
