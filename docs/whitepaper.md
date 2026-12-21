@@ -144,6 +144,25 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
 - `OWN_FOCUS`（Android 14+）让虚拟屏拥有独立焦点，在仪表上打字不会被手机主屏抢走输入法。
 - `DESTROY_CONTENT_ON_REMOVAL`：销毁虚拟屏时，上面的 Activity 一起销毁，而不是跑到手机主屏上。
 
+#### 建在虚拟设备上（锁屏续投）
+
+[issue #13](https://github.com/zhanxin-xu/MotoDeck/issues/13)：PixelOS 17（一加 Ace 3）上手机锁屏后仪表黑屏，亮屏不解锁就恢复；同一版本在 LineageOS 21（Android 14）、小米 HyperOS 4（Android 17）上正常。报告人的诊断是锁屏时虚拟屏本身仍是 ON，但屏或上面的应用随锁屏 / 息屏的休眠信号进入 sleeping。社区资料（NectarLink 等）指向 Android 17 的 `separate_timeouts` 改动：普通虚拟屏归到默认电源组，跟手机一起睡。
+
+做法（`daemon/VirtualDeviceHost.kt`）：Android 14 起**一律先**通过 VirtualDeviceManager 建一个虚拟设备，再在它上面建屏；任何一步失败就自动退回上面的普通虚拟屏。不加开关，不按机型切换。
+
+1. 以 shell 身份建 CDM 配对：`cmd companiondevice associate <用户> com.android.shell <地址> android.app.role.COMPANION_DEVICE_APP_STREAMING`（参数数组执行）。地址是 MotoDeck 自己的本地管理地址，正式版 `02:00:00:4d:44:01`、debug 版 `…:02`，两个版本的守护进程互不删对方的配对，也不会删到别的工具的。小米 17 Pro 上 `help` 写的是 `--mac-address` 选项格式，实际实现仍按位置参数解析，所以先用位置参数，查不到配对再试选项格式。
+2. 隐藏构造函数 `VirtualDeviceManager(IVirtualDeviceManager, Context)` 传 FakeContext（同 DisplayManager 的做法），`VirtualDeviceParams.Builder().setLockState(LOCK_STATE_ALWAYS_UNLOCKED)`，`createVirtualDevice(配对 id, params)`。息屏超时、变暗时长不设，默认 0 表示设备上的屏不因无操作息屏。
+3. 用虚拟设备的 `createVirtualDisplay(VirtualDisplayConfig, …)` 建屏，名字仍是 `motodeck-…`。标记同上，只去掉 `OWN_DISPLAY_GROUP`：带了它屏会自成一组，不进虚拟设备的显示组；`TRUSTED` 必须留，系统只把受信任的屏放进设备显示组。
+4. 建好后系统会把这块屏的输入法策略设成 LOCAL，守护进程随后照旧改回 FALLBACK（6.3）。
+5. 最后一块屏释放后先关虚拟设备、再删配对；守护进程启动时删掉上次异常退出留下的本版本配对（虚拟设备本身随旧进程的 Binder 死亡已被系统关闭）。
+
+退回的情况，日志会写「虚拟设备建屏失败，退回普通虚拟屏：原因」：
+
+- 建不成配对、系统没有 virtualdevice 服务、反射失败；
+- Android 14 及 15（`consistentDisplayFlags` 关闭时）系统会给虚拟设备的屏**强加** `ROTATES_WITH_CONTENT`，与上面「不加」冲突。15 起 Display 上能看到这一位，看到就释放并退回；**14 上看不到这一位，无法检测**，Android 14 手机上投屏会不会随高德请求竖屏而转 90° 还没验证（见第 14 节风险）。
+
+参考：思路来自 NectarLink [#365](https://github.com/thtbee/nectarlink/pull/365)（GPL-3.0-or-later）及同一作者的 Scrcpy Launcher；MotoDeck 按 AOSP 接口独立实现，未复制其代码。
+
 ### 6.2 横屏铺满
 
 手机版高德固定竖屏，在横屏虚拟屏上默认是竖条加左右黑边（letterbox）。实测有效的组合：
@@ -545,12 +564,14 @@ HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck �
 3. **依赖隐藏 API**：`DisplayManager` 私有构造、`InputManagerGlobal`、`IWindowManager` 等可能随系统版本变化，需要按版本适配（scrcpy 的经验可参考）。
 4. **厂商策略可能收紧**：厂商可能限制 shell 建屏、启动 App 或无线调试。
 5. **小尺寸仪表的布局**：手机版高德在最短边小于约 686dp 的屏上只有竖屏布局；为了横屏，小分辨率仪表上字会很小（450RR 约 78dpi）。
+6. **虚拟设备建屏的副作用**（6.1）：投屏期间 shell 持有一个 CDM 应用串流配对和对应角色，停止投屏即删除；守护进程被强杀时配对会留到下次启动才清。Android 14 上系统强加的 `ROTATES_WITH_CONTENT` 检测不到，可能让竖屏应用把输出转 90°，尚未在 Android 14 手机上验证；若出问题，可把虚拟设备的最低版本（`VirtualDeviceHost.MIN_SDK`）抬到 35。
 
 ## 15. 许可与来源
 
 - MotoDeck 按 **AGPL-3.0-only** 分发，见 [LICENSE](../LICENSE)。
 - M2 起引入了 CarWithin（Copyright © 2026 xmz28，AGPL-3.0-only）中凯越 450RR 曼岛一代这条路径的连接、协议与编码代码，在 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 逐个文件登记来源；之后引入更多文件时同样登记。
 - 守护进程的上下文初始化方式参考了 scrcpy（Apache-2.0）。
+- 守护进程把虚拟屏建在虚拟设备上的思路参考了 NectarLink [#365](https://github.com/thtbee/nectarlink/pull/365) 和同一作者的 Scrcpy Launcher（GPL-3.0-or-later），只借鉴做法，代码按 AOSP 接口独立编写。
 - MotoDeck 与 CarWithin、scrcpy、Shizuku 及各手机、车辆厂商均无官方关联。
 
 ## 附：发布与签名
