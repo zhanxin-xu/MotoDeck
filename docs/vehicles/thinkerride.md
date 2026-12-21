@@ -31,16 +31,20 @@
 
 思骑仪表不告诉手机屏幕尺寸，连接前要选和仪表屏幕一样的形状。每个选项显示比例示意、编码尺寸和已知车型。从品牌入口（如「凯越」）添加的车先只列这个品牌车型用到的形状（再加上默认和当前选中的），每个形状下只写这个品牌的车型，其余形状点「我的车不在上面？显示全部 8 种尺寸」再看；这个品牌还没有资料时直接列全部。从「通用仪表」添加的车和旧车辆列全部形状，车型带品牌名。不确定时先用默认的 1280×640，画面变形或方向不对再换。
 
-已知车型（数据在 `cluster/vehicle/ScreenShapes.kt`，加车型只改那里；目前都未经 MotoDeck 实车确认）：
+已知车型（数据在 `cluster/vehicle/ScreenShapes.kt`，加车型只改那里）。只收能落到具体档位的车型。尺寸是手机在视频头里声明的编码尺寸，仪表自己缩放，不一定等于面板分辨率。目前都还没用 MotoDeck 实车确认：
 
 | 品牌 | 车型 | 形状 | 来源 | 可信度 |
 |---|---|---|---|---|
-| 凯越 | 450R（思骑仪表） | 1280×640 | CarWithin 车型配置（上游 4e2ebf2） | 参考资料 |
-| 凯越 | 450 Rally | 1280×640 | CarWithin 车型配置（上游 4e2ebf2） | 参考资料 |
-| 凯越 | 800X（海外版） | 600×1024 | CarWithin 车型配置（上游 4e2ebf2） | 参考资料 |
-| 凯越 | 525X 22 款 | 800×480 | 车主反馈（issue #11），照片估算整屏约 5∶3 | 车主反馈 |
+| 凯越 | 450 Rally（2022–2026，5 寸横屏 TFT） | 0 · 1280×640 | [goranche/kove-dash](https://github.com/goranche/kove-dash)（2022 款、固件 SV=3.0.4）按此尺寸实车出画，[MOTO-HUB](https://github.com/vincenzobpt/MOTO-HUB) 同；[西班牙进口商 2026 规格表](https://kovemotor.es/wp-content/uploads/2026/02/KOVE-Ficha-Tecnica-450-Rally-2026.pdf)写 5″ TFT、可选 ThinkerRide | 开源项目实测 |
+| 凯越 | 800X（海外版 23–25 款 Rally / Pro / Adventure，7 寸竖屏） | 6 · 600×1024 | [MapaX/KoveMirror](https://github.com/MapaX/KoveMirror)、[nakturk/kovemirror](https://github.com/nakturk/kovemirror)、[Hatles/dashlink-kove](https://github.com/Hatles/dashlink-kove) 按此尺寸实车出画；官方参数 7″ 竖屏。思骑出行给 800X 的形状编号没有证实（逆向里竖屏大布局挂在编号 4），这里只按尺寸 | 开源项目实测 |
+| 凯越 | 525X 22 款 | 8 · 800×480 | 车主反馈（issue #11，[验证记录](../validation/kove-525x-2022-thinkerride.md)） | 车主反馈 |
+| 凯越 | 321RR 刀锋版 / 321RR‑S | 8 · 800×480 | 哈罗摩托实拍称刀锋版与 525X 用相同的互联 TFT | 推断 |
 
-可信度：「实车确认」= 用 MotoDeck 实车投屏确认过；「车主反馈」= 车主描述或照片估算；「参考资料」= 其他项目的配置或公开资料。23 款 525X 没有资料，不按 22 款推断。
+可信度：「MotoDeck 实测」= 用 MotoDeck 实车投屏确认过；「开源项目实测」= 其他开源投屏项目按这个尺寸在实车上出过画面；「车主反馈」= 车主描述或照片估算；「推断」= 没有实测，由同款仪表等间接资料推断。界面上每个车型后面都写可信度，「推断」也照样列出，方便同款车主先试，页面底部说明各标注的含义。
+
+没有档位证据、不列入的：凯越 450R（思骑版没有证据，国内 24 款是亿连仪表）、525X 23 款（说法冲突）、510F / 510X、高金索尔 1000、力帆引力、天鹰 TT150、新世纪火牙 400、春风 250NK。
+
+留边参考（本版不做，见 issue #11）：800X 的 600×1024 画面上下有仪表自绘的条，[dashlink-kove](https://github.com/Hatles/dashlink-kove) 给上 115、下 91 像素，MOTO-HUB 建议约上 90、下 110。
 
 ## 返回和切换方式
 

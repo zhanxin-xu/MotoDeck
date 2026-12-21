@@ -99,12 +99,25 @@ internal fun ScreenShapePicker(
         if (!showAll && featured.size < options.shapes.size) {
             Link("我的车不在上面？显示全部 ${options.shapes.size} 种尺寸") { showAll = true }
         }
-        Text("车型资料来自车主反馈和公开资料，标「${ShapeConfidence.VERIFIED.label}」的才经过实车验证。$footnote", fontSize = 12.sp, lineHeight = 18.sp, color = Moto.TextDim)
+        Text(confidenceNote(options) + footnote, fontSize = 12.sp, lineHeight = 18.sp, color = Moto.TextDim)
         Spacer(Modifier.height(8.dp))
     }
 }
 
-/** 「450R（思骑仪表）、450 Rally · 参考资料」：同一可信度的车型放一起，可信度写在后面。 */
+/** 页面底部解释车型后面的可信度标注；只说列表里实际出现的几种。 */
+private fun confidenceNote(options: ScreenShapeOptions): String {
+    val used = options.models.map { it.confidence }.toSet()
+    if (used.isEmpty()) return ""
+    val parts = listOfNotNull(
+        "「${ShapeConfidence.PROJECT_TESTED.label}」指其他开源投屏项目在实车上按这个尺寸出过画面".takeIf { ShapeConfidence.PROJECT_TESTED in used },
+        "「${ShapeConfidence.OWNER_REPORT.label}」来自车主描述".takeIf { ShapeConfidence.OWNER_REPORT in used },
+        "「${ShapeConfidence.INFERRED.label}」没有实测".takeIf { ShapeConfidence.INFERRED in used },
+    )
+    val unverified = if (ShapeConfidence.VERIFIED !in used) "，都还没用 MotoDeck 实车确认" else ""
+    return parts.joinToString("；") + unverified + "。"
+}
+
+/** 「450 Rally、800X（海外版） · 开源项目实测」：同一可信度的车型放一起，可信度写在后面。 */
 private fun List<KnownModel>.label(showBrand: Boolean) = groupBy { it.confidence }.entries.joinToString("；") { (confidence, models) ->
     models.joinToString("、") { if (showBrand) it.title else it.model } + " · ${confidence.label}"
 }

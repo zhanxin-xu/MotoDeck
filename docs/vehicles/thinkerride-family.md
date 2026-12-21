@@ -55,16 +55,18 @@
 
 思骑的屏幕形态来自它服务器上的设备资料，控制通道里没有。MotoDeck 不访问厂商后台，改为连接前让用户选「屏幕形状」：添加车辆时第一步选，之后在「车辆设置 → 屏幕形状」或「切换连接方式」页修改，下次连接生效。没选过的车（旧车辆）按 1280×640。
 
-| screenShape | 编码尺寸 | 界面名称 |
-|---|---|---|
-| 0 或默认 | 1280×640 | 横长 2∶1 |
-| 7 | 1024×600 | 横屏 约 17∶10 |
-| 8 | 800×480 | 横屏 5∶3 |
-| 3 | 800×640 | 横屏 5∶4 |
-| 2 | 800×800 | 方形 1∶1 |
-| 1 | 480×800 | 竖屏 3∶5 |
-| 6 | 600×1024 | 竖屏 约 10∶17 |
-| 4 | 640×1284 | 竖长 1∶2 |
+| screenShape | 编码尺寸 | 界面名称 | 思骑出行里的判断方法（逆向） |
+|---|---|---|---|
+| 0（5 同）或默认 | 1280×640 | 横长 2∶1 | 默认 |
+| 7 | 1024×600 | 横屏 约 17∶10 | `isHorizontalScreenBigTaiLin` |
+| 8 | 800×480 | 横屏 5∶3 | `isHorizontalScreen480PTaiLin` |
+| 3 | 800×640 | 横屏 5∶4 | `isPingPongScreen` |
+| 2 | 800×800 | 方形 / 圆屏 1∶1 | `isCircle` |
+| 1 | 480×800 | 竖屏 3∶5 | `isVerticalScreen` |
+| 6 | 600×1024 | 竖屏 约 10∶17 | `isVerticalScreenBigTaiLin` |
+| 4 | 640×1284 | 竖长 1∶2 | `isVerticalScreenBig` |
+
+编码尺寸是手机在视频头里声明的尺寸，仪表自己缩放，不一定等于面板分辨率。方法名来自 [goranche/kove-dash](https://github.com/goranche/kove-dash) 的逆向报告（`docs/re/_re_report_projection_encoder.md`），只作命名参考。
 
 分层：编号到尺寸只有协议层一份（`ThinkerRideFrames.SCREEN_SIZES`），会话只拿最终尺寸和 `manualScreen`，不知道品牌和车型。车辆层（`cluster/vehicle/ScreenShapes.kt`）按编号引用它，加上名称、显示顺序和已知车型，由 `VehicleProfile.screenShapes` 对外提供；会在协商时报尺寸的协议返回 null，界面据此决定显不显示形状选择。每个形状下列出的已知车型、来源和可信度见[使用说明](thinkerride.md#屏幕形状)。
 

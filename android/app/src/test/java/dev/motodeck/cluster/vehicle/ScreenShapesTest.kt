@@ -41,7 +41,7 @@ class ScreenShapesTest {
         val options = ScreenShapeOptions(
             shapes = thinker.shapes, defaultCode = 0,
             models = listOf(
-                KnownModel("凯越", "A", 0, "测试", ShapeConfidence.REFERENCE),
+                KnownModel("凯越", "A", 0, "测试", ShapeConfidence.INFERRED),
                 KnownModel("凯越", "B", 8, "测试", ShapeConfidence.OWNER_REPORT),
                 KnownModel("高金", "C", 0, "测试", ShapeConfidence.VERIFIED),
             ),
@@ -59,9 +59,9 @@ class ScreenShapesTest {
         val options = ScreenShapeOptions(
             shapes = thinker.shapes, defaultCode = 0,
             models = listOf(
-                KnownModel("凯越", "A", 8, "测试", ShapeConfidence.REFERENCE),
-                KnownModel("凯越", "B", 6, "测试", ShapeConfidence.REFERENCE),
-                KnownModel("高金", "C", 2, "测试", ShapeConfidence.REFERENCE),
+                KnownModel("凯越", "A", 8, "测试", ShapeConfidence.INFERRED),
+                KnownModel("凯越", "B", 6, "测试", ShapeConfidence.INFERRED),
+                KnownModel("高金", "C", 2, "测试", ShapeConfidence.INFERRED),
             ),
         )
         assertEquals(listOf(0, 8, 6), options.featured("凯越", null).map { it.code })
@@ -79,8 +79,12 @@ class ScreenShapesTest {
             assertNotNull(m.title, thinker.byCode(m.shape))
             assertTrue(m.source.isNotBlank())
         }
-        assertEquals(8, thinker.models.single { it.model == "525X 22 款" }.shape)
+        assertEquals(0, thinker.models.single { it.model == "450 Rally" }.shape)
         assertEquals(6, thinker.models.single { it.model == "800X（海外版）" }.shape)
+        assertEquals(8, thinker.models.single { it.model == "525X 22 款" }.shape)
+        assertEquals(ShapeConfidence.INFERRED, thinker.models.single { it.model.startsWith("321RR") }.confidence)
+        // 没有档位证据的不收：450R（思骑版）、525X 23 款等
+        assertTrue(thinker.models.none { it.model.startsWith("450R") || "23 款" in it.model })
     }
 
     @Test fun genericEntriesRecordNoBrand() {
