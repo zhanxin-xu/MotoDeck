@@ -99,7 +99,7 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 | `releaseDisplay` | displayId | — |
 | `startActivity` | displayId、组件名 | `am start` 的输出；只能启动到本 App 建的屏上。应用正在手机上时，系统会把整个任务移到虚拟屏（「放回仪表」就是再调一次） |
 | `getTopActivity` | displayId（本 App 建的屏或 0） | 该屏最上面可见任务的顶层 Activity，没有时为空串；反射 `IActivityTaskManager.getAllRootTaskInfosOnDisplay`，失败时解析 `am stack list`。App 每 2 秒查一次，判断应用是否被移到手机上或已退出。协议版本 4 起提供 |
-| `isDisplayLetterboxed` | displayId | 解析 `dumpsys activity activities` 判断指定屏最顶层 Activity 是否处于竖屏 letterbox（`areBoundsLetterboxed=true`），用于触发横屏破局脉冲（6.2）。协议版本 5 起提供 |
+| `isDisplayLetterboxed` | displayId | 解析 `dumpsys activity activities` 判断指定屏最顶层 Activity 是否处于竖屏 letterbox（`areBoundsLetterboxed=true` 且窗口不是横的），用于触发横屏破局脉冲（6.2）。协议版本 5 起提供 |
 | `injectMotion` / `injectKey` | displayId、`MotionEvent` / `KeyEvent` | 是否成功；只能注入到本 App 建的屏上 |
 | `setLandscapeCompat` | 包名、开 / 关 | 只操作 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 这一个兼容开关（6.2）。开：已开着就什么都不做，否则打开（仅这一次会结束该应用）；关 = reset 回默认（会结束该应用）。协议版本 3 起开关长期保持 |
 | `setImePolicy` | 屏 id、策略（0 虚拟屏 / 1 手机主屏 / 2 不显示） | 输入法显示在哪（6.3）；建屏时默认 1。协议版本 2 起提供 |
@@ -128,7 +128,7 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 
 **2026-12-10 起：虚拟屏先按手机 dpi 渲染，再由 GPU 缩放到仪表分辨率**（`session.GlScaler`）：守护进程把虚拟屏画进 App 的 `SurfaceTexture`（逻辑尺寸，例如 3111×1711），App 用 OpenGL 画进仪表尺寸的 `ImageReader`（例如 640×352），后面的取帧、预览、编码不变，CPU 开销与原来相同。不能直接把小尺寸 `Surface` 交给大尺寸虚拟屏：实测两者尺寸不一致时系统不缩放，一帧都不出。原因见 6.2「同 dpi 方案」。
 
-**2026-12-22 起：四边可以收边**（「显示区域」，[设计](design/safe-area.md)）：有的仪表把自己的界面盖在画面边上，用户在预览上拖四条线把画面往里收。`GlScaler` 每帧先整屏涂黑，再把虚拟屏画进中间剩下的区域；编码尺寸和协议不变，仪表收到的仍是整屏画面。只通过单元测试，未上手机和实车。
+**2026-12-22 起：四边可以收边**（「显示区域」，[设计](design/safe-area.md)）：有的仪表把自己的界面盖在画面边上，用户在预览上拖四条线把画面往里收。`GlScaler` 每帧先整屏涂黑，再把虚拟屏画进中间剩下的区域；编码尺寸和协议不变，仪表收到的仍是整屏画面。手机上验证过（[记录](validation/safe-area.md)），未上实车。
 
 > 实现注意：`ImageReader`、`VirtualDisplay` 必须被强引用。验证中曾因它们只存在于局部变量里被 GC，`BufferQueue has been abandoned` 后 SurfaceFlinger 报 `dequeueBuffer ... error -19` 并停帧。
 
