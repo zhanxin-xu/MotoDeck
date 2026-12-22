@@ -99,7 +99,7 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 | `releaseDisplay` | displayId | — |
 | `startActivity` | displayId、组件名 | `am start` 的输出；只能启动到本 App 建的屏上。应用正在手机上时，系统会把整个任务移到虚拟屏（「放回仪表」就是再调一次） |
 | `getTopActivity` | displayId（本 App 建的屏或 0） | 该屏最上面可见任务的顶层 Activity，没有时为空串；反射 `IActivityTaskManager.getAllRootTaskInfosOnDisplay`，失败时解析 `am stack list`。App 每 2 秒查一次，判断应用是否被移到手机上或已退出。协议版本 4 起提供 |
-| `isDisplayLetterboxed` | displayId | 解析 `dumpsys activity activities` 判断指定屏最顶层 Activity 是否处于竖屏 letterbox（`areBoundsLetterboxed=true`），用于触发横屏破局脉冲（6.2）。协议版本 5 起提供 |
+| `isDisplayLetterboxed` | displayId | 解析 `dumpsys activity activities` 判断指定屏最顶层 Activity 是否处于竖屏 letterbox（`areBoundsLetterboxed=true` 且窗口不是横的），用于触发横屏破局脉冲（6.2）。协议版本 5 起提供 |
 | `injectMotion` / `injectKey` | displayId、`MotionEvent` / `KeyEvent` | 是否成功；只能注入到本 App 建的屏上 |
 | `setLandscapeCompat` | 包名、开 / 关 | 只操作 `UNIVERSAL_RESIZABLE_BY_DEFAULT` 这一个兼容开关（6.2）。开：已开着就什么都不做，否则打开（仅这一次会结束该应用）；关 = reset 回默认（会结束该应用）。协议版本 3 起开关长期保持 |
 | `setImePolicy` | 屏 id、策略（0 虚拟屏 / 1 手机主屏 / 2 不显示） | 输入法显示在哪（6.3）；建屏时默认 1。协议版本 2 起提供 |
@@ -127,6 +127,8 @@ avc: denied { connectto } scontext=u:r:untrusted_app_34 tcontext=u:r:shell:s0 tc
 第一版可以统一走 `ImageReader` → Bitmap，直接复用 CarWithin 基于 `MirrorSession.FrameSource` 的全部仪表实现；之后再为 H.264 仪表切到零拷贝路径。
 
 **2026-12-10 起：虚拟屏先按手机 dpi 渲染，再由 GPU 缩放到仪表分辨率**（`session.GlScaler`）：守护进程把虚拟屏画进 App 的 `SurfaceTexture`（逻辑尺寸，例如 3111×1711），App 用 OpenGL 画进仪表尺寸的 `ImageReader`（例如 640×352），后面的取帧、预览、编码不变，CPU 开销与原来相同。不能直接把小尺寸 `Surface` 交给大尺寸虚拟屏：实测两者尺寸不一致时系统不缩放，一帧都不出。原因见 6.2「同 dpi 方案」。
+
+**2026-12-22 起：四边可以收边**（「显示区域」，[设计](design/safe-area.md)）：有的仪表把自己的界面盖在画面边上，用户在预览上拖四条线把画面往里收。`GlScaler` 每帧先整屏涂黑，再把虚拟屏画进中间剩下的区域；编码尺寸和协议不变，仪表收到的仍是整屏画面。手机上验证过（[记录](validation/safe-area.md)），未上实车。
 
 > 实现注意：`ImageReader`、`VirtualDisplay` 必须被强引用。验证中曾因它们只存在于局部变量里被 GC，`BufferQueue has been abandoned` 后 SurfaceFlinger 报 `dequeueBuffer ... error -19` 并停帧。
 
@@ -205,7 +207,8 @@ PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_R
   - **布局乱和导航被结束的共同根因是 dpi 变化**：运行中的高德、百度只要 dpi 变了（原地改 dpi，或从手机 520dpi 移到虚拟屏 78/107dpi），布局就会乱，正在进行的导航也会结束、回首页（高德自己在 `onConfigurationChanged` 里重置页面，不是系统重建）。只改尺寸 / 比例不受影响；冷启动总是正常。
   - **所以虚拟屏 dpi 固定等于手机主屏 dpi**（`DisplaySpec.hostDpi`），尺寸按「最短边 526dp × 仪表比例」算（450RR：3111×1711/520），渲染后缩放到仪表分辨率（第 5 节）。实测：手机上正在导航的高德移到仪表、再移回手机、再放回仪表，导航全程不断，并自动在横屏 / 竖屏导航布局间切换（导航中高德方向为 `USER`）。字号由最短边决定：526dp 比原来的 722dp 大约 37%，与 CarWithin 跳转高德的观感接近；440dp 起拥挤、文字被截断。
   - **破局改为「宽高对调」的尺寸脉冲**：高德首页（非导航）冷启动或从手机切过来仍会竖条（`overrideOrientation=PORTRAIT`），百度从手机切过来也会。dpi 不变、把宽高对调约 0.8 秒再换回，即切到横屏（连测 4 次全部一次成功，宽屏比例也成功）；只改 10 像素无效，必须明显改变「高」。导航中做尺寸脉冲不会结束导航（原来的 dpi 脉冲会）。破局成功后原地换比例（更宽、1024×600 比例、竖屏、再回横屏）都不需要再脉冲。脉冲期间仪表和预览冻结在上一帧并提示「正在自动调整画面比例…」，免得用户以为出了问题。
-  - **触发范围**：白名单（高德、百度）在「自动」下破局，其他应用只有设为「总是」才破局；同一应用两次破局仍是竖条（多半没有横屏布局），本次投屏不再对它破局，不会反复闪。
+  - **触发范围**：白名单（高德、百度）在「自动」下破局，其他应用只有设为「总是」才破局；同一应用两次破局仍是竖条（没有横屏布局，或显示区域收得接近方形），本次投屏在这个形状或更窄时不再对它破局，不会反复闪；屏幕变宽后重新试。
+  - **改尺寸时宽和高要反向变**：横屏虚拟屏的宽高同向变化时，小米 17 Pro（Android 17）会把切换动画的旧画面画到手机主屏上闪约 0.2 秒（[实验](validation/safe-area.md#主屏闪屏)）。`DisplaySpec.resizeSizeFrom` 把尺寸微调几个像素避开，比例不变。
   - **兼容开关在 526dp 下不再自动打开**：`UNIVERSAL_RESIZABLE_BY_DEFAULT` 只在最短边 ≥ 600dp 时生效。实测锁竖屏的系统计算器在 526、600、722dp 下开了开关都还是竖条，`OVERRIDE_ANY_ORIENTATION(_TO_USER)` 也无效（只测了这一个纯竖屏应用）；用户指出现在 720dp 下很多应用也只有竖屏，据此按字号优先取 526dp。关掉高德的兼容开关后重测，冷启动和从手机切过来都照样能靠宽高对调破局，所以自动模式不再打开它不影响高德。快捷栏的「横屏铺满」在横屏仪表上始终可设，用来控制是否破局。
 - 系统应用（设置 targetSdk 37、便签、天气、计算器、时钟）在 600dp 和 720dp 的虚拟屏上都是竖屏 letterbox（未开兼容开关）。
 
@@ -497,7 +500,7 @@ flowchart LR
 **虚拟屏规则（所有车型统一，`DisplaySpec.forCluster`）**：
 
 1. dpi = 手机主屏当前 dpi（`DisplaySpec.hostDpi`，手机改显示大小时跟着变）。应用在手机和仪表之间移动、仪表换比例时 dpi 都不变，高德不会重置页面、导航不会被结束（6.2「同 dpi 方案」）。
-2. 逻辑尺寸 = 仪表比例 × 目标最短边：横屏仪表最短边 526dp（`TARGET_SW_DP`），竖屏仪表 360dp（手机布局）；长边超过 4096 时按比例缩小。输出尺寸 = 仪表分辨率，由 GPU 缩放（第 5 节）。握手时仪表报的尺寸不同，就地调整比例和输出尺寸，不重建屏、不改 dpi。
+2. 逻辑尺寸 = 仪表比例 × 目标最短边：横屏仪表最短边 526dp（`TARGET_SW_DP`），竖屏仪表 360dp（手机布局）；长边超过 4096 时按比例缩小。输出尺寸 = 仪表分辨率，由 GPU 缩放（第 5 节）。握手时仪表报的尺寸不同，就地调整比例和输出尺寸，不重建屏、不改 dpi。用户收过边（`ScreenInsets`，四边各占整屏的百分比）时，比例和最短边按剩下的区域算，输出尺寸仍是整屏；投屏中重算尺寸时用虚拟屏当前的四边，不用连接时的旧值。
 3. 车辆设置里的「显示大小」调的是仪表等效 dpi（`DisplaySpec.clusterDpi`：仪表分辨率下多大 dpi 才有同样的最短边，自动值 = `短边 × 160 ÷ 526`），车辆配置里的 `layoutDpi` 也是这个意思；限制在 40~480。
 
 例（手机 520dpi）：450RR 640×352 → 3111×1711/520（仪表等效 107dpi）；没有车时 1280×720 → 3040×1710/520；竖屏 480×720 → 1172×1758/520（等效 213dpi）。输入法默认弹在手机主屏（6.3），所以不用为了键盘调高虚拟屏分辨率。
@@ -557,7 +560,7 @@ flowchart LR
 | 编码（新画布） | 同上 | 手机自测：448×736、480×720、1600×700、896×768 硬件编码，首帧含 SPS/PPS/IDR ✅ |
 | 编码 | `video/H264Encoder.kt`、`GpuEncoderSurface.java` | 手机自测（当时虚拟屏为 1280×704，现已改为原生 640×352）：→ 640×352 Baseline L3.0 硬件编码，4 秒 118 帧，首帧含 SPS/PPS/IDR，`ffprobe` 解析正常 ✅ |
 | 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、`ui/`（主界面、连接页、车辆） | 不连仪表的部分手机自测通过（验证记录 #12~#40）；出画面、重新握手、熄火后重新连接待实车 |
-| 保存的车辆 | `garage/Garage.kt`、`garage/ClusterConnect.kt` | 车辆 = 车型 + 绑定的仪表 + 显示大小；第一次连接出画面才保存；已绑定时按蓝牙地址直连不扫描。手机自测 ✅ |
+| 保存的车辆 | `garage/Garage.kt`、`garage/ClusterConnect.kt` | 车辆 = 车型 + 绑定的仪表 + 显示大小 + 显示区域；第一次连接出画面才保存；已绑定时按蓝牙地址直连不扫描。手机自测 ✅ |
 
 HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck 发起的扫描会被拒（日志 `MIUI PERMISSION DENIED`），解锁后正常。用户在解锁状态下点扫描不受影响；以后做锁屏自动重连时要考虑这一点。详见 [验证记录](validation/m2-cluster-port.md)。
 

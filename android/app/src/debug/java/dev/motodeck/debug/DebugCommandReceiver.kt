@@ -139,7 +139,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 val cur = s.spec
                 s.resize(DisplaySpec(
                     i.getIntExtra("width", cur.width), i.getIntExtra("height", cur.height), i.getIntExtra("dpi", cur.dpi),
-                    i.getIntExtra("ow", cur.outWidth), i.getIntExtra("oh", cur.outHeight),
+                    i.getIntExtra("ow", cur.outWidth), i.getIntExtra("oh", cur.outHeight), cur.insets,
                 ))
             }
                 ?: AppLog.i("[debug] 没有虚拟屏")

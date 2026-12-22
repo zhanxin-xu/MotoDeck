@@ -176,7 +176,8 @@ class ClusterSession(
                     AppLog.i("仪表协商尺寸 ${size.width}×${size.height}，与配置 ${vehicle.video.width}×${vehicle.video.height} 不同，以仪表为准")
                 }
                 // 虚拟屏比例与输出尺寸跟随仪表实际分辨率：不同就就地调整（dpi 不变，只换比例），不重建
-                display.resize(DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi))
+                // 显示区域以虚拟屏当前的为准：投屏中可能调过，vehicle 是连接时的旧值
+                display.resize(DisplaySpec.forCluster(size.width, size.height, vehicle.layoutDpi, insets = display.spec.insets))
                 val encoding = if (vehicle.protocol is ProtocolSpec.ThinkerRide) {
                     val memory = ActivityManager.MemoryInfo()
                     app.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
@@ -200,7 +201,7 @@ class ClusterSession(
                     runCatching { encoder?.close() }
                     encoder = null
                     AppLog.i("仪表要求重新编码：${next.width}×${next.height}" + (next.fps?.let { " @ ${it}fps" } ?: ""))
-                    display.resize(DisplaySpec.forCluster(next.width, next.height, vehicle.layoutDpi))
+                    display.resize(DisplaySpec.forCluster(next.width, next.height, vehicle.layoutDpi, insets = display.spec.insets))
                     val again = encoding.copy(width = next.width, height = next.height, fps = next.fps ?: encoding.fps)
                     encoder = createEncoder(next.width, next.height, again)
                     status("投屏中 · ${route.label} · ${next.width}×${next.height}")

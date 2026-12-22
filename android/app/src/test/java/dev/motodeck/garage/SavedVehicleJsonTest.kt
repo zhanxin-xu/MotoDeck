@@ -4,6 +4,7 @@ package dev.motodeck.garage
 
 import dev.motodeck.cluster.vehicle.LinkSpec
 import dev.motodeck.cluster.vehicle.ProtocolSpec
+import dev.motodeck.cluster.vehicle.ScreenInsets
 import dev.motodeck.cluster.vehicle.Vehicles
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -64,5 +65,18 @@ class SavedVehicleJsonTest {
         assertNull(rebound.thinkerNetwork)
         assertEquals(6 to "凯越", rebound.screenShape to rebound.catalogBrand)
         assertFalse((checkNotNull(rebound.profile).link as LinkSpec.ThinkerRide).wifiOnly)
+    }
+
+    @Test fun insetsDefaultToFullScreenAndFollowTheVehicle() {
+        val old = SavedVehicleJson.read(legacy(""","screenShape":8"""))
+        assertEquals(ScreenInsets.NONE, old.insets)
+        assertFalse(SavedVehicleJson.write(old).has("insets"))
+        val v = old.copy(insets = ScreenInsets(top = 15, bottom = 14))
+        assertEquals(v, SavedVehicleJson.read(SavedVehicleJson.write(v)))
+        assertEquals(v.insets, checkNotNull(v.profile).virtualDisplay.insets)
+        // 重新绑定、换屏幕形状都保留
+        assertEquals(v.insets, v.boundTo(dev.motodeck.cluster.link.ClusterDevice("AA:BB", "TR123")).copy(screenShape = 6).insets)
+        // 缺的边按 0，超出范围的收回到上限
+        assertEquals(ScreenInsets(top = ScreenInsets.MAX), SavedVehicleJson.read(legacy(""","insets":{"top":95,"left":-3}""")).insets)
     }
 }

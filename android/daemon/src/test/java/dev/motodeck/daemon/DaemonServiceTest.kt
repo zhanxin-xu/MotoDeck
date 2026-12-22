@@ -54,4 +54,18 @@ class DaemonServiceTest {
         """.trimIndent()
         assertTrue(DaemonService.parseDisplayLetterboxed(dump, 55))
     }
+
+    /** 屏幕比高德支持的 2.5∶1 还扁时左右有细边，但已经是横屏；冷启动时裁成竖条的才需要破局。 */
+    @Test
+    fun parseDisplayLetterboxedIgnoresLandscapeWindowsWithSideMargins() {
+        fun dump(bounds: String) = """
+            Display #7 (activities from top to bottom):
+              * Task{b2 #99 type=standard}
+                * Hist  #0: ActivityRecord{222 u0 com.autonavi.minimap/com.autonavi.map.activity.NewMapActivity t99}
+                  CurrentConfiguration={0.9 [zh_CN] ldltr sw498dp w1246dp h498dp 520dpi land winConfig={ mBounds=Rect($bounds) mAppBounds=Rect($bounds) }}
+                  areBoundsLetterboxed=true
+        """.trimIndent()
+        assertFalse(DaemonService.parseDisplayLetterboxed(dump("23, 0 - 4073, 1620"), 7))
+        assertTrue(DaemonService.parseDisplayLetterboxed(dump("1599, 0 - 2497, 1620"), 7))
+    }
 }

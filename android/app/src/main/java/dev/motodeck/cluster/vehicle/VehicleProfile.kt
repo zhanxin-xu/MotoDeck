@@ -38,6 +38,8 @@ data class VehicleProfile(
     val clusterInput: Boolean = false,
     /** 画面推送断了、连接还在时自动重新握手的退避（交互设计 7.3、E14a）。 */
     val reconnect: RetrySpec = RetrySpec(),
+    /** 「显示区域」：用户在预览上调的，随车辆保存（[dev.motodeck.garage.SavedVehicle.insets]）；车型本身不带。 */
+    val insets: ScreenInsets = ScreenInsets.NONE,
 ) {
     val title get() = "$brand $model"
 
@@ -70,7 +72,7 @@ data class VehicleProfile(
     val experimental get() = status != Status.VERIFIED
 
     /** 虚拟屏 = 仪表分辨率，不缩放（白皮书 6.2）。 */
-    val virtualDisplay: DisplaySpec get() = DisplaySpec.forCluster(video.width, video.height, layoutDpi)
+    val virtualDisplay: DisplaySpec get() = DisplaySpec.forCluster(video.width, video.height, layoutDpi, insets = insets)
 
     enum class Status(val label: String) {
         PORTED_UNTESTED("已移植，待实车测试"),
@@ -135,7 +137,7 @@ data class VideoSpec(
 
 /**
  * 虚拟屏规格。[width]×[height]/[dpi] 是应用看到的屏幕（逻辑尺寸）；[outWidth]×[outHeight] 是送给仪表和预览的画面尺寸，
- * 两者不同时由 GPU 把整屏缩放过去（见 session.GlScaler）。
+ * 两者不同时由 GPU 把整屏缩放过去（见 session.GlScaler）。[insets] 不为 0 时只画在输出画面中间的那块区域，四周是黑的。
  */
 data class DisplaySpec(
     val width: Int,
@@ -143,12 +145,32 @@ data class DisplaySpec(
     val dpi: Int,
     val outWidth: Int = width,
     val outHeight: Int = height,
+    val insets: ScreenInsets = ScreenInsets.NONE,
 ) {
     /** 按 dp 算的最短边。 */
     val smallestWidthDp: Int get() = minOf(width, height) * 160 / dpi
 
     /** 横屏破局脉冲用的临时尺寸：dpi 不变，宽高对调；竖屏屏幕不需要，返回 null（白皮书 6.2）。 */
     fun breakoutPulseSize(): Pair<Int, Int>? = if (width > height) height to width else null
+
+    /**
+     * 从 [fromWidth]×[fromHeight] 改到本尺寸时实际交给系统的宽高，横屏时可能差一两个像素（比例不变，画面看不出）。
+     *
+     * 为什么：小米 17 Pro（Android 17）改虚拟屏尺寸时会用旧画面做切换动画；宽和高同向变化（一起变大，或都没变大）时，
+     * 这张旧画面被画到手机主屏上闪约 0.2 秒。2026-12-22 用随机尺寸改 45 次，八种变化方向全部符合这条规律，
+     * 高只差 1 像素也算（docs/validation/safe-area.md）。所以让高和宽反向变：变宽时不增高，不变宽时至少高 1 像素。
+     * 差得多（超过 [MAX_NUDGE]）就按原尺寸改，宁可闪一下也不改变字号。竖屏没有测过，不处理。其他手机上没有影响。
+     */
+    fun resizeSizeFrom(fromWidth: Int, fromHeight: Int): Pair<Int, Int> {
+        val asIs = width to height
+        if (width <= height || fromWidth <= fromHeight || asIs == fromWidth to fromHeight) return asIs
+        val wider = width > fromWidth
+        if (wider != height > fromHeight) return asIs
+        val h = if (wider) fromHeight else fromHeight + 1
+        val w = Math.round(width.toDouble() * h / height).toInt()
+        val ok = w <= MAX_SIDE && Math.abs(h - height) <= height * MAX_NUDGE && (w > fromWidth) != (h > fromHeight)
+        return if (ok) w to h else asIs
+    }
 
     companion object {
         /** 系统意义上的大屏：Android 16 起横屏铺满兼容开关只在最短边 ≥ 600dp 的屏上生效。 */
@@ -165,6 +187,8 @@ data class DisplaySpec(
         const val PHONE_DP = 360
         /** 逻辑尺寸长边上限：GPU 纹理与守护进程都能接受的范围；超出时按比例缩小（最短边随之变小、字变大）。 */
         const val MAX_SIDE = 4096
+        /** [resizeSizeFrom] 最多把尺寸改动多少（占原尺寸的比例）。 */
+        private const val MAX_NUDGE = 0.02
         /** 「仪表等效 dpi」（车辆设置里的显示大小）的范围，只防误填。 */
         const val MIN_DPI = 40
         const val MAX_DPI = 480
@@ -179,25 +203,33 @@ data class DisplaySpec(
         /**
          * 仪表等效 dpi：仪表分辨率下要多大 dpi 才有同样的最短边。车辆设置里「显示大小」调的就是它；
          * [override] 非空时直接用它。横屏按 [TARGET_SW_DP]，竖屏按 [PHONE_DP]。
+         * 收过边（[insets]）时按剩下的区域算；横屏还是竖屏仍看整屏 [width]×[height]。
          */
-        fun clusterDpi(width: Int, height: Int, override: Int? = null): Int =
-            (override ?: if (width >= height) minOf(width, height) * 160 / TARGET_SW_DP else width * 160 / PHONE_DP)
+        fun clusterDpi(width: Int, height: Int, override: Int? = null, insets: ScreenInsets = ScreenInsets.NONE): Int {
+            val area = insets.area(width, height)
+            return (override ?: if (width >= height) minOf(area.width, area.height) * 160 / TARGET_SW_DP else area.width * 160 / PHONE_DP)
                 .coerceIn(MIN_DPI, MAX_DPI)
+        }
 
         /**
          * 虚拟屏规则（所有车型统一）：dpi = 手机主屏 dpi（[host]），比例 = 仪表比例，
          * 最短边 dp 由 [clusterDpi] 决定；画面渲染完缩放到仪表分辨率送出。
+         * 收过边（[insets]）时，比例和最短边都按剩下的区域算，输出尺寸仍是整屏。
          */
-        fun forCluster(width: Int, height: Int, override: Int? = null, host: Int = hostDpi): DisplaySpec {
-            val swDp = minOf(width, height) * 160.0 / clusterDpi(width, height, override)
+        fun forCluster(
+            width: Int, height: Int, override: Int? = null, host: Int = hostDpi, insets: ScreenInsets = ScreenInsets.NONE,
+        ): DisplaySpec {
+            val area = insets.area(width, height)
+            val shortSide = minOf(area.width, area.height)
+            val swDp = shortSide * 160.0 / clusterDpi(width, height, override, insets)
             var shortPx = Math.round(swDp * host / 160).toInt()
-            var longPx = Math.round(shortPx.toDouble() * maxOf(width, height) / minOf(width, height)).toInt()
+            var longPx = Math.round(shortPx.toDouble() * maxOf(area.width, area.height) / shortSide).toInt()
             if (longPx > MAX_SIDE) {
                 shortPx = (shortPx.toLong() * MAX_SIDE / longPx).toInt()
                 longPx = MAX_SIDE
             }
-            return if (width >= height) DisplaySpec(longPx, shortPx, host, width, height)
-            else DisplaySpec(shortPx, longPx, host, width, height)
+            return if (area.width >= area.height) DisplaySpec(longPx, shortPx, host, width, height, insets)
+            else DisplaySpec(shortPx, longPx, host, width, height, insets)
         }
     }
 }

@@ -73,6 +73,38 @@ class DisplaySpecTest {
         assertEquals(352, v.virtualDisplay.outHeight)
     }
 
+    /** 宽高同向变化会让小米手机主屏闪一下旧画面；差一两个像素避开，比例不变。 */
+    @Test
+    fun landscapeResizeNeverMovesBothSidesTheSameWay() {
+        fun spec(insets: ScreenInsets) = DisplaySpec.forCluster(800, 480, host = 520, insets = insets)
+        // 右边收 14%：2850×1710 → 2451×1710 会闪，改成高 1711
+        assertEquals(2452 to 1711, spec(ScreenInsets(right = 14)).resizeSizeFrom(2850, 1710))
+        // 已经反向的不动
+        assertEquals(2850 to 1710, spec(ScreenInsets.NONE).resizeSizeFrom(2451, 1710))
+        // 一条边一条边随便拖，拖很多次也不同向，比例和字号都不跑
+        val random = kotlin.random.Random(1)
+        var cur = 2850 to 1710
+        var insets = ScreenInsets.NONE
+        var checked = 0
+        repeat(2000) {
+            insets = insets.with(ScreenInsets.Edge.entries.random(random), random.nextInt(0, 31))
+            val target = spec(insets)
+            val next = target.resizeSizeFrom(cur.first, cur.second)
+            val ratio = next.first.toDouble() / next.second / (target.width.toDouble() / target.height)
+            assertEquals("比例 $insets", 1.0, ratio, 0.001)
+            assertEquals("大小 $insets", 1.0, next.second.toDouble() / target.height, 0.021)
+            if (next != cur && next != target.width to target.height) {
+                assertTrue("$cur → $next", (next.first > cur.first) != (next.second > cur.second))
+                checked++
+            }
+            cur = next
+        }
+        assertTrue("应当有不少次需要避开：$checked", checked > 500)
+        // 竖屏、横竖对调不处理
+        assertEquals(1173 to 1541, DisplaySpec(1173, 1541, 520).resizeSizeFrom(1173, 2002))
+        assertEquals(2850 to 1710, DisplaySpec(2850, 1710, 520).resizeSizeFrom(1710, 2850))
+    }
+
     @Test
     fun breakoutPulseSwapsWidthAndHeightOnLandscapeOnly() {
         assertEquals(1711 to 3111, DisplaySpec(3111, 1711, 520, 640, 352).breakoutPulseSize())

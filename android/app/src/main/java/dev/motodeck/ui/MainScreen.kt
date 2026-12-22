@@ -5,6 +5,7 @@ package dev.motodeck.ui
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -79,6 +80,7 @@ import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.ClusterSession
 import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.cluster.vehicle.ScreenInsets
 import dev.motodeck.garage.ClusterConnect
 import dev.motodeck.garage.Garage
 import dev.motodeck.garage.SavedVehicle
@@ -218,7 +220,7 @@ fun MainScreen(open: (Page) -> Unit) {
         }
         else if (outdoorTip != null) Banner(outdoorTip, Moto.Yellow, "去处理") { open(Page.RunCheck) }
         launchError?.let { if (!running && !launching) Banner(it, Moto.Red) }
-        ScreenArea(display, running, onFullscreen = { open(Page.Fullscreen) }, onClose = {
+        ScreenArea(display, current, running, onFullscreen = { open(Page.Fullscreen) }, onClose = {
             // 正在连仪表 / 投屏时先确认；没连仪表直接关
             if (cluster != null) confirmClose = true else work { ProjectionService.clearLastEnd(); ProjectionService.closeDisplay(ctx) }
         })
@@ -304,10 +306,25 @@ private fun Banner(text: String, color: Color, action: String? = null, onAction:
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen: () -> Unit, onClose: () -> Unit) {
+private fun ScreenArea(display: DisplaySession?, vehicle: SavedVehicle?, running: Boolean, onFullscreen: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val spec = display?.specState?.collectAsState()?.value ?: ProjectionService.defaultSpec(ctx)
-    val ratio = spec.width.toFloat() / spec.height.coerceAtLeast(1)
+    // 预览是送给仪表的整幅画面，包括收边留出的黑边；比例看输出尺寸，不看虚拟屏尺寸
+    val ratio = spec.outWidth.toFloat() / spec.outHeight.coerceAtLeast(1)
+    // 正在调整的显示区域（四条线现在的位置）；null 表示不在调整
+    var draft by remember(display, vehicle?.id) { mutableStateOf<ScreenInsets?>(null) }
+    // 进来时的值，点「取消」变回它
+    var original by remember(display, vehicle?.id) { mutableStateOf(ScreenInsets.NONE) }
+    fun edit(value: ScreenInsets?) { draft = value; display?.showDraft(value) }
+    // 松手就生效并保存，应用马上按新的区域排版
+    fun apply(value: ScreenInsets) {
+        if (vehicle == null) return
+        Garage.update(vehicle.copy(insets = value))
+        display?.applyInsets(value, vehicle.profile?.layoutDpi)
+    }
+    // 离开主界面（切页、退到后台、关虚拟屏、换车）等于退出调整，仪表上的橙线要撤掉；松手时已经保存，不用另外处理
+    LifecycleStartEffect(display, vehicle?.id) { onStopOrDispose { if (draft != null) edit(null) } }
+    BackHandler(enabled = draft != null) { edit(null) }
     val screenApp by ProjectionService.screenApp.collectAsState()
     val shape = RoundedCornerShape(14.dp)
     // 横屏按满宽等比；竖屏仪表限高 340dp 并居中按原比例显示，避免把下方按钮顶出屏幕，也绝不横向拉伸
@@ -331,7 +348,7 @@ private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen:
                 display == null || screenApp is ScreenApp.None -> "点下面的应用开始" to null
                 else -> null to null
             }
-            if (message != null) {
+            if (message != null && draft == null) {
                 Column(
                     Modifier.fillMaxSize().background(Color(0xCC0E1013)),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
@@ -343,12 +360,21 @@ private fun ScreenArea(display: DisplaySession?, running: Boolean, onFullscreen:
                     }
                 }
             }
+            draft?.let { ScreenAreaEditor(it, onChange = ::edit, onRelease = ::apply, Modifier.fillMaxSize()) }
         }
     }
-    // 返回 / 全屏 / 关闭放在画面外面：不挡虚拟屏上的应用，不用全屏也能点
-    if (display != null) {
+    // 返回 / 显示区域 / 全屏 / 关闭放在画面外面：不挡虚拟屏上的应用，不用全屏也能点
+    if (display != null && vehicle != null && draft != null) {
+        // 调整时只留这两个：「返回」是发给虚拟屏上应用的，这时误点会退出导航
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToolButton(OverlayIcon.CLOSE, "取消", onClick = { if (vehicle.insets != original) apply(original); edit(null) })
+            ToolButton(OverlayIcon.CHECK, "确定", primary = true, onClick = { edit(null) })
+        }
+    } else if (display != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ToolButton(OverlayIcon.BACK, "返回", onClick = { display.back() })
+            // 显示区域存在车辆里，还没有车时没地方存
+            if (vehicle != null) ToolButton(OverlayIcon.AREA, "显示区域", onClick = { original = vehicle.insets; edit(vehicle.insets) })
             Spacer(Modifier.weight(1f))
             ToolButton(OverlayIcon.EXPAND, "全屏", onClick = onFullscreen)
             ToolButton(OverlayIcon.CLOSE, "关闭", onClick = onClose)
@@ -377,12 +403,15 @@ fun VdPreview(s: DisplaySession, modifier: Modifier) {
     Canvas(
         modifier.onSizeChanged { size = it }
             .pointerInteropFilter(disallow) { ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) disallow(true)
                 val f = frame
-                val srcW = f?.width ?: spec.width
-                val srcH = f?.height ?: spec.height
-                val (offX, offY, drawW, drawH) = fitFrameRect(srcW, srcH, size.width, size.height)
-                s.injectFromPreview(ev, drawW, drawH, offX.toFloat(), offY.toFloat()); true
+                val (offX, offY, drawW, drawH) = fitFrameRect(f?.width ?: spec.outWidth, f?.height ?: spec.outHeight, size.width, size.height)
+                // 虚拟屏只占收边之后的那块。按下时在黑边上，这一次触摸就整个不传；按在画面里再拖出去的继续传，应用才收得到抬起
+                val area = spec.insets.area(drawW, drawH)
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    if (!area.contains(ev.x - offX, ev.y - offY)) return@pointerInteropFilter false
+                    disallow(true)
+                }
+                s.injectFromPreview(ev, area.width, area.height, (offX + area.left).toFloat(), (offY + area.top).toFloat()); true
             },
     ) {
         // 只在绘制阶段读帧：新帧只触发重画，不重组
