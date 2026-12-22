@@ -50,7 +50,7 @@ internal class GlScaler(handler: Handler, inWidth: Int, inHeight: Int) {
     private var drawFailed = false
     /** 已生效的显示区域：和虚拟屏现在的尺寸对应，画面画在这里面。 */
     var insets = ScreenInsets.NONE
-    /** 正在调整、还没确定的显示区域；null 表示不在调整。画面位置不动，只在上面盖黑边和橙线。 */
+    /** 正在拖的四条线；null 表示不在调整。画面位置不动，只在上面盖黑边和橙线，松手后才换 [insets]。 */
     var draft: ScreenInsets? = null
     /** 还没有画面时也画过橙线：撤线时要再画一次黑屏，否则线会留在仪表上。 */
     private var drewDraft = false

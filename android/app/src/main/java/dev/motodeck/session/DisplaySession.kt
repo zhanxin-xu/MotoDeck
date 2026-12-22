@@ -237,17 +237,31 @@ class DisplaySession(initial: DisplaySpec) {
 
     /**
      * 正在调整显示区域：仪表和预览上盖出 [draft] 的黑边和四条橙线，null 表示撤掉。
-     * 只改合成，不动虚拟屏，拖动时可以连续调用；确定后用 [resize] 让新的区域生效。
+     * 只改合成，不动虚拟屏，拖动时可以连续调用；松手后用 [applyInsets] 让新的区域生效。
      */
-    fun showDraft(draft: ScreenInsets?) {
+    fun showDraft(draft: ScreenInsets?) = inOrder {
         handler.post { scaler.draft = draft }
         redraw()
     }
 
-    /** 点了「确定」：按新的显示区域改一次虚拟屏尺寸，输出尺寸和 dpi 不变。会调守护进程，在后台线程调用。 */
+    @Volatile private var wantedInsets: ScreenInsets? = null
+
+    /** 按新的显示区域改虚拟屏尺寸，输出尺寸和 dpi 不变。连着调时只做最后一次，中间的跳过。 */
     fun applyInsets(insets: ScreenInsets, layoutDpi: Int?) {
-        val cur = spec
-        resize(DisplaySpec.forCluster(cur.outWidth, cur.outHeight, layoutDpi, insets = insets))
+        wantedInsets = insets
+        inOrder {
+            val cur = spec
+            if (wantedInsets == insets) resize(DisplaySpec.forCluster(cur.outWidth, cur.outHeight, layoutDpi, insets = insets))
+        }
+    }
+
+    /**
+     * 不阻塞界面，按调用顺序执行：撤掉橙线要排在改尺寸后面，否则会闪一下没收边的画面。
+     * 借用注入触摸的单线程；调整时触摸本来就不传给应用，互不影响。
+     */
+    private fun inOrder(block: () -> Unit) {
+        if (displayId < 0) return
+        runCatching { injectExecutor.execute { runCatching(block).onFailure { AppLog.e("调整显示区域失败", it) } } }
     }
 
     /** 画面静止时虚拟屏不出新帧，改了合成方式要主动把最近一帧重画一次。 */

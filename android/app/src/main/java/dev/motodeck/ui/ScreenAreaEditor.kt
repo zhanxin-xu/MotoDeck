@@ -25,12 +25,14 @@ import dev.motodeck.cluster.vehicle.ScreenInsets
 /**
  * 盖在主界面预览上的「显示区域」调整层：上下左右四条线，拖哪条动哪条，线外面是黑的（docs/design/safe-area.md）。
  * 铺满预览、画在它上面，所以调整时的触摸不会传给虚拟屏上的应用。
+ * [onChange] 在拖动中每动一格调一次，[onRelease] 在松手时调一次（位置变了才调）。
  */
 @Composable
-fun ScreenAreaEditor(insets: ScreenInsets, onChange: (ScreenInsets) -> Unit, modifier: Modifier = Modifier) {
+fun ScreenAreaEditor(insets: ScreenInsets, onChange: (ScreenInsets) -> Unit, onRelease: (ScreenInsets) -> Unit, modifier: Modifier = Modifier) {
     val current by rememberUpdatedState(insets)
     val change by rememberUpdatedState(onChange)
-    // 眼睛看着仪表时手机可能一直没人碰，熄屏会退出调整、丢掉还没确定的位置
+    val release by rememberUpdatedState(onRelease)
+    // 眼睛看着仪表时手机可能一直没人碰，熄屏会退出调整
     val view = LocalView.current
     DisposableEffect(view) {
         view.keepScreenOn = true
@@ -45,12 +47,14 @@ fun ScreenAreaEditor(insets: ScreenInsets, onChange: (ScreenInsets) -> Unit, mod
                 val edge = start.edgeNear(down.position.x, down.position.y, size.width, size.height, REACH.toPx()) ?: return@awaitEachGesture
                 // 消费掉事件，外层的上下滚动才不会跟着动
                 down.consume()
+                var last = start
                 drag(down.id) {
                     it.consume()
                     val moved = it.position - down.position
                     val next = start.dragged(edge, moved.x, moved.y, size.width, size.height)
-                    if (next != current) change(next)
+                    if (next != last) { last = next; change(next) }
                 }
+                if (last != start) release(last)
             }
         },
     ) {

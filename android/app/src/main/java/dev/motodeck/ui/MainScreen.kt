@@ -311,10 +311,18 @@ private fun ScreenArea(display: DisplaySession?, vehicle: SavedVehicle?, running
     val spec = display?.specState?.collectAsState()?.value ?: ProjectionService.defaultSpec(ctx)
     // 预览是送给仪表的整幅画面，包括收边留出的黑边；比例看输出尺寸，不看虚拟屏尺寸
     val ratio = spec.outWidth.toFloat() / spec.outHeight.coerceAtLeast(1)
-    // 正在调整、还没点「确定」的显示区域；null 表示不在调整
+    // 正在调整的显示区域（四条线现在的位置）；null 表示不在调整
     var draft by remember(display, vehicle?.id) { mutableStateOf<ScreenInsets?>(null) }
+    // 进来时的值，点「取消」变回它
+    var original by remember(display, vehicle?.id) { mutableStateOf(ScreenInsets.NONE) }
     fun edit(value: ScreenInsets?) { draft = value; display?.showDraft(value) }
-    // 没点「确定」就离开（切页、退到后台、关虚拟屏、换车）：不保存，仪表上的橙线也要撤掉
+    // 松手就生效并保存，应用马上按新的区域排版
+    fun apply(value: ScreenInsets) {
+        if (vehicle == null) return
+        Garage.update(vehicle.copy(insets = value))
+        display?.applyInsets(value, vehicle.profile?.layoutDpi)
+    }
+    // 离开主界面（切页、退到后台、关虚拟屏、换车）等于退出调整，仪表上的橙线要撤掉；松手时已经保存，不用另外处理
     LifecycleStartEffect(display, vehicle?.id) { onStopOrDispose { if (draft != null) edit(null) } }
     BackHandler(enabled = draft != null) { edit(null) }
     val screenApp by ProjectionService.screenApp.collectAsState()
@@ -352,27 +360,21 @@ private fun ScreenArea(display: DisplaySession?, vehicle: SavedVehicle?, running
                     }
                 }
             }
-            draft?.let { ScreenAreaEditor(it, onChange = ::edit, Modifier.fillMaxSize()) }
+            draft?.let { ScreenAreaEditor(it, onChange = ::edit, onRelease = ::apply, Modifier.fillMaxSize()) }
         }
     }
     // 返回 / 显示区域 / 全屏 / 关闭放在画面外面：不挡虚拟屏上的应用，不用全屏也能点
-    val editing = draft
-    if (display != null && vehicle != null && editing != null) {
+    if (display != null && vehicle != null && draft != null) {
         // 调整时只留这两个：「返回」是发给虚拟屏上应用的，这时误点会退出导航
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ToolButton(OverlayIcon.CLOSE, "取消", onClick = { edit(null) })
-            ToolButton(OverlayIcon.CHECK, "确定", primary = true, onClick = {
-                draft = null
-                Garage.update(vehicle.copy(insets = editing))
-                // 橙线等虚拟屏改完尺寸再撤，免得中间闪一下没收边的画面
-                work { try { display.applyInsets(editing, vehicle.profile?.layoutDpi) } finally { display.showDraft(null) } }
-            })
+            ToolButton(OverlayIcon.CLOSE, "取消", onClick = { if (vehicle.insets != original) apply(original); edit(null) })
+            ToolButton(OverlayIcon.CHECK, "确定", primary = true, onClick = { edit(null) })
         }
     } else if (display != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ToolButton(OverlayIcon.BACK, "返回", onClick = { display.back() })
             // 显示区域存在车辆里，还没有车时没地方存
-            if (vehicle != null) ToolButton(OverlayIcon.AREA, "显示区域", onClick = { edit(vehicle.insets) })
+            if (vehicle != null) ToolButton(OverlayIcon.AREA, "显示区域", onClick = { original = vehicle.insets; edit(vehicle.insets) })
             Spacer(Modifier.weight(1f))
             ToolButton(OverlayIcon.EXPAND, "全屏", onClick = onFullscreen)
             ToolButton(OverlayIcon.CLOSE, "关闭", onClick = onClose)
