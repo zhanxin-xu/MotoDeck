@@ -95,6 +95,7 @@ body:
       description: 在「设置」页能看到。Shown on the Settings screen.
       options:
         # 自动生成开始：版本
+        - "0.1.0-preview.14"
         - "0.1.0-preview.13"
         - "0.1.0-preview.12"
         - "0.1.0-preview.11"
