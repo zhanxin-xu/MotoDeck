@@ -27,7 +27,7 @@ import java.util.function.Consumer
 
 /**
  * 页面（交互设计第 2 节）。按实际进入顺序返回，连接成功后回到首页。
- * 全屏页会转横屏，Activity 自己处理方向变化（Manifest configChanges），所以页面状态不用存进 Bundle。
+ * 平时固定竖屏（Manifest screenOrientation），只有全屏页临时转横屏、退出后恢复；Activity 自己处理方向变化（Manifest configChanges），所以页面状态不用存进 Bundle。
  */
 sealed interface Page {
     data object Main : Page
