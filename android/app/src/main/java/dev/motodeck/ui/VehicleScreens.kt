@@ -46,6 +46,7 @@ import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.garage.Garage
 import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.cluster.vehicle.ScreenInsets
 import dev.motodeck.cluster.vehicle.ProtocolSpec
 import dev.motodeck.session.ProjectionService
 
@@ -151,7 +152,7 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
     BackHandler(onBack = leave)
     var confirmDelete by remember { mutableStateOf(false) }
     val model = v.model
-    val auto = model?.let { DisplaySpec.clusterDpi(it.video.width, it.video.height, it.layoutDpi) }
+    val auto = model?.let { DisplaySpec.clusterDpi(it.video.width, it.video.height, it.layoutDpi, v.insets) }
     val shapes = model?.screenShapes
     var pickingShape by rememberSaveable(id) { mutableStateOf(false) }
     val cluster by ProjectionService.cluster.collectAsState()
@@ -195,9 +196,11 @@ fun VehicleSettingsScreen(id: String, open: (Page) -> Unit, onBack: () -> Unit) 
                 OutlinedButton(onClick = { Garage.update(v.copy(layoutDpi = (dpi + 8).coerceAtMost(DisplaySpec.MAX_DPI))) }) { Text("字大一点") }
             }
             val landscape = model.video.width >= model.video.height
-            val sw = minOf(model.video.width, model.video.height) * 160 / dpi
+            // 收过边时，字号和拥挤都按剩下的显示区域算
+            val area = v.insets.area(model.video.width, model.video.height)
+            val sw = minOf(area.width, area.height) * 160 / dpi
             Text(
-                (if (v.layoutDpi == null) "自动（按仪表 ${model.video.width}×${model.video.height} 算）。" else "已手动设置，自动值是 ${auto}dpi。") +
+                (if (v.layoutDpi == null) "自动（按${if (v.insets == ScreenInsets.NONE) "仪表" else "显示区域"} ${area.width}×${area.height} 算）。" else "已手动设置，自动值是 ${auto}dpi。") +
                     if (landscape && sw < DisplaySpec.CROWDED_SW_DP) "现在的字号下高德横屏界面会拥挤、文字被截断。" else "",
                 fontSize = 12.sp, color = Moto.TextDim,
             )

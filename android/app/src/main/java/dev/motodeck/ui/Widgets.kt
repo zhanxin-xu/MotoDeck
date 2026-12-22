@@ -8,7 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -74,7 +76,7 @@ fun TopBar(title: String, onBack: (() -> Unit)?, glyph: String = "‹", subtitle
 }
 
 /** 虚拟屏上浮着的按钮图标：用线条画，不用字符（字符的字形大小、基线不一，圆里对不正）。 */
-enum class OverlayIcon { EXPAND, COLLAPSE, BACK, CLOSE }
+enum class OverlayIcon { EXPAND, COLLAPSE, BACK, CLOSE, AREA, CHECK }
 
 /**
  * 浮在虚拟屏画面上的圆形按钮：深色半透明底 + 白色线条图标，各图标同大小、居中。
@@ -97,17 +99,20 @@ fun OverlayButton(icon: OverlayIcon, onClick: () -> Unit, modifier: Modifier = M
 
 /**
  * 虚拟屏外面的工具按钮（主界面预览下方一排）：卡片底色、图标 + 文字，高 36dp。
- * 放在画面外面，不挡虚拟屏上的应用，也不用先全屏才能点。
+ * 放在画面外面，不挡虚拟屏上的应用，也不用先全屏才能点。[primary] 用强调色，表示这一排里该点的那个。
  */
 @Composable
-fun ToolButton(icon: OverlayIcon, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ToolButton(icon: OverlayIcon, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
+    val content = if (primary) Color.Black else Moto.Text
     Row(
-        modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(Moto.Card).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        // 左右留 10dp：360dp 宽的手机上四个按钮刚好放得下一排
+        modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (primary) Moto.Accent else Moto.Card)
+            .clickable(onClick = onClick).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(14.dp)) { drawOverlayIcon(icon, Moto.Text) }
+        Canvas(Modifier.size(14.dp)) { drawOverlayIcon(icon, content) }
         Spacer(Modifier.width(6.dp))
-        Text(label, color = Moto.Text, fontSize = 13.sp)
+        Text(label, color = content, fontSize = 13.sp, maxLines = 1)
     }
 }
 
@@ -137,5 +142,11 @@ private fun DrawScope.drawOverlayIcon(icon: OverlayIcon, c: Color) {
             drawLine(c, Offset(p, p), Offset(w - p, w - p), sw, StrokeCap.Round)
             drawLine(c, Offset(w - p, p), Offset(p, w - p), sw, StrokeCap.Round)
         }
+        // 屏幕外框，中间一块实心的是显示区域
+        OverlayIcon.AREA -> {
+            drawRoundRect(c, Offset(sw / 2, w * 0.1f), Size(w - sw, w * 0.8f), CornerRadius(w * 0.12f), style = stroke)
+            drawRect(c, Offset(w * 0.3f, w * 0.36f), Size(w * 0.4f, w * 0.28f))
+        }
+        OverlayIcon.CHECK -> drawPath(Path().apply { moveTo(w * 0.1f, w * 0.54f); lineTo(w * 0.4f, w * 0.82f); lineTo(w * 0.92f, w * 0.2f) }, c, style = stroke)
     }
 }

@@ -12,6 +12,7 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.os.Handler
 import android.view.Surface
+import dev.motodeck.cluster.vehicle.ScreenInsets
 import dev.motodeck.launch.AppLog
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -19,6 +20,8 @@ import java.nio.ByteOrder
 /**
  * 把虚拟屏整屏缩放到输出尺寸：守护进程把虚拟屏画进 [inputSurface]（逻辑尺寸，例如 3110×1710），
  * 这里用 GPU 画进输出 Surface（仪表尺寸，例如 640×352），后面的取帧、预览、编码都按小尺寸走，CPU 开销与原来相同。
+ *
+ * 用户收过边（[insets]）时只画进中间那块区域，四周是黑的；正在调整时另外盖上 [draft] 的黑边和四条橙线。
  *
  * 为什么要自己缩：2026-12-10 实测，虚拟屏尺寸与 Surface 尺寸不一致时系统不会缩放，一帧都不出。
  *
@@ -45,6 +48,12 @@ internal class GlScaler(handler: Handler, inWidth: Int, inHeight: Int) {
     val inputSurface: Surface
     @Volatile private var released = false
     private var drawFailed = false
+    /** 已生效的显示区域：和虚拟屏现在的尺寸对应，画面画在这里面。 */
+    var insets = ScreenInsets.NONE
+    /** 正在调整、还没确定的显示区域；null 表示不在调整。画面位置不动，只在上面盖黑边和橙线。 */
+    var draft: ScreenInsets? = null
+    /** 还没有画面时也画过橙线：撤线时要再画一次黑屏，否则线会留在仪表上。 */
+    private var drewDraft = false
 
     init {
         try {
@@ -87,7 +96,7 @@ internal class GlScaler(handler: Handler, inWidth: Int, inHeight: Int) {
 
     /** 不等新帧、把最近一帧再画一次（画面冻结结束时用，否则画面静止时仪表会一直停在提示上）。 */
     fun redraw() {
-        if (released || output == EGL14.EGL_NO_SURFACE || !hasFrame) return
+        if (released || output == EGL14.EGL_NO_SURFACE || (!hasFrame && draft == null && !drewDraft)) return
         runCatching { draw(update = false) }.onFailure { AppLog.e("虚拟屏画面重画失败", it) }
     }
 
@@ -106,7 +115,19 @@ internal class GlScaler(handler: Handler, inWidth: Int, inHeight: Int) {
             surfaceTexture.getTransformMatrix(matrix)
             hasFrame = true
         }
-        GLES20.glViewport(0, 0, outWidth, outHeight)
+        // 每帧都先整屏涂黑：输出缓冲区轮流用，不涂的话四周会留着之前的画面
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        if (hasFrame) drawFrame()
+        draft?.let(::drawDraft)
+        drewDraft = draft != null
+        EGL14.eglSwapBuffers(display, output)
+    }
+
+    private fun drawFrame() {
+        val area = insets.area(outWidth, outHeight)
+        // OpenGL 的原点在左下角
+        GLES20.glViewport(area.left, outHeight - area.bottom, area.width, area.height)
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
@@ -118,7 +139,31 @@ internal class GlScaler(handler: Handler, inWidth: Int, inHeight: Int) {
         GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 16, quad)
         GLES20.glEnableVertexAttribArray(aUv)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        EGL14.eglSwapBuffers(display, output)
+    }
+
+    /** 橙线画在区域里侧、紧贴边缘：仪表上看得到完整的线，就说明里面的画面没被挡住。 */
+    private fun drawDraft(insets: ScreenInsets) {
+        val a = insets.area(outWidth, outHeight)
+        val line = maxOf(minOf(outWidth, outHeight) / 120, 3)
+        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        fill(0, 0, outWidth, a.top)
+        fill(0, a.bottom, outWidth, outHeight)
+        fill(0, 0, a.left, outHeight)
+        fill(a.right, 0, outWidth, outHeight)
+        GLES20.glClearColor(1f, 0x7A / 255f, 0x1A / 255f, 1f)
+        fill(a.left, a.top, a.right, a.top + line)
+        fill(a.left, a.bottom - line, a.right, a.bottom)
+        fill(a.left, a.top, a.left + line, a.bottom)
+        fill(a.right - line, a.top, a.right, a.bottom)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+    }
+
+    /** 用当前的清屏颜色填一个矩形（原点在左上角）。 */
+    private fun fill(left: Int, top: Int, right: Int, bottom: Int) {
+        if (right <= left || bottom <= top) return
+        GLES20.glScissor(left, outHeight - bottom, right - left, bottom - top)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
     }
 
     fun release() {

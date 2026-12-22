@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.vehicle.DisplaySpec
+import dev.motodeck.cluster.vehicle.ScreenInsets
 import dev.motodeck.dock.LandscapeMode
 import dev.motodeck.dock.QuickApps
 import dev.motodeck.launch.AppLog
@@ -81,6 +82,8 @@ class DisplaySession(initial: DisplaySpec) {
 
     /** 预览限速，避免每帧都拷贝位图。 */
     @Volatile var previewEnabled = true
+    /** 下一帧预览不受限速（只在出帧线程上读写）：主动重画的那一帧之后可能不再有新帧，丢了预览就停在旧画面。 */
+    private var forcePreview = false
 
     /**
      * 打开后每帧都拷进 [withLatestFrame] 可读的位图，供仪表编码器使用。默认开着：
@@ -100,7 +103,7 @@ class DisplaySession(initial: DisplaySpec) {
     fun create() {
         val out = spec
         reader.setOnImageAvailableListener({ r -> onFrame(r) }, handler)
-        onFrameThread { scaler.setOutput(reader.surface, out.outWidth, out.outHeight) }
+        onFrameThread { scaler.insets = out.insets; scaler.setOutput(reader.surface, out.outWidth, out.outHeight) }
         displayId = DaemonClient.require().createDisplay("main", width, height, dpi, scaler.inputSurface)
         AppLog.i("虚拟屏 $displayId 已建（${width}x$height/$dpi，输出 ${out.outWidth}x${out.outHeight}）")
     }
@@ -155,7 +158,8 @@ class DisplaySession(initial: DisplaySpec) {
             val rowPixels = plane.rowStride / plane.pixelStride
             if (captureFrames) captureFrame(plane.buffer, rowPixels, w, h)
             // 预览最多 30fps
-            if (!previewEnabled || now - lastPreviewAt < 30) return
+            if (!previewEnabled || (now - lastPreviewAt < 30 && !forcePreview)) return
+            forcePreview = false
             lastPreviewAt = now
             previewIndex = (previewIndex + 1) % previewBuffers.size
             val bmp = previewBuffers[previewIndex]?.takeIf { it.width == rowPixels && it.height == h }
@@ -221,8 +225,34 @@ class DisplaySession(initial: DisplaySpec) {
         }
         width = target.width; height = target.height; dpi = target.dpi
         _spec.value = target
-        AppLog.i("虚拟屏 $displayId 调整为 ${target.width}x${target.height}/${target.dpi}，输出 ${target.outWidth}x${target.outHeight}")
+        if (target.insets != old.insets) {
+            // 虚拟屏改成功了才换画面区域；只挪了位置、虚拟屏尺寸没变时系统不会送新帧，要自己重画
+            handler.post { scaler.insets = target.insets }
+            redraw()
+        }
+        AppLog.i("虚拟屏 $displayId 调整为 ${target.width}x${target.height}/${target.dpi}，输出 ${target.outWidth}x${target.outHeight}" +
+            if (target.insets == ScreenInsets.NONE) "" else target.insets.run { "，四边各收 左$left% 上$top% 右$right% 下$bottom%" })
         if (shouldBreakout()) scheduleBreakoutCheck()
+    }
+
+    /**
+     * 正在调整显示区域：仪表和预览上盖出 [draft] 的黑边和四条橙线，null 表示撤掉。
+     * 只改合成，不动虚拟屏，拖动时可以连续调用；确定后用 [resize] 让新的区域生效。
+     */
+    fun showDraft(draft: ScreenInsets?) {
+        handler.post { scaler.draft = draft }
+        redraw()
+    }
+
+    /** 点了「确定」：按新的显示区域改一次虚拟屏尺寸，输出尺寸和 dpi 不变。会调守护进程，在后台线程调用。 */
+    fun applyInsets(insets: ScreenInsets, layoutDpi: Int?) {
+        val cur = spec
+        resize(DisplaySpec.forCluster(cur.outWidth, cur.outHeight, layoutDpi, insets = insets))
+    }
+
+    /** 画面静止时虚拟屏不出新帧，改了合成方式要主动把最近一帧重画一次。 */
+    private fun redraw() {
+        handler.post { forcePreview = true; scaler.redraw() }
     }
 
     /**
@@ -265,7 +295,7 @@ class DisplaySession(initial: DisplaySpec) {
         if (!frozen) return
         frozen = false
         // 冻结期间丢掉了帧；画面静止时不会再有新帧，主动把最近一帧重画一次，仪表和预览才会离开提示画面
-        handler.post { scaler.redraw() }
+        redraw()
     }
 
     private fun drawNotice(b: Bitmap) {

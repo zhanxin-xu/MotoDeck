@@ -6,6 +6,7 @@ import android.content.Context
 import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerNetwork
 import dev.motodeck.cluster.link.ClusterLinks
+import dev.motodeck.cluster.vehicle.ScreenInsets
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,12 +43,14 @@ data class SavedVehicle(
      * 目前只有思骑需要：思骑出行凭账号下的绑定记录放行，MotoDeck 没有账号，记在这里。
      */
     val knownActivated: Boolean = false,
+    /** 「显示区域」：四边各往里收多少，在主界面预览上调。 */
+    val insets: ScreenInsets = ScreenInsets.NONE,
 ) {
     val model: VehicleProfile? get() = Vehicles.byId(modelId)?.withScreenShape(screenShape)?.withKnownActivated(knownActivated)
 
     /** 旧绑定也能从仪表标识还原连接方式，车型仅决定初次推荐。 */
     val profile: VehicleProfile? get() = model?.let { m ->
-        m.copy(link = ClusterLinks.forBinding(m.link, device), layoutDpi = layoutDpi ?: m.layoutDpi)
+        m.copy(link = ClusterLinks.forBinding(m.link, device), layoutDpi = layoutDpi ?: m.layoutDpi, insets = insets)
     }
 
     val device get() = ClusterDevice(deviceAddress, deviceName, thinkerFlags, thinkerNetwork)
@@ -78,7 +81,13 @@ internal object SavedVehicleJson {
         },
         catalogBrand = o.optString("catalogBrand").takeIf { it.isNotEmpty() },
         knownActivated = o.optBoolean("knownActivated") || o.optBoolean("thinkerActivated"),
+        insets = readInsets(o.optJSONObject("insets")),
     )
+
+    /** 逐边读，缺的按 0；超出范围的收回到允许的最大值。 */
+    private fun readInsets(o: JSONObject?): ScreenInsets = ScreenInsets.Edge.entries.fold(ScreenInsets.NONE) { acc, edge ->
+        acc.with(edge, o?.optInt(edge.name.lowercase()) ?: 0)
+    }
 
     fun write(v: SavedVehicle): JSONObject = JSONObject().apply {
         put("id", v.id); put("name", v.name); put("modelId", v.modelId)
@@ -90,6 +99,9 @@ internal object SavedVehicleJson {
         v.screenShape?.let { put("screenShape", it); put("thinkerShape", it) }
         v.catalogBrand?.let { put("catalogBrand", it) }
         if (v.knownActivated) { put("knownActivated", true); put("thinkerActivated", true) }
+        if (v.insets != ScreenInsets.NONE) {
+            put("insets", JSONObject().apply { ScreenInsets.Edge.entries.forEach { put(it.name.lowercase(), v.insets[it]) } })
+        }
     }
 }
 
