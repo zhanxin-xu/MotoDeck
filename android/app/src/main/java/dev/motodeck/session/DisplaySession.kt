@@ -58,8 +58,7 @@ class DisplaySession(initial: DisplaySpec) {
     @Volatile private var lastPackage: String? = null
     private val breakoutGen = AtomicLong()
     private var pulsing = false
-    /** 破局两次都没解开的应用（多半没有横屏布局）：本次会话不再对它脉冲，免得每次切过来都闪一下。 */
-    private val breakoutGaveUp = HashSet<String>()
+    private val breakoutGaveUp = BreakoutGaveUp()
     /** 破局脉冲期间冻结在上一帧横屏画面并盖上提示（[freezeWithNotice]），不让仪表和预览看到画面翻转。 */
     @Volatile private var frozen = false
     /** 哪一轮破局冻结的画面：旧一轮的检查结束时不能解冻新一轮的。 */
@@ -274,11 +273,11 @@ class DisplaySession(initial: DisplaySpec) {
 
     /**
      * 仅对白名单应用（自动模式）或用户显式设为「总是」的应用启用破局脉冲，避免纯竖屏应用无意义闪烁；
-     * 本次会话里破局失败过的应用也不再脉冲（[breakoutGaveUp]）。
+     * 本次会话里在这个形状（或更窄）下破局失败过的应用也不再脉冲（[BreakoutGaveUp]）。
      */
     private fun shouldBreakout(): Boolean {
         val pkg = lastPackage ?: return false
-        if (synchronized(breakoutGaveUp) { pkg in breakoutGaveUp }) return false
+        if (breakoutGaveUp.contains(pkg, width, height)) return false
         return QuickApps.wantsBreakoutPulse(pkg, spec, QuickApps.modeOf(pkg))
     }
 
@@ -397,8 +396,8 @@ class DisplaySession(initial: DisplaySpec) {
                 }
             }
             if (pkg != null) {
-                synchronized(breakoutGaveUp) { breakoutGaveUp += pkg }
-                AppLog.i("$pkg 破局 $MAX_BREAKOUT_ATTEMPTS 次仍是竖条，可能没有横屏布局，本次投屏不再对它破局")
+                breakoutGaveUp.add(pkg, width, height)
+                AppLog.i("$pkg 破局 $MAX_BREAKOUT_ATTEMPTS 次仍是竖条，可能没有横屏布局或屏幕太窄，本次投屏不变宽就不再对它破局")
             }
         } finally {
             synchronized(this) { if (frozenGen == gen && !pulsing) unfreeze() }
