@@ -50,7 +50,8 @@ cd android
 - **虚拟屏 dpi 固定等于手机主屏 dpi**（`DisplaySpec.hostDpi`）。尺寸 = 仪表比例 × 最短边 526dp（竖屏仪表 360dp），由 `session/GlScaler` 用 GPU 缩放到仪表分辨率输出。用户在「显示区域」里收过边（`DisplaySpec.insets`）时，比例按剩下的区域算，画进输出画面中间，四周涂黑；投屏中重算尺寸要带上虚拟屏当前的 `insets`。
 - **运行中不要改虚拟屏的 dpi**：dpi 一变，高德、百度布局就会乱，正在进行的导航也会结束；只改尺寸 / 比例没问题。
 - 交给虚拟屏的 Surface 尺寸必须等于虚拟屏尺寸：两者不一致时系统不会缩放，一帧都不出。
-- 横屏 letterbox 破局：检测到竖条后，dpi 不变、宽高对调约 0.8 秒再换回，期间冻结画面并提示「正在自动调整画面比例…」。只对白名单（`QuickApps.LETTERBOX_BREAKOUT_PACKAGES`）和用户设为「总是」的应用做；同一应用失败两次后，本次投屏不再做。
+- 横屏 letterbox 破局：检测到竖条后，dpi 不变、宽高对调约 0.8 秒再换回，期间冻结画面并提示「正在自动调整画面比例…」。只对白名单（`QuickApps.LETTERBOX_BREAKOUT_PACKAGES`）和用户设为「总是」的应用做；同一应用失败两次后，本次投屏在同样或更窄的形状下不再做，变宽后重新试。
+- 横屏虚拟屏改尺寸走 `DisplaySession.resize`，不要直接调 `resizeDisplay`：宽高同向变化时小米手机主屏会闪一下旧画面，`DisplaySpec.resizeSizeFrom` 会微调几个像素避开。
 - `ImageReader`、`VirtualDisplay` 必须强引用，否则被 GC 后停帧；旧的 `ImageReader` 只能在出帧线程上关。
 
 ### 车辆与协议（用户定的长期原则）
