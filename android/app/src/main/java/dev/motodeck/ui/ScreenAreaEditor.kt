@@ -85,5 +85,5 @@ private fun DrawScope.handle(x: Float, y: Float, w: Float, h: Float) =
 /** 手指离线多远以内算拖它。 */
 private val REACH = 48.dp
 private val LINE = 2.dp
-private val HANDLE_LONG = 44.dp
-private val HANDLE_SHORT = 10.dp
+private val HANDLE_LONG = 36.dp
+private val HANDLE_SHORT = 6.dp

@@ -318,7 +318,13 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
             (1 shl 11 /* OWN_DISPLAY_GROUP */) or (1 shl 12 /* ALWAYS_UNLOCKED */) or
             (1 shl 13 /* TOUCH_FEEDBACK_DISABLED */) or (1 shl 14 /* OWN_FOCUS */) or (1 shl 15 /* DEVICE_DISPLAY_GROUP */)
 
-        /** 解析 `dumpsys activity activities` 判断指定屏最顶层 Activity 是否处于 letterbox 状态。 */
+        private val CONFIG_BOUNDS = Regex("mBounds=Rect\\((-?\\d+), (-?\\d+) - (-?\\d+), (-?\\d+)\\)")
+
+        /**
+         * 解析 `dumpsys activity activities`，判断指定屏最顶层 Activity 是否被系统裁成竖条（letterbox）。
+         * 窗口本身已经是横的不算：屏幕比应用支持的最宽比例（高德 2.5∶1）还扁时，系统会在左右各留一条细边并同样报 letterbox，
+         * 这时宽高对调没有用（2026-12-22 实测，4096×1620 上高德窗口 4050×1620）。
+         */
         internal fun parseDisplayLetterboxed(dumpsys: String, displayId: Int): Boolean {
             val header = "Display #$displayId ("
             var inDisplay = false
@@ -339,8 +345,10 @@ internal class DaemonService(private val appUid: Int, context: Context) : IMotoD
                 }
                 if (!inTopActivity) continue
                 if (line.startsWith("areBoundsLetterboxed=")) return line == "areBoundsLetterboxed=true"
-                if (line.startsWith("CurrentConfiguration=") && "letterBoxed=true" in line) {
-                    fallbackConfigLetterboxed = true
+                if (line.startsWith("CurrentConfiguration=")) {
+                    val bounds = CONFIG_BOUNDS.find(line)?.groupValues?.drop(1)?.map { it.toInt() }
+                    if (bounds != null && bounds[2] - bounds[0] > bounds[3] - bounds[1]) return false
+                    if ("letterBoxed=true" in line) fallbackConfigLetterboxed = true
                 }
             }
             return fallbackConfigLetterboxed
