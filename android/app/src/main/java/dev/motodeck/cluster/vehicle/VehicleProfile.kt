@@ -153,6 +153,25 @@ data class DisplaySpec(
     /** 横屏破局脉冲用的临时尺寸：dpi 不变，宽高对调；竖屏屏幕不需要，返回 null（白皮书 6.2）。 */
     fun breakoutPulseSize(): Pair<Int, Int>? = if (width > height) height to width else null
 
+    /**
+     * 从 [fromWidth]×[fromHeight] 改到本尺寸时实际交给系统的宽高，横屏时可能差一两个像素（比例不变，画面看不出）。
+     *
+     * 为什么：小米 17 Pro（Android 17）改虚拟屏尺寸时会用旧画面做切换动画；宽和高同向变化（一起变大，或都没变大）时，
+     * 这张旧画面被画到手机主屏上闪约 0.2 秒。2026-12-22 用随机尺寸改 45 次，八种变化方向全部符合这条规律，
+     * 高只差 1 像素也算（docs/validation/safe-area.md）。所以让高和宽反向变：变宽时不增高，不变宽时至少高 1 像素。
+     * 差得多（超过 [MAX_NUDGE]）就按原尺寸改，宁可闪一下也不改变字号。竖屏没有测过，不处理。其他手机上没有影响。
+     */
+    fun resizeSizeFrom(fromWidth: Int, fromHeight: Int): Pair<Int, Int> {
+        val asIs = width to height
+        if (width <= height || fromWidth <= fromHeight || asIs == fromWidth to fromHeight) return asIs
+        val wider = width > fromWidth
+        if (wider != height > fromHeight) return asIs
+        val h = if (wider) fromHeight else fromHeight + 1
+        val w = Math.round(width.toDouble() * h / height).toInt()
+        val ok = w <= MAX_SIDE && Math.abs(h - height) <= height * MAX_NUDGE && (w > fromWidth) != (h > fromHeight)
+        return if (ok) w to h else asIs
+    }
+
     companion object {
         /** 系统意义上的大屏：Android 16 起横屏铺满兼容开关只在最短边 ≥ 600dp 的屏上生效。 */
         const val LARGE_SCREEN_DP = 600
@@ -168,6 +187,8 @@ data class DisplaySpec(
         const val PHONE_DP = 360
         /** 逻辑尺寸长边上限：GPU 纹理与守护进程都能接受的范围；超出时按比例缩小（最短边随之变小、字变大）。 */
         const val MAX_SIDE = 4096
+        /** [resizeSizeFrom] 最多把尺寸改动多少（占原尺寸的比例）。 */
+        private const val MAX_NUDGE = 0.02
         /** 「仪表等效 dpi」（车辆设置里的显示大小）的范围，只防误填。 */
         const val MIN_DPI = 40
         const val MAX_DPI = 480

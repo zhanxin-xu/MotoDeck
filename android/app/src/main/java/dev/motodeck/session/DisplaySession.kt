@@ -201,7 +201,9 @@ class DisplaySession(initial: DisplaySpec) {
             return
         }
         breakoutGen.incrementAndGet()
-        if (pulsing) {
+        // 破局脉冲期间虚拟屏是竖的，就算目标尺寸和原来一样也要改回去
+        val wasPulsing = pulsing
+        if (wasPulsing) {
             pulsing = false
             unfreeze()
         }
@@ -219,18 +221,19 @@ class DisplaySession(initial: DisplaySpec) {
             }
             reader = next
         }
-        if (target.width != old.width || target.height != old.height || target.dpi != old.dpi) {
-            scaler.setInputSize(target.width, target.height)
-            d.resizeDisplay(displayId, target.width, target.height, target.dpi)
+        if (wasPulsing || target.width != old.width || target.height != old.height || target.dpi != old.dpi) {
+            val (w, h) = target.resizeSizeFrom(width, height)
+            scaler.setInputSize(w, h)
+            d.resizeDisplay(displayId, w, h, target.dpi)
+            width = w; height = h; dpi = target.dpi
         }
-        width = target.width; height = target.height; dpi = target.dpi
         _spec.value = target
         if (target.insets != old.insets) {
             // 虚拟屏改成功了才换画面区域；只挪了位置、虚拟屏尺寸没变时系统不会送新帧，要自己重画
             handler.post { scaler.insets = target.insets }
             redraw()
         }
-        AppLog.i("虚拟屏 $displayId 调整为 ${target.width}x${target.height}/${target.dpi}，输出 ${target.outWidth}x${target.outHeight}" +
+        AppLog.i("虚拟屏 $displayId 调整为 ${width}x$height/$dpi，输出 ${target.outWidth}x${target.outHeight}" +
             if (target.insets == ScreenInsets.NONE) "" else target.insets.run { "，四边各收 左$left% 上$top% 右$right% 下$bottom%" })
         if (shouldBreakout()) scheduleBreakoutCheck()
     }
