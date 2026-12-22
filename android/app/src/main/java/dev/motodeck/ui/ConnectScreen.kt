@@ -57,6 +57,7 @@ import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
 import dev.motodeck.garage.ClusterConnect
 import dev.motodeck.garage.Garage
+import dev.motodeck.garage.SavedVehicle
 import dev.motodeck.launch.AppLog
 import dev.motodeck.session.ProjectionService
 import kotlinx.coroutines.Dispatchers
@@ -153,8 +154,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit
         return
     }
     val selected = if (thinker != null) {
-        val base = checkNotNull(Vehicles.byId(profile.id))
-        base.withScreenShape(shape).withKnownActivated(saved?.knownActivated == true).copy(link = thinker.copy(wifiOnly = wifiOnly == true, requestWifi = mode is ConnectMode.Bound && saved?.thinkerNetwork != null), layoutDpi = profile.layoutDpi)
+        thinkerConnectProfile(profile.id, saved, shape, thinker.copy(wifiOnly = wifiOnly == true, requestWifi = mode is ConnectMode.Bound && saved?.thinkerNetwork != null))
     } else profile.withScreenShape(shape)
     key(selected.id, selected.link) {
         ConnectFlow(
@@ -162,6 +162,12 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit
             onBack = previous, onConnected = onConnected, canChooseAgain = thinker != null && chooseAgain != null,
         )
     }
+}
+
+/** 思骑的连接方式和屏幕形状可以在连接页改，所以从车型重新建配置；这台车已有的激活记录和显示设置要带上。 */
+internal fun thinkerConnectProfile(modelId: String, saved: SavedVehicle?, shape: Int?, link: LinkSpec.ThinkerRide): VehicleProfile {
+    val base = checkNotNull(Vehicles.byId(modelId)).withScreenShape(shape).withKnownActivated(saved?.knownActivated == true).copy(link = link)
+    return saved?.withDisplaySettings(base) ?: base
 }
 
 internal enum class ConnectionReadiness { NEEDS_START, STARTING, READY }
@@ -199,7 +205,7 @@ private fun ConnectionStartup(title: String, readiness: ConnectionReadiness, onB
 
 @Composable
 private fun ConnectFlow(
-    mode: ConnectMode, saved: dev.motodeck.garage.SavedVehicle?, profile: VehicleProfile,
+    mode: ConnectMode, saved: SavedVehicle?, profile: VehicleProfile,
     /** 用户选的屏幕形状（不需要选的车型为 null），连接成功时记进车辆。 */
     shape: Int?,
     onBack: () -> Unit, onConnected: () -> Unit, canChooseAgain: Boolean,
@@ -242,7 +248,9 @@ private fun ConnectFlow(
         scope.launch {
             val error = withContext(Dispatchers.IO) {
                 try {
-                    ClusterConnect.attach(ctx, profile, device) { streamed.value = true }
+                    // 「添加」时这块仪表可能已经属于另一台车，连上后会切到那台车，这次就按它的显示设置投
+                    val owner = if (mode is ConnectMode.Add) Garage.byDevice(device.address) else null
+                    ClusterConnect.attach(ctx, owner?.withDisplaySettings(profile) ?: profile, device) { streamed.value = true }
                     null
                 } catch (e: Exception) {
                     if (thinkerRide) AppLog.i("ThinkerRide：准备投屏失败（${e.javaClass.simpleName}）")

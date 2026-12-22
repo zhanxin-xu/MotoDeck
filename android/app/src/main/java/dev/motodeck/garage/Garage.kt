@@ -50,8 +50,14 @@ data class SavedVehicle(
 
     /** 旧绑定也能从仪表标识还原连接方式，车型仅决定初次推荐。 */
     val profile: VehicleProfile? get() = model?.let { m ->
-        m.copy(link = ClusterLinks.forBinding(m.link, device), layoutDpi = layoutDpi ?: m.layoutDpi, insets = insets)
+        withDisplaySettings(m.copy(link = ClusterLinks.forBinding(m.link, device)))
     }
+
+    /**
+     * 套用这台车的「显示大小」和「显示区域」。连接页会自己重建车辆配置，也要经过这里，
+     * 否则那次投屏会丢掉用户的显示设置；以后新增的显示设置只加在这一处。
+     */
+    fun withDisplaySettings(p: VehicleProfile): VehicleProfile = p.copy(layoutDpi = layoutDpi ?: p.layoutDpi, insets = insets)
 
     val device get() = ClusterDevice(deviceAddress, deviceName, thinkerFlags, thinkerNetwork)
 
