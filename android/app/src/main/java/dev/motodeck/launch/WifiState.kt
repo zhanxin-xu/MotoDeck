@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
 import java.net.Inet4Address
 
 /**
@@ -27,6 +28,9 @@ object WifiState {
     }
 
     fun isConnected(ctx: Context): Boolean = wifiNetwork(ctx) != null
+
+    /** Wi‑Fi 开关是否打开，不管有没有连上网络。 */
+    fun isEnabled(ctx: Context): Boolean = ctx.getSystemService(WifiManager::class.java)?.isWifiEnabled == true
 
     /**
      * 当前 Wi-Fi 的标识：能读到 BSSID 就用 BSSID（系统的受信任网络也按 BSSID 记），

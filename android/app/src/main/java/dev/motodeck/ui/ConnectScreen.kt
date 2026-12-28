@@ -59,6 +59,7 @@ import dev.motodeck.garage.ClusterConnect
 import dev.motodeck.garage.Garage
 import dev.motodeck.garage.SavedVehicle
 import dev.motodeck.launch.AppLog
+import dev.motodeck.launch.WifiState
 import dev.motodeck.session.ProjectionService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -234,9 +235,15 @@ private fun ConnectFlow(
     val staleEnd = remember { ProjectionService.lastEnd.value }
 
     val scope = rememberCoroutineScope()
+    // 手机 Wi‑Fi 没开：先弹窗，打开后接着连这块仪表
+    var waitingWifi by remember { mutableStateOf<ClusterDevice?>(null) }
     fun connect(device: ClusterDevice) {
         if (step is Step.Connecting) return
         scanner?.stop()
+        if (ClusterLinks.needsWifiOn(spec) && !WifiState.isEnabled(ctx)) {
+            waitingWifi = device
+            return
+        }
         if (spec is LinkSpec.ThinkerRide) {
             val modeLabel = if (spec.wifiOnly) "Wi‑Fi" else "蓝牙辅助"
             AppLog.i("ThinkerRide：开始连接 $THINKER_REVISION · $modeLabel · 尺寸 ${shape ?: "自动"}")
@@ -335,6 +342,12 @@ private fun ConnectFlow(
     }
     BackHandler(onBack = cancel)
 
+    waitingWifi?.let { device ->
+        WifiOffPrompt(
+            onCancel = { waitingWifi = null; step = Step.Failed("${ClusterLinks.WIFI_OFF}。", device) },
+            onReady = { waitingWifi = null; connect(device) },
+        )
+    }
     Column(
         Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -473,6 +486,7 @@ private const val RETRY_FAILED = "画面推送恢复失败（"
 internal fun clusterFailureText(end: ClusterSession.End, vehicleName: String?, thinkerRide: Boolean): String {
     val r = end.reason
     return when {
+        r == ClusterLinks.WIFI_OFF -> "$r。"
         // 思骑连接层自行处理通道重接，显示具体原因。
         thinkerRide -> (if (r.startsWith(RETRY_FAILED) && r.endsWith("）")) r.substring(RETRY_FAILED.length, r.length - 1) else r) + "。"
         // 亿连 Wi‑Fi 族的连接层报错已经写明该做什么

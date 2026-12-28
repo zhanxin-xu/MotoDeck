@@ -562,6 +562,8 @@ flowchart LR
 | 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、`ui/`（主界面、连接页、车辆） | 不连仪表的部分手机自测通过（验证记录 #12~#40）；出画面、重新握手、熄火后重新连接待实车 |
 | 保存的车辆 | `garage/Garage.kt`、`garage/ClusterConnect.kt` | 车辆 = 车型 + 绑定的仪表 + 显示大小 + 显示区域；第一次连接出画面才保存；已绑定时按蓝牙地址直连不扫描。手机自测 ✅ |
 
+**亿连蓝牙配网要求手机 Wi‑Fi 开着**（不需要连上网络）：直连组由系统 Wi‑Fi 服务管理，Wi‑Fi 关着时一律拒绝建组。界面在连接前检查，没开就弹窗带用户去系统面板打开，打开后自动继续；与亿连骑行的异同见 [easyride.md](vehicles/easyride.md#连接方式)。
+
 HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck 发起的扫描会被拒（日志 `MIUI PERMISSION DENIED`），解锁后正常。用户在解锁状态下点扫描不受影响；以后做锁屏自动重连时要考虑这一点。详见 [验证记录](validation/m2-cluster-port.md)。
 
 ## 14. 风险与限制

@@ -101,6 +101,15 @@ object ClusterLinks {
         else -> spec
     }
 
+    /** 手机 Wi‑Fi 关着时的结束原因：界面按它给出打开 Wi‑Fi 的入口。 */
+    const val WIFI_OFF = "请开启手机 Wi‑Fi 后再使用"
+
+    /**
+     * 连接前是否要先确认手机 Wi‑Fi 开着。只有亿连蓝牙配网要：手机建 Wi‑Fi 直连组，Wi‑Fi 关着时系统一律拒绝。
+     * 其余方式不在这里拦：凯越、乐骑能改用手机热点，加入仪表直连组的和思骑有自己的提示。
+     */
+    fun needsWifiOn(spec: LinkSpec): Boolean = spec is LinkSpec.EasyConnBle
+
     /** 连接页需要申请的运行时权限。 */
     fun permissions(spec: LinkSpec): Array<String> = when (spec) {
         is LinkSpec.EasyConnBle, is LinkSpec.KoveBle, is LinkSpec.LeqiBle -> EasyConnBleLink.permissions(scan = true)

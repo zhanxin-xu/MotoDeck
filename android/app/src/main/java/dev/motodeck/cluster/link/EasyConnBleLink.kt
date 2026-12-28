@@ -9,6 +9,7 @@ package dev.motodeck.cluster.link
 
 import android.Manifest
 import dev.motodeck.cluster.vehicle.LinkSpec
+import dev.motodeck.launch.WifiState
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -375,6 +376,11 @@ class EasyConnBleLink(
     }
 
     private fun startP2pGroup() {
+        // 通知栏「重新连接」没有界面可弹窗，也可能连到一半 Wi‑Fi 被关：直接说明原因，不再反复请求建组
+        if (!WifiState.isEnabled(context)) {
+            fail(ClusterLinks.WIFI_OFF)
+            return
+        }
         onStatus("正在手机端创建 Wi-Fi Direct 热点…", true)
         val manager = context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
         if (manager == null) {

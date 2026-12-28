@@ -14,6 +14,7 @@ import android.os.IBinder
 import dev.motodeck.client.DaemonClient
 import dev.motodeck.cluster.ClusterSession
 import dev.motodeck.cluster.link.ClusterDevice
+import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.vehicle.DisplaySpec
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.launch.AppLog
@@ -109,7 +110,8 @@ class ProjectionService : Service() {
         val end = lastEnd.value
         if (c == null && end != null && end.projecting) {
             // 投屏中仪表断开（如熄火）：虚拟屏和应用保留，一键按地址重连（交互设计 5.5、E14b）
-            return b.setContentTitle((if (end.reconnectFailed) "没连上仪表。" else "仪表已断开。") + end.vehicle.link.prepareHint)
+            return b.setContentTitle((if (end.reconnectFailed) "没连上仪表。" else "仪表已断开。") +
+                (if (end.end.reason == ClusterLinks.WIFI_OFF) ClusterLinks.WIFI_OFF else end.vehicle.link.prepareHint))
                 .setContentText(listOfNotNull(end.vehicle.title, appName).joinToString(" · "))
                 .addAction(Notification.Action.Builder(null, "重新连接", connect).build()).addAction(close).build()
         }

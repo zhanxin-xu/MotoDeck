@@ -164,11 +164,21 @@ fun MainScreen(open: (Page) -> Unit) {
     // 主界面原地直连失败：还没出画面就结束了，留在主界面展示原因并给「重试连接 / 重新扫描」出口
     val connectFailed = cluster == null && end != null && !end.projecting && !end.end.everStreamed &&
         current != null && end.vehicle.id == current.modelId
+    // 手机 Wi‑Fi 没开：先弹窗，打开后接着连
+    var waitingWifi by remember { mutableStateOf(false) }
+    fun connectOrAskWifi(spec: LinkSpec) {
+        if (ClusterLinks.needsWifiOn(spec) && !WifiState.isEnabled(ctx)) waitingWifi = true
+        else work { ClusterConnect.connectCurrent(ctx) }
+    }
+    if (waitingWifi) WifiOffPrompt(
+        onCancel = { waitingWifi = false },
+        onReady = { waitingWifi = false; work { ClusterConnect.connectCurrent(ctx) } },
+    )
     val askClusterPerms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val v = Garage.current ?: return@rememberLauncherForActivityResult
         val profile = v.profile ?: return@rememberLauncherForActivityResult
         if (ClusterLinks.hasPermissions(ctx, profile.link)) {
-            work { ClusterConnect.connectCurrent(ctx) }
+            connectOrAskWifi(profile.link)
         } else {
             open(Page.Connect(ConnectMode.Bound(v.id)))
         }
@@ -177,7 +187,7 @@ fun MainScreen(open: (Page) -> Unit) {
         val v = current ?: return
         val profile = v.profile ?: return
         if (ClusterLinks.hasPermissions(ctx, profile.link)) {
-            work { ClusterConnect.connectCurrent(ctx) }
+            connectOrAskWifi(profile.link)
         } else {
             askClusterPerms.launch(ClusterLinks.permissions(profile.link))
         }
@@ -641,6 +651,7 @@ private fun MainButton(
     val streaming = phase == ClusterSession.Phase.STREAMING
     val hint = vehicle?.profile?.link?.prepareHint
     val retryFailed = lastEnd?.reconnectFailed == true
+    val wifiOff = lastEnd?.end?.reason == ClusterLinks.WIFI_OFF
     val (label, enabled, action) = when {
         // 必需项没满足：去处理（交互设计 3.3）；但正在投屏 / 仪表已断开时不抢主按钮
         needsSetup && !hasCluster && !disconnected -> Triple("去处理", true) { open(Page.RunCheck) }
@@ -667,7 +678,8 @@ private fun MainButton(
     if (disconnected && !hasCluster && vehicle != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                (if (retryFailed) "没连上仪表。" else "") + (hint?.let { "$it，然后点「重新连接」" } ?: ""),
+                if (wifiOff) "没连上仪表。${ClusterLinks.WIFI_OFF}"
+                else (if (retryFailed) "没连上仪表。" else "") + (hint?.let { "$it，然后点「重新连接」" } ?: ""),
                 Modifier.weight(1f), fontSize = 12.sp, color = if (retryFailed) Moto.Yellow else Moto.TextDim,
             )
             Link(rebindLabel, Modifier.padding(start = 12.dp), fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
@@ -677,7 +689,7 @@ private fun MainButton(
         val thinkerRide = vehicle.profile?.link is LinkSpec.ThinkerRide
         Text(clusterFailureText(lastEnd.end, vehicle.name, thinkerRide), fontSize = 12.sp, color = Moto.Red)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (vehicle.device.isHotspot || thinkerRide) {
+            if (vehicle.device.isHotspot || thinkerRide || wifiOff) {
                 Link("打开 Wi‑Fi 设置", fontSize = 13.sp) {
                     ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
