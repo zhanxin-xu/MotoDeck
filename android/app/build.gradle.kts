@@ -36,8 +36,8 @@ android {
         // getSentFromUid()（校验守护进程身份）需要 API 34；Android 13 的 ContentProvider 方案以后再补
         minSdk = 34
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.1.0-preview.14"
+        versionCode = 16
+        versionName = "0.1.0-preview.15"
         manifestPlaceholders["appLabel"] = "MotoDeck"
     }
     signingConfigs {
