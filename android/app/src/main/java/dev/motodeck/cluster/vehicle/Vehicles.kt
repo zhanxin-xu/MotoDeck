@@ -117,7 +117,6 @@ object Vehicles {
         EasyConnDialects.ZONTES_150D,
     )
     val QJ_SRT550 = easyConnWifi("qj-srt550", "钱江", "SRT550", 1280, 720, 30, 3_500_000, ANY_NAME, EasyConnDialects.GENERIC)
-    val KOVE_450RR_HP = easyConnWifi("kove-450rr-hp", "凯越", "450RR 高性能版", 800, 480, 30, 3_500_000, ANY_NAME, EasyConnDialects.GENERIC)
 
     // ---------------- PXC 厂商自家 App 族（台铃 / 极核，见 docs/vehicles/pxc-vendor-family.md） ----------------
     // 手机加入仪表的 Wi‑Fi 直连组；都是从 CarWithin 移植、未在 MotoDeck 上实车测试的「实验」车型。
@@ -169,8 +168,12 @@ object Vehicles {
     val EASYRIDE = VehicleProfile(
         id = "easyride", brand = GENERIC_BRAND, model = "亿连骑行通用",
         video = VideoSpec(width = 640, height = 352, fps = 30, bitrate = 4_194_304),
-        // 亿连骑行列出附近所有有名字的蓝牙设备；这里先认亿连服务 UUID 和常见名字，找不到时用「显示全部」
-        link = LinkSpec.EasyConnBle(namePrefixes = listOf("KY")),
+        // 和亿连骑行一样先扫码、蓝牙是第二个入口。亿连骑行列出附近所有有名字的蓝牙设备；
+        // 这里先认亿连服务 UUID 和常见名字，找不到时用「显示全部」
+        link = LinkSpec.EasyConnBle(
+            namePrefixes = listOf("KY"), qrFirst = true,
+            prepareHint = "在仪表上打开显示二维码的手机投屏页面（有的叫「WIFI连接」）",
+        ),
         protocol = ProtocolSpec.EasyRide(),
         status = VehicleProfile.Status.PORTED_UNTESTED,
         doc = "docs/vehicles/easyride.md",
@@ -197,11 +200,16 @@ object Vehicles {
         doc = "docs/vehicles/leqi.md",
     )
 
+    /** 已并入 [EASYRIDE] 的 450RR 高性能版。 */
+    const val KOVE_450RR_HP_ID = "kove-450rr-hp"
+
     /** 旧车型只在读保存记录时迁移，车型列表不再重复显示。 */
     fun currentId(id: String): String = when (id) {
         "kove-450r-thinkerride", "kove-450-rally", "kove-525x-2022", "kove-800x-thinkerride" -> THINKER_RIDE.id
         // 亿连骑行的仪表（蓝牙配网），绑定的蓝牙地址照旧可用
         "kove-450rr-man-island-1", "kove-450r-2024" -> EASYRIDE.id
+        // 原来按 Wi‑Fi 直连绑定，绑定信息在 SavedVehicleJson 里改写成扫码直连的格式
+        KOVE_450RR_HP_ID -> EASYRIDE.id
         else -> id
     }
 
@@ -370,15 +378,15 @@ object Vehicles {
         HONDA_NS150LA, HONDA_NWG150, HONDA_NS150GX, HONDA_NS125LA, ZONGSHEN_RT150E,
         CFMOTO_5, CFMOTO_62, CFMOTO_700MT, CFMOTO_800MT, CFMOTO_675SRR, CFMOTO_500SR, CFMOTO_800MTX,
         BENELLI_TRK, BENELLI_552X_2024, VOGE_DS800X, VOGE_SR150C,
-        ZONTES_368E, ZONTES_368G, ZONTES_703RR, ZONTES_150D, QJ_SRT550, KOVE_450RR_HP,
+        ZONTES_368E, ZONTES_368G, ZONTES_703RR, ZONTES_150D, QJ_SRT550,
+        KOVE_625X, KOVE_450RR_MAN_ISLAND_2, KOVE_800X_HARD,
         TAILING_43,
         ZEEHO_62, ZEEHO_AE5I_PRO, ZEEHO_SE_PLUS, ZEEHO_AE2_PRO, ZEEHO_AE4I_PRO_PLUS, ZEEHO_AE3, ZEEHO_AE6,
         QJ_SAI450,
         THINKER_RIDE, EASYRIDE, LEQI,
         NINEBOT_43, NINEBOT_5, NINEBOT_7,
         SHOUQU_43, SHOUQU_5, SHOUQU_5_JPEG, SHOUQU_62,
-        KOVE_625X, MORINI_X_CAPE_1200,
-        KOVE_450RR_MAN_ISLAND_2, KOVE_800X_HARD,
+        MORINI_X_CAPE_1200,
     )
 
     fun byId(id: String?): VehicleProfile? = all.firstOrNull { it.id == id }

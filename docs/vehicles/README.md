@@ -55,7 +55,7 @@
 | [升仕 703RR](zontes-703rr.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [升仕 150D](zontes-150d.md) | PXC（ZONTES_150D） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [钱江 SRT550](qj-srt550.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
-| [凯越 450RR 高性能版](kove-450rr-hp.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [凯越 450RR 高性能版](kove-450rr-hp.md) | PXC | 同亿连骑行通用 | 2026-12-30 起并入[亿连骑行通用](easyride.md)，待实车测试 |
 | [台铃 4.3 寸仪表车型](tailing-4-3in.md) | PXC 厂商分支（TAILING_DASH，JPEG） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [极核 6.2 寸仪表车型](zeeho-6-2in.md) | PXC 厂商分支（ZEEHO_LEGACY） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [极核 AE5i Pro](zeeho-ae5i-pro.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
@@ -66,7 +66,7 @@
 | [极核 AE6 系列](zeeho-ae6.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [钱江 赛 450 / 骁 650](qj-sai450-xiao650.md) | PXC 厂商分支（ZEEHO_SE_PLUS） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [思骑出行通用](thinkerride.md) | 思骑 ThinkerRide | 仪表 Wi‑Fi，蓝牙辅助可选 | 实验，待实车测试 |
-| [亿连骑行通用](easyride.md) | PXC（按亿连骑行 5.3.0） | 亿连蓝牙配网 + 手机建 Wi-Fi 直连组 | 实验；450RR 曼岛一代实车投屏正常（[记录](../validation/easyride-450rr.md)），其他仪表待测 |
+| [亿连骑行通用](easyride.md) | PXC（按亿连骑行 5.3.0） | 扫仪表二维码（仪表热点或 Wi‑Fi 直连），或亿连蓝牙配网 | 实验；450RR 曼岛一代实车投屏正常（[记录](../validation/easyride-450rr.md)），其他仪表待测 |
 | [乐骑机车通用](leqi.md)（品牌入口：台荣荣250 2025 款） | 尔雅（与凯越 TCP 同一套报文，按乐骑机车 2.0.7） | 蓝牙配网 + 手机建 Wi‑Fi 直连组或本地热点；视频 TCP / UDP 按仪表蓝牙特征 | 实验，只跑过单元测试和假仪表，待实车测试 |
 | [九号 4.3 寸仪表车型](ninebot-4-3in.md) | 九号 UDP（JPEG_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [九号 5 寸仪表车型](ninebot-5in.md) | 九号 UDP（H264_RTP） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |

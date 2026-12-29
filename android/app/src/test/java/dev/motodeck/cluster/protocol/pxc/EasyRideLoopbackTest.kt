@@ -97,6 +97,36 @@ class EasyRideLoopbackTest {
         return PxcFraming.exact(video.getInputStream(), length)
     }
 
+    /** 连接层给了唤醒参数时，端口和次数以它为准：默认端口没人听也能连上，连不上时只试给定的次数。 */
+    @Test(timeout = 20_000)
+    fun wakeUsesWhatTheLinkLayerFound() {
+        fun session(port: Int, log: StringBuffer) = EasyRideSession(
+            ClusterRoute("lo", loopback, loopback, "test", wake = ClusterRoute.Wake(port, attempts = 2, retryDelayMs = 10)),
+            EasyRideOptions(), { PxcIdentity(keys, "phone-1") }, phone, { log.append(it).append('\n') }, ports(46000), readyTimeoutMs = 200,
+        )
+        ServerSocket().apply { bind(InetSocketAddress(loopback, 0)) }.use { wake ->
+            val pool = Executors.newSingleThreadExecutor()
+            pool.submit {
+                wake.accept().use { s ->
+                    PxcFraming.read(s.getInputStream(), true)
+                    s.getOutputStream().write(PxcFraming.message(0x70000011, 0, "{\"status\":true}"))
+                }
+            }
+            val log = StringBuffer()
+            val s = session(wake.localPort, log)
+            // 假仪表只应答唤醒，之后的会话超时是预期的
+            assertTrue(runCatching { s.start() }.isFailure)
+            s.close(); pool.shutdownNow()
+            assertTrue(log.toString(), "${wake.localPort} 唤醒成功" in log)
+        }
+        val closedPort = ServerSocket(0, 1, loopback).use { it.localPort }
+        val log = StringBuffer()
+        val s = session(closedPort, log)
+        assertTrue(runCatching { s.start() }.isFailure)
+        s.close()
+        assertTrue(log.toString(), "$closedPort 第 2 次" in log && "第 3 次" !in log)
+    }
+
     @Test(timeout = 40_000)
     fun officialBehaviourFollowsWhatTheInstrumentReports() {
         val log = session(EasyRideOptions(), 41000, frames = 1) { p, wake ->

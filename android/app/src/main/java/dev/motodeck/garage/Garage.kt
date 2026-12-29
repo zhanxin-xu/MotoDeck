@@ -6,6 +6,8 @@ import android.content.Context
 import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerNetwork
 import dev.motodeck.cluster.link.ClusterLinks
+import dev.motodeck.cluster.link.EasyConnBinding
+import dev.motodeck.cluster.link.EasyConnQr
 import dev.motodeck.cluster.vehicle.ScreenInsets
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
@@ -45,6 +47,8 @@ data class SavedVehicle(
     val knownActivated: Boolean = false,
     /** 「显示区域」：四边各往里收多少，在主界面预览上调。 */
     val insets: ScreenInsets = ScreenInsets.NONE,
+    /** 亿连骑行：扫码绑定的连法，原样存回 [ClusterDevice]。 */
+    val easyConn: EasyConnBinding? = null,
 ) {
     val model: VehicleProfile? get() = Vehicles.byId(modelId)?.withScreenShape(screenShape)?.withKnownActivated(knownActivated)
 
@@ -59,12 +63,13 @@ data class SavedVehicle(
      */
     fun withDisplaySettings(p: VehicleProfile): VehicleProfile = p.copy(layoutDpi = layoutDpi ?: p.layoutDpi, insets = insets)
 
-    val device get() = ClusterDevice(deviceAddress, deviceName, thinkerFlags, thinkerNetwork)
+    val device get() = ClusterDevice(deviceAddress, deviceName, thinkerFlags, thinkerNetwork, easyConn)
 
     /** 换成刚连上的仪表；只保存用户同意记住的热点（有密文的）。 */
     fun boundTo(device: ClusterDevice) = copy(
         deviceAddress = device.address, deviceName = device.name, thinkerFlags = device.thinkerFlags,
         thinkerNetwork = device.thinkerNetwork?.takeIf { it.sealed != null },
+        easyConn = device.easyConn?.takeIf { it.persisted != null },
     )
 }
 
@@ -88,7 +93,12 @@ internal object SavedVehicleJson {
         catalogBrand = o.optString("catalogBrand").takeIf { it.isNotEmpty() },
         knownActivated = o.optBoolean("knownActivated") || o.optBoolean("thinkerActivated"),
         insets = readInsets(o.optJSONObject("insets")),
-    )
+        easyConn = o.optString("easyConn").takeIf { it.isNotEmpty() }?.let(EasyConnBinding::restore),
+    ).let { v -> if (o.getString("modelId") == Vehicles.KOVE_450RR_HP_ID) wifiDirectToEasyConn(v) else v }
+
+    /** 450RR 高性能版以前记的是 Wi‑Fi 直连设备，并入亿连骑行通用后不能当成蓝牙地址，改成扫码直连的绑定，照旧按设备名直连。 */
+    private fun wifiDirectToEasyConn(v: SavedVehicle): SavedVehicle =
+        if (v.deviceName.isBlank()) v else v.boundTo(EasyConnBinding.device(EasyConnQr.P2p(v.deviceName, v.deviceAddress, null)))
 
     /** 逐边读，缺的按 0；超出范围的收回到允许的最大值。 */
     private fun readInsets(o: JSONObject?): ScreenInsets = ScreenInsets.Edge.entries.fold(ScreenInsets.NONE) { acc, edge ->
@@ -102,6 +112,7 @@ internal object SavedVehicleJson {
         put("lastConnected", v.lastConnected)
         v.thinkerNetwork?.sealed?.let { put("thinkerNetwork", it) }
         v.thinkerFlags?.let { put("thinkerFlags", it) }
+        v.easyConn?.persisted?.let { put("easyConn", it) }
         v.screenShape?.let { put("screenShape", it); put("thinkerShape", it) }
         v.catalogBrand?.let { put("catalogBrand", it) }
         if (v.knownActivated) { put("knownActivated", true); put("thinkerActivated", true) }
@@ -154,7 +165,7 @@ object Garage {
     fun addOrSwitch(modelId: String, device: ClusterDevice, shape: Int? = null, catalogBrand: String? = null): Pair<SavedVehicle, Boolean> {
         byDevice(device.address)?.let { existing ->
             val v = existing.copy(
-                thinkerFlags = device.thinkerFlags, thinkerNetwork = device.thinkerNetwork?.takeIf { it.sealed != null }, screenShape = shape, catalogBrand = catalogBrand ?: existing.catalogBrand, lastConnected = System.currentTimeMillis(),
+                thinkerFlags = device.thinkerFlags, thinkerNetwork = device.thinkerNetwork?.takeIf { it.sealed != null }, easyConn = device.easyConn?.takeIf { it.persisted != null }, screenShape = shape, catalogBrand = catalogBrand ?: existing.catalogBrand, lastConnected = System.currentTimeMillis(),
             )
             save(_vehicles.value.map { if (it.id == v.id) v else it }, v.id)
             return v to true

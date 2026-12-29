@@ -56,7 +56,7 @@
 | 本田 NWG150 | `(DIRECT-go-)NWG150-` + 6 位字母数字（实车观察：直连设备名没有 `DIRECT-go-` 前缀，热点名有） |
 | 赛科龙 RT150E | `ZS_` 开头 |
 | 春风全系 | `(DIRECT-)CFMOTO-` 或 `CFMOTO_` + 字母数字 |
-| 贝纳利、无极、升仕、钱江、凯越 450RR 高性能版 | 没有规则：CarWithin 里这些车型的 `matches()` 返回 false，要打开「显示全部 P2P 设备」才能选。MotoDeck 对这些车型直接列出附近全部设备，由用户选，不自动连 |
+| 贝纳利、无极、升仕、钱江 | 没有规则：CarWithin 里这些车型的 `matches()` 返回 false，要打开「显示全部 P2P 设备」才能选。MotoDeck 对这些车型直接列出附近全部设备，由用户选，不自动连 |
 
 ## 协议方言（`EasyConnDialects`）
 
@@ -64,7 +64,7 @@ CarWithin 用 `StreamProfile.Transport` 加 `hondaWake()`、`hondaTft()`、`cfmo
 
 | 方言 | CarWithin 对应 | 车型 |
 |---|---|---|
-| `GENERIC` | `EASYCONN_TCP` | 春风（800MT-X 除外）、贝纳利、无极、升仕 368E/368G/703RR、钱江 SRT550、凯越 450RR 高性能版 |
+| `GENERIC` | `EASYCONN_TCP` | 春风（800MT-X 除外）、贝纳利、无极、升仕 368E/368G/703RR、钱江 SRT550 |
 | `SUNDIRO_HONDA_LA` | `NS150LA_TCP`（`hondaWake()`） | 本田 NS150LA（新大洲本田）、本田 NWG150 |
 | `SUNDIRO_HONDA_GX` | `NS150GX_TCP`（`hondaWake()`） | 本田 NS150GX |
 | `EASYRIDE_TFT` | `NS125LA_TCP`、`RT150E_TCP`（`hondaTft()`） | 本田 NS125LA、赛科龙 RT150E（包名按车型填） |

@@ -68,6 +68,7 @@ abstract class PxcSessionBase(
     /**
      * 连唤醒端口发 `0x70000010`，等仪表回 `0x70000011` 且 status 为真。失败时最多试 [attempts] 次；
      * 每次失败后 [giveUpWaking] 返回真就不再唤醒、直接继续（仪表已自己连上来）。
+     * 连接层给了 [ClusterRoute.wake] 时，端口、次数和间隔以它为准。
      */
     protected fun wake(
         phoneType: String,
@@ -77,10 +78,13 @@ abstract class PxcSessionBase(
         allowInstrumentTag: Boolean,
         giveUpWaking: () -> Boolean = { false },
     ) {
+        val port = route.wake?.port ?: ports.wake
+        val limit = route.wake?.attempts ?: attempts
+        val delayMs = route.wake?.retryDelayMs ?: retryDelayMs
         var attempt = 1
         while (true) {
             try {
-                outbound(ports.wake).use { s ->
+                outbound(port).use { s ->
                     s.getOutputStream().write(
                         PxcFraming.message(
                             0x70000010, 0,
@@ -91,16 +95,16 @@ abstract class PxcSessionBase(
                     if (reply.command != 0x70000011 || !json(reply).optBoolean("status"))
                         throw IOException("仪表未接受投屏连接请求")
                 }
-                log("PXC：${ports.wake} 唤醒成功")
+                log("PXC：$port 唤醒成功")
                 return
             } catch (e: IOException) {
-                log("PXC：${ports.wake} 第 $attempt 次连接失败：${e.message}")
+                log("PXC：$port 第 $attempt 次连接失败：${e.message}")
                 if (giveUpWaking()) {
                     log("PXC：仪表已自行连上并报了身份，不再唤醒")
                     return
                 }
-                if (attempt >= attempts || closed) throw e
-                Thread.sleep(retryDelayMs)
+                if (attempt >= limit || closed) throw e
+                Thread.sleep(delayMs)
                 attempt++
             }
         }

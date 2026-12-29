@@ -528,10 +528,10 @@ flowchart LR
 | 协议族 | 连接方式 | 车型（配置） | 状态 |
 |---|---|---|---|
 | PXC（亿连 / CarbitLink 的 RV 投屏，TCP） | 亿连蓝牙配网 + 手机建 5GHz Wi-Fi 直连组 | [凯越 450RR 曼岛一代（亿连仪表）](vehicles/kove-450rr-man-island-1.md)、[450R 24 款（亿连仪表）](vehicles/kove-450r-2024.md)：2026-12-13 起并入下方的亿连骑行通用，车型列表不再单列；原配置保留为诊断页的手动入口 | 实车测试通过（450RR 曼岛一代 2026-12-09；450R 24 款由车友验证） |
-| PXC，亿连 Wi‑Fi 族的 6 种方言（[说明](vehicles/easyconn-family.md)） | 手机加入仪表的 Wi‑Fi 直连组；部分车型也可连仪表热点 | 本田 / 新大洲本田 4 款、赛科龙 RT150E、春风 7 款、贝纳利 2 款、无极 2 款、升仕 4 款、钱江 SRT550、凯越 450RR 高性能版，共 22 款（[车型表](vehicles/README.md)） | 已移植，待实车测试（实验） |
+| PXC，亿连 Wi‑Fi 族的 6 种方言（[说明](vehicles/easyconn-family.md)） | 手机加入仪表的 Wi‑Fi 直连组；部分车型也可连仪表热点 | 本田 / 新大洲本田 4 款、赛科龙 RT150E、春风 7 款、贝纳利 2 款、无极 2 款、升仕 4 款、钱江 SRT550，共 21 款（[车型表](vehicles/README.md)） | 已移植，待实车测试（实验） |
 | PXC 厂商自家 App 分支，5 种方言（[说明](vehicles/pxc-vendor-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 台铃 4.3 寸（JPEG）、极核 6.2 寸 / AE5i Pro / SE+ / AE2 Pro / AE4i Pro+ / AE3 / AE6、钱江赛 450 / 骁 650，共 9 款 | 已移植，待实车测试（实验） |
 | [思骑出行通用](vehicles/thinkerride.md)（TCP 推送） | 手机连接仪表热点，按需启用蓝牙辅助 | 通用仪表及 6 个品牌入口置顶，共用同一档位，支持扫码；仪表不报尺寸，连接前选屏幕形状（列出已知车型，从品牌入口进来只列该品牌）。放行条件、版本识别和蓝牙封包按思骑出行 3.7.1 的行为核对，思骑凭账号放行已激活仪表的那一条改为本机记录加用户确认（[协议说明](vehicles/thinkerride-family.md)） | 实验，待实车测试 |
-| [亿连骑行通用](vehicles/easyride.md)（PXC） | 亿连蓝牙配网，手机建 Wi‑Fi 直连组（扫码等其他连法待做） | 通用仪表入口，凯越下有快捷入口（450RR 曼岛一代、450R 24 款）。回包按仪表自己报的字段走，与亿连骑行 5.3.0 一致，不按车型分方言；与 450RR 做法不同的每一项都能在 Debug 版里切换，用于实车对照 | 实验；450RR 曼岛一代实车按默认做法投屏正常（[记录](validation/easyride-450rr.md)），其他仪表待测 |
+| [亿连骑行通用](vehicles/easyride.md)（PXC） | 先扫仪表二维码（加入仪表热点或 Wi‑Fi 直连），没有二维码时用亿连蓝牙配网 | 通用仪表入口，凯越下有快捷入口（450RR 曼岛一代、450RR 高性能版、450R 24 款）。回包按仪表自己报的字段走，与亿连骑行 5.3.0 一致，不按车型分方言；与 450RR 做法不同的每一项都能在 Debug 版里切换，用于实车对照 | 实验；450RR 曼岛一代实车按默认做法投屏正常（[记录](validation/easyride-450rr.md)），其他仪表待测 |
 | 九号 UDP（类 RTP，7 寸再套 KCP，[说明](vehicles/ninebot-family.md)） | 手机加入仪表的 Wi‑Fi 直连组 | 九号 4.3 寸（JPEG）/ 5 寸 / 7 寸，共 3 款 | 已移植，待实车测试（实验）；车辆蓝牙唤醒未移植 |
 | 首驱（PXC 式控制帧，手机发投屏请求后仪表回连，[说明](vehicles/shouqu-family.md)） | 手机连仪表的 Wi‑Fi 直连或热点 | 首驱 4.3 寸 / 5 寸（H.264、JPEG 两档）/ 6.2 寸，共 4 款 | 已移植，待实车测试（实验） |
 | Yunmo（TCP 推 JPEG、逐张确认，[说明](vehicles/yunmo-family.md)） | 手机连仪表热点（网关 192.168.4.1）或加入仪表的 Wi‑Fi 直连组 | 凯越 625X、摩托莫里尼 X-Cape 1200，共 2 款 | 已移植，待实车测试（实验） |
@@ -544,8 +544,9 @@ flowchart LR
 
 | 部分 | 文件 | 验证 |
 |---|---|---|
-| 亿连蓝牙帧 | `link/EasyConnBleFrames.kt` | 单元测试：CarWithin 实车抓到的帧逐字节比对、分包重组 |
+| 亿连蓝牙帧 | `link/EasyConnBleFrames.kt` | 单元测试：CarWithin 实车抓到的帧逐字节比对、分包重组；握手回应、建网状态等按亿连骑行 5.4.1 的字段布局构造用例 |
 | 亿连蓝牙配网 + 建 5GHz Wi-Fi 直连组 | `link/EasyConnBleLink.kt` | 手机自测：建组（`p2p0` 192.168.49.1，5200MHz）、在组地址上监听三个端口、组内地址按 App uid 走 `p2p0`、释放组 ✅（VPN 连着时未测）；蓝牙扫描见下 |
+| 亿连骑行的扫码连接、通道选择、局域网发现 | `link/EasyConnQr.kt`、`EasyConnApLink.kt`、`EasyConnP2pLink.kt`、`EasyConnDiscovery.kt`、`EasyConnBleChannel.kt`、`EasyConnBinding.kt` | 单元测试：二维码解析、选通道、内容编码与官方结果一致、热点加密保存；连网部分只编译通过，未在手机和仪表上跑过 |
 | PXC 帧格式 | `protocol/pxc/PxcFraming.kt` | 单元测试：分片、心跳字节、仪表标记位、坏长度、半个帧头 |
 | PXC 会话 | `protocol/pxc/PxcSession.kt` | 单元测试：本机回环上的假仪表按实车时序跑完唤醒、身份（验签）、授权、显示参数、媒体协商、开流、时间同步、拉帧、两次 SWITCH_FRONT、P2C 心跳 |
 | 亿连 Wi‑Fi 族方言 | `vehicle/EasyConnDialects.kt`、`protocol/pxc/PxcReplies.kt` | 单元测试：每种方言一个假仪表回环用例（`PxcDialectLoopbackTest`）；CarWithin 的媒体协商、二进制时间同步、升仕 150D 回显用例按原期望字节移植（`PxcRepliesTest`）；450RR 的全部参数取值钉住不变（`VehiclesTest`） |
@@ -562,7 +563,7 @@ flowchart LR
 | 编排、服务、界面 | `ClusterSession.kt`、`ProjectionService`、`ui/`（主界面、连接页、车辆） | 不连仪表的部分手机自测通过（验证记录 #12~#40）；出画面、重新握手、熄火后重新连接待实车 |
 | 保存的车辆 | `garage/Garage.kt`、`garage/ClusterConnect.kt` | 车辆 = 车型 + 绑定的仪表 + 显示大小 + 显示区域；第一次连接出画面才保存；已绑定时按蓝牙地址直连不扫描。手机自测 ✅ |
 
-**亿连蓝牙配网要求手机 Wi‑Fi 开着**（不需要连上网络）：直连组由系统 Wi‑Fi 服务管理，Wi‑Fi 关着时一律拒绝建组。界面在连接前检查，没开就弹窗带用户去系统面板打开，打开后自动继续；与亿连骑行的异同见 [easyride.md](vehicles/easyride.md#连接方式)。
+**亿连的扫码和蓝牙配网都要求手机 Wi‑Fi 开着**（不需要连上网络）：直连组由系统 Wi‑Fi 服务管理，Wi‑Fi 关着时一律拒绝建组。界面在连接前检查，没开就弹窗带用户去系统面板打开，打开后自动继续；与亿连骑行的异同见 [easyride.md](vehicles/easyride.md#连接方式)。
 
 HyperOS 的蓝牙扫描另有一层系统自己的拦截：锁屏时 MotoDeck 发起的扫描会被拒（日志 `MIUI PERMISSION DENIED`），解锁后正常。用户在解锁状态下点扫描不受影响；以后做锁屏自动重连时要考虑这一点。详见 [验证记录](validation/m2-cluster-port.md)。
 

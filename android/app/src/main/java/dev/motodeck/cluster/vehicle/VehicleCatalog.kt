@@ -23,8 +23,8 @@ internal object VehicleCatalog {
         VehicleEntry(Vehicles.THINKER_RIDE, "天鹰", "TT150"),
         VehicleEntry(Vehicles.THINKER_RIDE, "新世纪", "火牙 400"),
         VehicleEntry(Vehicles.THINKER_RIDE, "春风", "250NK（演示仪表，原厂配置待确认）"),
-        // 亿连骑行目前只做了蓝牙配网；扫码连 Wi‑Fi 的仪表（如银钢）等支持扫码后再加
-        VehicleEntry(Vehicles.EASYRIDE, "凯越", "450RR 曼岛一代、450R 24 款（亿连仪表，蓝牙名 KY 开头）"),
+        // 扫码连 Wi‑Fi 的其他品牌仪表（如银钢）等有人实车试过再加
+        VehicleEntry(Vehicles.EASYRIDE, "凯越", "450RR 曼岛一代、450RR 高性能版、450R 24 款（亿连仪表，蓝牙名 KY 开头）"),
         // 台荣是乐骑机车 App 所属公司（浙江乐骑机车）的自有品牌；乐骑仪表供货的其他品牌不一定用这个 App，不列
         VehicleEntry(Vehicles.LEQI, "台荣", "荣250 Max、荣250 Pro、荣250 Play（2025 款，7 寸触摸 TFT 仪表）"),
     )

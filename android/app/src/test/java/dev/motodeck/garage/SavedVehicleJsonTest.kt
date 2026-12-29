@@ -67,6 +67,31 @@ class SavedVehicleJsonTest {
         assertFalse((checkNotNull(rebound.profile).link as LinkSpec.ThinkerRide).wifiOnly)
     }
 
+    @Test fun easyConnBindingRoundTripsAndOldVehiclesHaveNone() {
+        val old = SavedVehicle("v1", "车", "easyride", "AA:BB", "KY")
+        assertFalse(SavedVehicleJson.write(old).has("easyConn"))
+        assertNull(SavedVehicleJson.read(SavedVehicleJson.write(old)).easyConn)
+        val stored = """{"type":"p2p","name":"CAR-01"}"""
+        val v = old.boundTo(dev.motodeck.cluster.link.ClusterDevice("p2p:CAR-01", "CAR-01", easyConn = dev.motodeck.cluster.link.EasyConnBinding.restore(stored)))
+        val back = SavedVehicleJson.read(SavedVehicleJson.write(v))
+        assertEquals(v, back)
+        assertEquals(stored, back.device.easyConn?.persisted)
+        // 改绑蓝牙仪表后不留扫码信息
+        assertNull(v.boundTo(dev.motodeck.cluster.link.ClusterDevice("AA:BB", "KY")).easyConn)
+        // 认不出的内容当作没有，车辆照样读得出来
+        assertNull(SavedVehicleJson.read(SavedVehicleJson.write(old).put("easyConn", "???")).easyConn)
+    }
+
+    /** 450RR 高性能版并入亿连骑行通用：原来绑的 Wi‑Fi 直连设备改成扫码直连，不会被当成蓝牙地址。 */
+    @Test fun kove450rrHpMovesToEasyRideKeepingWifiDirect() {
+        val o = JSONObject("""{"id":"v1","name":"我的车","modelId":"kove-450rr-hp","deviceAddress":"02:11:22:33:44:55","deviceName":"CAR-01","layoutDpi":120}""")
+        val v = SavedVehicleJson.read(o)
+        assertEquals(Vehicles.EASYRIDE.id, v.modelId)
+        assertEquals("p2p:CAR-01" to 120, v.deviceAddress to v.layoutDpi)
+        assertEquals(dev.motodeck.cluster.link.EasyConnQr.P2p("CAR-01", "02:11:22:33:44:55", null), v.device.easyConn?.resolve())
+        assertEquals(v, SavedVehicleJson.read(SavedVehicleJson.write(v)))
+    }
+
     @Test fun insetsDefaultToFullScreenAndFollowTheVehicle() {
         val old = SavedVehicleJson.read(legacy(""","screenShape":8"""))
         assertEquals(ScreenInsets.NONE, old.insets)

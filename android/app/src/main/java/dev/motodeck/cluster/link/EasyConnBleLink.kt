@@ -5,6 +5,8 @@
 // 含 #276 的建网轮询、Wi-Fi 直连组复用 / 清理与 BUSY 重试）。配网与建组流程逐项保留；
 // 改动：交出 MotoDeck 的 ClusterRoute（不再依赖 CarWithin 的 Target / P2pController），
 // 扫描时按车辆配置的蓝牙名前缀匹配，权限只保留 Android 13+ 的组合（MotoDeck minSdk 34）。
+// 选特征、写入方式、重试、握手回应和 0x50 各状态的处理按亿连骑行 5.4.1（versionCode 42）的行为补充，
+// 只对照行为，没有使用其代码。见 docs/vehicles/easyride.md。
 package dev.motodeck.cluster.link
 
 import android.Manifest
@@ -43,13 +45,19 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Collections
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 /**
- * BLE provisioning + phone-hosted Wi-Fi Direct Group Owner link for EasyConn / CarbitLink
- * motorcycle dashboards (e.g., KOVE 450RR Man Island 1st gen, KY055D46 / channel 21318).
+ * 亿连仪表的蓝牙配网：握手后问仪表怎么建网（`0x50`），按它的回答三选一：
+ * - 2：手机建 Wi‑Fi 直连组，把热点名和密码发给仪表（450RR 曼岛一代，KY055D46 / channel 21318）；
+ * - 1：手机加入仪表给出的直连设备（[EasyConnP2pLink]）；
+ * - 0：已在同一个局域网，用 mDNS 找仪表，找不到再按 2 处理。
  */
 @SuppressLint("MissingPermission")
 class EasyConnBleLink(
@@ -63,17 +71,19 @@ class EasyConnBleLink(
 ) : ClusterLink {
     class Scanner(
         private val context: Context,
-        /** 仪表广播这个服务也算认得；null 表示只按蓝牙名认（乐骑）。 */
-        private val serviceUuid: UUID?,
+        /** 仪表广播这些服务之一也算认得；空表示只按蓝牙名认（乐骑）。 */
+        private val services: Set<UUID>,
         private val matchesName: (String) -> Boolean,
         private val protocolName: String,
         private val binding: (ClusterDevice) -> ClusterDevice = { it },
+        /** 仪表和很多别的设备都用的服务：列出来让用户选，不当作认得。 */
+        private val genericServices: Set<UUID> = emptySet(),
     ) : ClusterScanner {
         constructor(context: Context, spec: LinkSpec.EasyConnBle) : this(
-            context, EasyConnBleFrames.ADVERTISED_SERVICE_UUID,
+            context, EasyConnBleChannel.OWN_SERVICES,
             { name -> spec.namePrefixes.any { name.startsWith(it, ignoreCase = true) } ||
                 spec.nameKeywords.any { name.contains(it, ignoreCase = true) } },
-            "亿连",
+            "亿连", genericServices = EasyConnBleChannel.GENERIC_SERVICES,
         )
 
         private val main = Handler(Looper.getMainLooper())
@@ -102,8 +112,9 @@ class EasyConnBleLink(
                     override fun onScanResult(callbackType: Int, result: ScanResult) {
                         val bleDevice = result.device ?: return
                         val name = (result.scanRecord?.deviceName ?: runCatching { bleDevice.name }.getOrNull()).orEmpty().trim()
-                        val advertisesService = serviceUuid != null && result.scanRecord?.serviceUuids?.contains(ParcelUuid(serviceUuid)) == true
-                        if (!advertisesService && !matchesName(name) && !(showAll && name.isNotEmpty())) return
+                        val advertised = result.scanRecord?.serviceUuids.orEmpty().map(ParcelUuid::getUuid)
+                        val known = advertised.any { it in services } || matchesName(name)
+                        if (!known && (name.isEmpty() || !(showAll || advertised.any { it in genericServices }))) return
                         val found = binding(ClusterDevice(
                             bleDevice.address, name.ifEmpty { "$protocolName (${bleDevice.address.takeLast(5)})" },
                         ))
@@ -111,7 +122,10 @@ class EasyConnBleLink(
                             if (callback !== this) return@post
                             val current = mutableState.value
                             if (current.devices.none { it.address == found.address }) {
-                                mutableState.value = current.copy(devices = current.devices + found)
+                                mutableState.value = current.copy(
+                                    devices = current.devices + found,
+                                    unsure = if (known) current.unsure else current.unsure + found.address,
+                                )
                             }
                         }
                     }
@@ -159,8 +173,26 @@ class EasyConnBleLink(
     private val assembler = EasyConnBleFrames.FrameAssembler()
     private val writeQueue = ArrayDeque<ByteArray>()
     private var gatt: BluetoothGatt? = null
-    private var characteristic: BluetoothGattCharacteristic? = null
+    private var channel: EasyConnBleChannel? = null
+    private var notifyChar: BluetoothGattCharacteristic? = null
+    private var writeChar: BluetoothGattCharacteristic? = null
     private var writeInFlight = false
+    /** 亿连骑行要仪表确认每次写入；没有回应时改用不确认的写法再试一次。 */
+    private var unconfirmedWrites = false
+    private var connectRetries = 0
+    /** 收到过仪表的握手回应。 */
+    private var greeted = false
+    private var wantsPhoneIp = false
+    private var receivedChunks = 0
+    private var receivedFrames = 0
+    private var firstBytes = ""
+    private var afterBond: (() -> Unit)? = null
+    private var bondReceiverRegistered = false
+    private var bondTried = false
+    /** 仪表要手机加入它的直连设备时，由它接着连。 */
+    private var child: ClusterLink? = null
+    private var discovery: EasyConnDiscovery? = null
+    private var requestedFrequency = 0
     private var closed = false
     private var routeDelivered = false
     private var deliveredRemoteIp: String? = null
@@ -175,10 +207,25 @@ class EasyConnBleLink(
     private var localIp: Inet4Address? = null
 
     private val connectTimeout = Runnable {
-        fail("亿连 BLE 配网超时，请确认仪表停留在「WIFI连接」二维码界面后重试")
+        fail("亿连蓝牙配网超时：请让仪表停在「WIFI连接」二维码页面后重试，仪表显示二维码时可以改用扫码连接")
     }
     private val writeTimeout = Runnable {
-        fail("亿连仪表蓝牙写入超时")
+        val ch = channel
+        if (!greeted && !unconfirmedWrites && ch != null && ch.confirmedWrite && ch.canWriteWithoutResponse) {
+            // 上一次写入还占着系统的队列，只能重新连
+            onLog("亿连 BLE：仪表不确认写入，改用不确认的写法重新连接")
+            unconfirmedWrites = true
+            reopen()
+        } else fail("亿连仪表蓝牙写入超时")
+    }
+    private val noReplyTask = Runnable {
+        onLog("亿连 BLE：握手没有回应（${receivedSummary()}），再发一次")
+        if (channel?.canWriteWithoutResponse == true) unconfirmedWrites = true
+        sendHandshake(retry = false)
+    }
+    private val giveUpTask = Runnable {
+        onLog("亿连 BLE：握手仍没有回应（${receivedSummary()}）")
+        fail("仪表没有回应蓝牙握手：请把仪表切到显示二维码的投屏页面，改用扫码连接")
     }
     private val createGroupTask = Runnable {
         if (!closed && !apInfoSent) createGroupInternal()
@@ -193,6 +240,21 @@ class EasyConnBleLink(
             if (closed || apInfoSent) return
             queryGroupInfo()
             main.postDelayed(this, 400)
+        }
+    }
+
+    private val noBuildNetTask = Runnable {
+        fail("仪表回应了蓝牙握手，但不支持用蓝牙配网：请把仪表切到显示二维码的投屏页面，改用扫码连接")
+    }
+
+    private val bondReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+            val bonded = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+            if (closed || !bonded.address.equals(device.address, ignoreCase = true)) return
+            when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
+                BluetoothDevice.BOND_BONDED -> afterBond?.let { afterBond = null; onLog("亿连 BLE：已和仪表蓝牙配对"); it() }
+                BluetoothDevice.BOND_NONE -> if (afterBond != null) fail("没有和仪表蓝牙配对：请在系统提示里点「配对」后重试")
+            }
         }
     }
 
@@ -228,23 +290,56 @@ class EasyConnBleLink(
             onStatus("正在连接仪表蓝牙 ${device.name}…", true)
             onLog("亿连 BLE：开始连接 ${device.name} (${device.address})")
             main.postDelayed(connectTimeout, 40_000)
-            try {
-                gatt = bluetooth.getRemoteDevice(device.address)
-                    .connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-                if (gatt == null) fail("无法发起仪表蓝牙连接")
-            } catch (e: RuntimeException) {
-                fail("仪表蓝牙连接异常：${e.message}")
-            }
+            open()
         }
+    }
+
+    private fun open() {
+        if (closed) return
+        try {
+            gatt = adapter(context)?.getRemoteDevice(device.address)
+                ?.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            if (gatt == null) fail("无法发起仪表蓝牙连接")
+        } catch (e: RuntimeException) {
+            fail("仪表蓝牙连接异常：${e.message}")
+        }
+    }
+
+    private fun closeGatt() {
+        val active = gatt
+        gatt = null
+        channel = null
+        notifyChar = null
+        writeChar = null
+        writeInFlight = false
+        writeQueue.clear()
+        assembler.reset()
+        for (task in listOf(writeTimeout, noReplyTask, giveUpTask, buildNetRetryTask)) main.removeCallbacks(task)
+        if (active != null) {
+            runCatching { active.disconnect() }
+            runCatching { active.close() }
+        }
+    }
+
+    private fun reopen() {
+        closeGatt()
+        main.postDelayed({ open() }, RECONNECT_DELAY_MS)
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) = onMain(g) {
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                if (!routeDelivered) {
-                    fail("仪表蓝牙已断开（status=$status）")
-                } else {
-                    onLog("亿连 BLE：蓝牙通道已断开（status=$status），保持当前 Wi-Fi 投屏")
+                when {
+                    routeDelivered -> onLog("亿连 BLE：蓝牙通道已断开（status=$status），保持当前 Wi-Fi 投屏")
+                    child != null || discovery != null -> {
+                        onLog("亿连 BLE：蓝牙通道已断开（status=$status），继续连接仪表的网络")
+                        closeGatt()
+                    }
+                    !greeted && afterBond == null && ++connectRetries <= MAX_CONNECT_RETRIES -> {
+                        onLog("亿连 BLE：蓝牙断开（status=$status），重新连接（第 $connectRetries 次）")
+                        reopen()
+                    }
+                    else -> fail("仪表蓝牙已断开（status=$status）")
                 }
                 return@onMain
             }
@@ -260,119 +355,247 @@ class EasyConnBleLink(
                 fail("发现仪表蓝牙服务失败（$status）")
                 return@onMain
             }
-            val targetChar = g.services.firstNotNullOfOrNull { svc ->
-                svc.getCharacteristic(EasyConnBleFrames.CHARACTERISTIC_UUID)
-            }
-            if (targetChar == null) {
-                fail("未找到亿连配网特征值 (0000b362)")
+            onLog("亿连 BLE：仪表服务 ${describe(g)}")
+            val chosen = EasyConnBleChannel.select(
+                g.services.flatMap { s -> s.characteristics.map { EasyConnBleChannel.Characteristic(s.uuid, it.uuid, it.properties) } },
+            )
+            val notify = chosen?.let { g.getService(it.notify.service)?.getCharacteristic(it.notify.uuid) }
+            val write = chosen?.let { g.getService(it.write.service)?.getCharacteristic(it.write.uuid) }
+            if (chosen == null || notify == null || write == null) {
+                fail("这个蓝牙设备没有亿连配网通道：请确认选的是仪表，或改用扫码连接")
                 return@onMain
             }
-            val cccd = targetChar.getDescriptor(EasyConnBleFrames.CCCD_UUID)
-            if (cccd == null) {
-                fail("亿连配网特征值缺少通知描述符")
-                return@onMain
-            }
-            val notifyValue = when {
-                (targetChar.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0 ->
-                    BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                (targetChar.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0 ->
-                    BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-                else -> {
-                    fail("亿连配网特征值不支持通知")
-                    return@onMain
-                }
-            }
-            characteristic = targetChar
-            if (!g.setCharacteristicNotification(targetChar, true) || !writeDescriptorCompat(g, cccd, notifyValue)) {
-                fail("无法启用仪表蓝牙通知")
-            }
+            channel = chosen
+            notifyChar = notify
+            writeChar = write
+            if (!chosen.confirmedWrite) unconfirmedWrites = true
+            onLog("亿连 BLE：用 ${chosen.label} 通道${if (chosen.encoded) "（内容编码）" else ""}")
+            enableNotifications(g)
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = onMain(g) {
             if (descriptor.uuid != EasyConnBleFrames.CCCD_UUID) return@onMain
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                fail("启用仪表蓝牙通知失败（$status）")
+                if (!bondFor(g, status) { enableNotifications(g) }) fail("启用仪表蓝牙通知失败（$status）")
                 return@onMain
             }
-            onStatus("正在与仪表蓝牙握手…", true)
-            onLog("亿连 BLE：通知已启用，发送握手 (0x30)")
-            main.postDelayed({
-                if (!closed && gatt === g) {
-                    enqueueFrame(EasyConnBleFrames.handshakeFrame(phoneId))
-                }
-            }, 150)
+            handshakeSoon(g)
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {
-            if (ch.uuid == EasyConnBleFrames.CHARACTERISTIC_UUID) {
-                val copy = value.copyOf()
-                onMain(g) { handleIncoming(copy) }
-            }
-        }
-
-        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
-            if (Build.VERSION.SDK_INT < 33 && ch.uuid == EasyConnBleFrames.CHARACTERISTIC_UUID) {
-                val copy = ch.value?.copyOf() ?: return
-                onMain(g) { handleIncoming(copy) }
-            }
+            val copy = value.copyOf()
+            onMain(g) { if (ch.uuid == notifyChar?.uuid) handleIncoming(copy) }
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) = onMain(g) {
-            if (ch.uuid != EasyConnBleFrames.CHARACTERISTIC_UUID) return@onMain
+            if (ch.uuid != writeChar?.uuid) return@onMain
             main.removeCallbacks(writeTimeout)
             writeInFlight = false
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                fail("仪表蓝牙写入失败（$status）")
+                writeQueue.clear()
+                when {
+                    bondFor(g, status) { if (greeted) requestNet() else sendHandshake(retry = true) } -> {}
+                    !greeted && !unconfirmedWrites && channel?.canWriteWithoutResponse == true -> {
+                        onLog("亿连 BLE：写入失败（$status），改用不确认的写法")
+                        unconfirmedWrites = true
+                        sendHandshake(retry = true)
+                    }
+                    else -> fail("仪表蓝牙写入失败（$status）")
+                }
                 return@onMain
             }
             main.postDelayed({ if (!closed) pumpWrites() }, 15)
         }
     }
 
-    private fun handleIncoming(chunk: ByteArray) {
-        for (frame in assembler.append(chunk)) {
-            when (frame.cmd) {
-                EasyConnBleFrames.CMD_HANDSHAKE_RESP -> {
-                    onLog("亿连 BLE：收到握手响应 (0x59, ${frame.payload.size} 字节)，请求建网 (0x50)")
-                    onStatus("蓝牙握手成功，正在请求建网…", true)
-                    buildNetRetries = 0
-                    enqueueFrame(EasyConnBleFrames.buildNetRequestFrame())
-                }
-                EasyConnBleFrames.CMD_BUILD_NET -> {
-                    val status = EasyConnBleFrames.parseBuildNetStatus(frame.payload)
-                    if (status == EasyConnBleFrames.BUILD_STATUS_NOT_READY) {
-                        if (++buildNetRetries == 1 || buildNetRetries % 10 == 0) {
-                            onLog("亿连 BLE：建网响应 (0x50) status=$status（第 $buildNetRetries 次）")
-                        }
-                        main.removeCallbacks(buildNetRetryTask)
-                        main.postDelayed(buildNetRetryTask, 600)
-                    } else if (status == EasyConnBleFrames.BUILD_STATUS_PHONE_P2P_GO || status == 0) {
-                        onLog("亿连 BLE：建网响应 (0x50) status=$status")
-                        main.removeCallbacks(buildNetRetryTask)
-                        if (!p2pStarted) {
-                            p2pStarted = true
-                            startP2pGroup()
-                        }
-                    } else {
-                        onLog("亿连 BLE：建网响应 (0x50) status=$status")
-                        fail("仪表返回未知建网状态（status=$status）")
-                    }
-                }
-                EasyConnBleFrames.CMD_CAR_NET_INFO -> {
-                    val ip = EasyConnBleFrames.parseCarIpv4(frame.payload)
-                    onLog("亿连 BLE：收到仪表网络信息 (0x53) ip=$ip")
-                    if (ip == null) {
-                        onLog("亿连 BLE：未能解析仪表 IPv4：${frame.payloadText()}")
-                        return
-                    }
-                    deliverRoute(ip)
-                }
-                else -> {
-                    onLog("亿连 BLE：收到帧 cmd=0x${frame.cmd.toString(16)} len=${frame.payload.size}")
-                }
-            }
+    /** 服务和特征的短编号加属性位，只用来判断该走哪种通道。 */
+    private fun describe(g: BluetoothGatt) = g.services.joinToString("；") { s ->
+        "${shortId(s.uuid)}[${s.characteristics.joinToString(" ") { "${shortId(it.uuid)}:${it.properties.toString(16)}" }}]"
+    }
+
+    private fun enableNotifications(g: BluetoothGatt) {
+        val ch = notifyChar ?: return
+        if (!g.setCharacteristicNotification(ch, true)) return fail("无法启用仪表蓝牙通知")
+        val cccd = ch.getDescriptor(EasyConnBleFrames.CCCD_UUID)
+        if (cccd == null) {
+            onLog("亿连 BLE：仪表没有通知描述符，直接握手")
+            return handshakeSoon(g)
         }
+        val value = if (ch.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        if (g.writeDescriptor(cccd, value) != BluetoothStatusCodes.SUCCESS) fail("无法启用仪表蓝牙通知")
+    }
+
+    /** 仪表要求加密（状态 5 / 15）时先配对，成功后做 [then]；不是这种情况、或已经配过一次时返回 false。 */
+    private fun bondFor(g: BluetoothGatt, status: Int, then: () -> Unit): Boolean {
+        if (status != BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION && status != BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) return false
+        if (bondTried) return false
+        bondTried = true
+        for (task in listOf(noReplyTask, giveUpTask)) main.removeCallbacks(task)
+        if (g.device.bondState == BluetoothDevice.BOND_BONDED) {
+            main.postDelayed({ if (!closed && gatt === g) then() }, 500)
+            return true
+        }
+        onStatus("仪表要求蓝牙配对，请在系统提示里确认…", true)
+        onLog("亿连 BLE：仪表要求配对（$status）")
+        afterBond = { if (gatt === g) then() }
+        if (!bondReceiverRegistered) {
+            // 系统广播，来自蓝牙进程
+            context.registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), Context.RECEIVER_EXPORTED)
+            bondReceiverRegistered = true
+        }
+        // 系统可能已经自己开始配对，这时 createBond 返回 false，等广播即可
+        if (!g.device.createBond() && g.device.bondState != BluetoothDevice.BOND_BONDING) {
+            afterBond = null
+            return false
+        }
+        return true
+    }
+
+    private fun handshakeSoon(g: BluetoothGatt) {
+        onStatus("正在与仪表蓝牙握手…", true)
+        onLog("亿连 BLE：通知已启用，1 秒后握手 (0x30)")
+        main.postDelayed({ if (!closed && gatt === g) sendHandshake(retry = true) }, HANDSHAKE_DELAY_MS)
+    }
+
+    private fun sendHandshake(retry: Boolean) {
+        if (closed || greeted) return
+        for (task in listOf(noReplyTask, giveUpTask)) main.removeCallbacks(task)
+        if (retry) main.postDelayed(noReplyTask, NO_REPLY_MS) else main.postDelayed(giveUpTask, GIVE_UP_MS)
+        enqueueFrame(EasyConnBleFrames.handshakeFrame(phoneId))
+    }
+
+    private fun receivedSummary() =
+        if (receivedChunks == 0) "没收到任何数据" else "收到 $receivedChunks 段、$receivedFrames 个完整帧，开头 $firstBytes"
+
+    private fun handleIncoming(chunk: ByteArray) {
+        // 只记帧头三个字节：后面可能有仪表的编号和口令
+        if (receivedChunks++ == 0) firstBytes = chunk.take(3).joinToString(" ") { "%02x".format(it) }
+        for (raw in assembler.append(chunk)) {
+            receivedFrames++
+            val frame = if (channel?.encoded != true || raw.payload.isEmpty()) raw else {
+                val clear = EasyConnBleCodec.decode(raw.payload)
+                if (clear == null) onLog("亿连 BLE：帧 0x${raw.cmd.toString(16)} 解码失败，按原文处理")
+                raw.copy(payload = clear ?: raw.payload)
+            }
+            handleFrame(frame)
+            if (closed) return
+        }
+    }
+
+    private fun handleFrame(frame: EasyConnBleFrames.Frame) {
+        when (frame.cmd) {
+            EasyConnBleFrames.CMD_HANDSHAKE_REQ, EasyConnBleFrames.CMD_HANDSHAKE_RESP, EasyConnBleFrames.CMD_HANDSHAKE_RESP_HUD -> onHello(frame)
+            EasyConnBleFrames.CMD_BUILD_NET -> onBuildNet(frame)
+            EasyConnBleFrames.CMD_CAR_NET_INFO -> {
+                val ip = EasyConnBleFrames.parseCarIpv4(frame.payload)
+                onLog("亿连 BLE：收到仪表网络信息 (0x53)${if (ip == null) "，里面没有可用的地址" else ""}")
+                if (ip != null) deliverRoute(ip)
+            }
+            EasyConnBleFrames.CMD_SYNC_TIME -> {
+                val now = System.currentTimeMillis()
+                enqueueFrame(EasyConnBleFrames.syncTimeFrame(now, TimeZone.getDefault().getOffset(now)))
+            }
+            EasyConnBleFrames.CMD_QUERY_TIME ->
+                enqueueFrame(EasyConnBleFrames.queryTimeFrame(SimpleDateFormat("dd.MM.yyyy HH:mm:ss:zzz", Locale.US).format(Date())))
+            else -> onLog("亿连 BLE：收到帧 cmd=0x${frame.cmd.toString(16)} len=${frame.payload.size}")
+        }
+    }
+
+    private fun onHello(frame: EasyConnBleFrames.Frame) {
+        val hello = EasyConnBleFrames.parseHello(frame)
+        val cmd = "0x${frame.cmd.toString(16)}"
+        // 有的蓝牙模块会把手机发的内容原样弹回来，那不是仪表的回应
+        if (hello == null && frame.cmd == EasyConnBleFrames.CMD_HANDSHAKE_REQ) return onLog("亿连 BLE：收到手机自己发的握手 ($cmd)，忽略")
+        if (greeted) return onLog("亿连 BLE：又收到握手回应 ($cmd)，忽略")
+        greeted = true
+        for (task in listOf(noReplyTask, giveUpTask)) main.removeCallbacks(task)
+        onLog("亿连 BLE：收到握手回应 ($cmd，${frame.payload.size} 字节，字段 ${EasyConnBleFrames.helloFields(frame)})，能力 ${hello?.functions ?: "未知"}，channel ${hello?.channel ?: "未知"}")
+        if (frame.cmd == EasyConnBleFrames.CMD_HANDSHAKE_RESP_HUD)
+            return fail("这块仪表的蓝牙只接收导航信息，不能用来投屏：请把仪表切到显示二维码的投屏页面，改用扫码连接")
+        if (hello?.canBuildNet != true) {
+            // 亿连骑行遇到没声明的仪表不会请求建网；试一次，没回应就早点告诉用户换扫码，不等到总超时
+            onLog("亿连 BLE：仪表没有声明支持蓝牙配网，仍然试一次")
+            main.postDelayed(noBuildNetTask, NO_BUILD_NET_MS)
+        }
+        wantsPhoneIp = hello?.wantsPhoneIp == true
+        if (hello?.needsVerify == true) enqueueFrame(EasyConnBleFrames.verifyResultFrame())
+        onStatus("蓝牙握手成功，正在请求建网…", true)
+        requestNet()
+    }
+
+    private fun requestNet() {
+        buildNetRetries = 0
+        enqueueFrame(EasyConnBleFrames.buildNetRequestFrame())
+    }
+
+    private fun onBuildNet(frame: EasyConnBleFrames.Frame) {
+        val net = EasyConnBleFrames.parseBuildNet(frame.payload)
+        greeted = true
+        for (task in listOf(noReplyTask, giveUpTask, noBuildNetTask)) main.removeCallbacks(task)
+        // 已经按仪表的回答开始建网，之后重复的状态不再处理
+        if (p2pStarted || child != null || discovery != null) return onLog("亿连 BLE：建网中又收到 0x50 status=${net?.status}，忽略")
+        main.removeCallbacks(buildNetRetryTask)
+        if (net?.status != EasyConnBleFrames.BUILD_STATUS_NOT_READY) onLog("亿连 BLE：建网响应 (0x50) status=${net?.status}")
+        when (net?.status) {
+            EasyConnBleFrames.BUILD_STATUS_NOT_READY -> {
+                if (++buildNetRetries == 1 || buildNetRetries % 10 == 0) onLog("亿连 BLE：建网响应 (0x50) status=-1（第 $buildNetRetries 次）")
+                main.postDelayed(buildNetRetryTask, 600)
+            }
+            EasyConnBleFrames.BUILD_STATUS_PHONE_P2P_GO -> startPhoneGroup(net.phoneApFrequency)
+            EasyConnBleFrames.BUILD_STATUS_SAME_LAN -> findOnLan(net.phoneApFrequency)
+            EasyConnBleFrames.BUILD_STATUS_JOIN_CLUSTER -> joinCluster(net.cluster)
+            EasyConnBleFrames.BUILD_STATUS_DENIED -> fail("仪表拒绝了连接：请在仪表上允许手机连接后重试，或改用扫码连接")
+            else -> fail("仪表返回未知建网状态（status=${net?.status}），请改用扫码连接")
+        }
+    }
+
+    private fun startPhoneGroup(frequency: Int) {
+        if (p2pStarted) return
+        p2pStarted = true
+        requestedFrequency = frequency
+        if (frequency > 0) onLog("亿连 BLE：仪表指定热点频率 $frequency MHz")
+        startP2pGroup()
+    }
+
+    /** 状态 1：加入仪表给出的直连设备。之后和扫码直连一样，蓝牙断开不影响。 */
+    private fun joinCluster(net: EasyConnBleFrames.ClusterNet?) {
+        if (net == null || !net.isP2p || (net.name.isEmpty() && net.mac.isEmpty()))
+            return fail("仪表要求的连接方式（${net?.mode ?: "未说明"}）还不支持蓝牙配网，请改用扫码连接")
+        main.removeCallbacks(connectTimeout)
+        child = EasyConnP2pLink(
+            context, EasyConnQr.P2p(net.name, net.mac.ifEmpty { null }, null),
+            ClusterLink.Callbacks(
+                onStatus = { onStatus(it, true) }, onLog = onLog, onFailed = ::fail,
+                onRoute = { route -> if (!closed) { routeDelivered = true; onRoute(route) } },
+            ),
+        ).also { it.start() }
+    }
+
+    /** 状态 0：仪表说已在同一个局域网。找不到时退回手机建组（以前对状态 0 的做法）。 */
+    private fun findOnLan(frequency: Int) {
+        onStatus("正在当前网络里查找仪表…", true)
+        val giveUp = Runnable {
+            discovery?.close()
+            discovery = null
+            if (gatt == null) return@Runnable fail("没在当前网络里找到仪表，蓝牙也断开了：请重试，或改用扫码连接")
+            onLog("亿连 BLE：当前网络里没找到仪表，改由手机建网")
+            main.removeCallbacks(connectTimeout)
+            main.postDelayed(connectTimeout, 40_000)
+            startPhoneGroup(frequency)
+        }
+        main.removeCallbacks(connectTimeout)
+        main.postDelayed(giveUp, LAN_TIMEOUT_MS)
+        discovery = EasyConnDiscovery(context, null, onLog) { found ->
+            val route = EasyConnDiscovery.route(context, found, device.name, ClusterRoute.Wake(attempts = 10, retryDelayMs = 1_000))
+            if (closed || routeDelivered || discovery == null) return@EasyConnDiscovery
+            if (route == null) return@EasyConnDiscovery onLog("亿连 BLE：找到仪表，但手机没有同一网段的地址")
+            main.removeCallbacks(giveUp)
+            routeDelivered = true
+            discovery?.close()
+            discovery = null
+            onRoute(route)
+        }.also { it.start() }
     }
 
     private fun startP2pGroup() {
@@ -434,7 +657,7 @@ class EasyConnBleLink(
         if (ssid.isEmpty() || pwd.isEmpty() || iface.isEmpty()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val freq = group.frequency
-            if (freq in 1..4999) return false
+            if (requestedFrequency > 0) { if (freq != requestedFrequency) return false } else if (freq in 1..4999) return false
         }
         return findLocalIpv4(iface) != null
     }
@@ -466,37 +689,44 @@ class EasyConnBleLink(
     private fun createGroupInternal() {
         val manager = p2pManager ?: return
         val channel = p2pChannel ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val ssid = "DIRECT-EC-${randomDigits(4)}"
-            val pwd = randomPassphrase(12)
-            val config = runCatching {
-                WifiP2pConfig.Builder()
-                    .setNetworkName(ssid)
-                    .setPassphrase(pwd)
-                    .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
-                    .build()
-            }.getOrNull()
-            if (config != null) {
-                onLog("亿连 P2P：创建 5GHz 组主 $ssid")
-                manager.createGroup(channel, config, object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() {
-                        if (!closed) {
-                            onLog("亿连 P2P：5GHz 组主创建请求成功，等待接口就绪")
-                            main.post(groupPollTask)
-                        }
-                    }
-
-                    override fun onFailure(reason: Int) {
-                        retryIfBusy(reason, "创建 5GHz 组主") {
-                            onLog("亿连 P2P：5GHz 组主失败（$reason），回退到默认创建")
-                            createDefaultGroup()
-                        }
-                    }
-                })
-                return
+        // 频率和频段只能设一个；仪表指定了频率就照它
+        val frequency = requestedFrequency
+        val label = if (frequency > 0) "$frequency MHz" else "5GHz"
+        val ssid = "DIRECT-EC-${randomDigits(4)}"
+        val config = runCatching {
+            WifiP2pConfig.Builder()
+                .setNetworkName(ssid)
+                .setPassphrase(randomPassphrase(12))
+                .apply {
+                    if (frequency > 0) setGroupOperatingFrequency(frequency)
+                    else setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
+                }
+                .build()
+        }.getOrNull() ?: return createFallbackGroup()
+        onLog("亿连 P2P：创建 $label 组主 $ssid")
+        manager.createGroup(channel, config, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {
+                if (!closed) {
+                    onLog("亿连 P2P：$label 组主创建请求成功，等待接口就绪")
+                    main.post(groupPollTask)
+                }
             }
-        }
-        createDefaultGroup()
+
+            override fun onFailure(reason: Int) {
+                retryIfBusy(reason, "创建 $label 组主") {
+                    onLog("亿连 P2P：$label 组主失败（$reason），回退")
+                    createFallbackGroup()
+                }
+            }
+        })
+    }
+
+    /** 指定频率建不了就退回 5GHz，5GHz 也不行就用系统默认。 */
+    private fun createFallbackGroup() {
+        if (requestedFrequency > 0) {
+            requestedFrequency = 0
+            createGroupInternal()
+        } else createDefaultGroup()
     }
 
     private fun createDefaultGroup() {
@@ -542,9 +772,9 @@ class EasyConnBleLink(
         if (!apInfoSent) {
             apInfoSent = true
             main.removeCallbacks(groupPollTask)
-            onLog("亿连 P2P：热点就绪 ssid=$ssid iface=$iface ip=${local.hostAddress}，通过蓝牙下发 (0x52)")
+            onLog("亿连 P2P：热点就绪 ssid=$ssid iface=$iface，通过蓝牙下发 (0x52)")
             onStatus("已建热点 $ssid，等待仪表连入…", true)
-            enqueueFrame(EasyConnBleFrames.apInfoFrame(ssid, pwd))
+            enqueueFrame(EasyConnBleFrames.apInfoFrame(ssid, pwd, ip = if (wantsPhoneIp) local.hostAddress else null))
         }
     }
 
@@ -569,7 +799,7 @@ class EasyConnBleLink(
         routeDelivered = true
         deliveredRemoteIp = remoteIpStr
         main.removeCallbacks(connectTimeout)
-        onLog("亿连链路就绪：$iface ${local.hostAddress} → ${remote.hostAddress}")
+        onLog("亿连链路就绪：$iface")
         onRoute(route)
     }
 
@@ -581,33 +811,24 @@ class EasyConnBleLink(
     }.getOrNull()
 
     private fun enqueueFrame(frame: ByteArray) {
-        if (closed) return
-        for (chunk in EasyConnBleFrames.chunks(frame, 20)) {
+        if (closed || gatt == null) return
+        val bytes = if (channel?.encoded == true) EasyConnBleFrames.mapPayload(frame, EasyConnBleCodec::encode) else frame
+        for (chunk in EasyConnBleFrames.chunks(bytes, 20)) {
             writeQueue.addLast(chunk)
         }
         pumpWrites()
     }
 
-    @Suppress("DEPRECATION")
     private fun pumpWrites() {
         if (closed || writeInFlight) return
         val g = gatt ?: return
-        val ch = characteristic ?: return
+        val ch = writeChar ?: return
         val chunk = writeQueue.pollFirst() ?: return
-        val writeType = if ((ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
-            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-        } else {
-            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        }
+        val writeType = if (unconfirmedWrites) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         writeInFlight = true
         val ok = try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                g.writeCharacteristic(ch, chunk, writeType) == BluetoothStatusCodes.SUCCESS
-            } else {
-                ch.writeType = writeType
-                ch.value = chunk
-                g.writeCharacteristic(ch)
-            }
+            g.writeCharacteristic(ch, chunk, writeType) == BluetoothStatusCodes.SUCCESS
         } catch (_: SecurityException) {
             false
         }
@@ -617,20 +838,6 @@ class EasyConnBleLink(
             return
         }
         main.postDelayed(writeTimeout, 5_000)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun writeDescriptorCompat(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, value: ByteArray): Boolean {
-        return try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                g.writeDescriptor(descriptor, value) == BluetoothStatusCodes.SUCCESS
-            } else {
-                descriptor.value = value
-                g.writeDescriptor(descriptor)
-            }
-        } catch (_: SecurityException) {
-            false
-        }
     }
 
     private fun onMain(g: BluetoothGatt, action: () -> Unit) {
@@ -660,19 +867,20 @@ class EasyConnBleLink(
         if (closed) return
         closed = true
         main.removeCallbacksAndMessages(null)
-        writeQueue.clear()
-        assembler.reset()
+        discovery?.close()
+        discovery = null
+        child?.close()
+        child = null
+        afterBond = null
+        if (bondReceiverRegistered) {
+            bondReceiverRegistered = false
+            runCatching { context.unregisterReceiver(bondReceiver) }
+        }
         if (receiverRegistered) {
             receiverRegistered = false
             runCatching { context.unregisterReceiver(p2pReceiver) }
         }
-        val activeGatt = gatt
-        gatt = null
-        characteristic = null
-        if (activeGatt != null) {
-            runCatching { activeGatt.disconnect() }
-            runCatching { activeGatt.close() }
-        }
+        closeGatt()
         val manager = p2pManager
         val channel = p2pChannel
         p2pManager = null
@@ -694,7 +902,16 @@ class EasyConnBleLink(
     }
 
     companion object {
+        private const val MAX_CONNECT_RETRIES = 3
+        private const val RECONNECT_DELAY_MS = 200L
+        private const val HANDSHAKE_DELAY_MS = 1_000L
+        private const val NO_REPLY_MS = 6_000L
+        private const val GIVE_UP_MS = 12_000L
+        private const val NO_BUILD_NET_MS = 10_000L
+        private const val LAN_TIMEOUT_MS = 12_000L
         private val random = SecureRandom()
+
+        private fun shortId(uuid: UUID) = uuid.toString().substring(4, 8)
 
         fun permissions(scan: Boolean): Array<String> = if (scan) {
             arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.NEARBY_WIFI_DEVICES)

@@ -120,7 +120,7 @@ class VehiclesTest {
     @Test
     fun easyConnWifiFamilyUsesTwoThousandBitKeysAndCarWithinCanvases() {
         val family = Vehicles.all.filter { it.link is LinkSpec.ClusterWifi && it.protocol is ProtocolSpec.Pxc }
-        assertEquals(22, family.size)
+        assertEquals(21, family.size)
         for (v in family) assertEquals(2048, variant(v).identityKeyBits)
         assertEquals(VideoSpec(1024, 608, 30, 4_000_000), Vehicles.HONDA_NWG150.video)
         assertEquals(VideoSpec(448, 736, 30, 3_500_000), Vehicles.CFMOTO_800MTX.video)
@@ -437,6 +437,9 @@ class VehiclesTest {
         // 450RR 做法的配置留作诊断页退路和对照基准，不再出现在车型列表
         assertFalse(Vehicles.KOVE_450RR_MAN_ISLAND_1 in Vehicles.all)
         assertTrue(Vehicles.EASYRIDE.experimental)
+        // 亿连骑行先扫码；诊断页的 450RR 做法只用蓝牙
+        assertTrue((Vehicles.EASYRIDE.link as LinkSpec.EasyConnBle).qrFirst)
+        assertFalse((Vehicles.KOVE_450RR_MAN_ISLAND_1.link as LinkSpec.EasyConnBle).qrFirst)
     }
 
     @Test
@@ -446,8 +449,10 @@ class VehiclesTest {
         assertEquals(Vehicles.EASYRIDE, man1.profile)
         assertTrue("亿连仪表" in man1.referenceModels.orEmpty())
         assertEquals(Vehicles.EASYRIDE, VehicleCatalog.search("450R 24 款").single().profile)
+        assertEquals(Vehicles.EASYRIDE, VehicleCatalog.search("450RR 高性能版").single().profile)
+        assertNull(Vehicles.byId(Vehicles.KOVE_450RR_HP_ID))
         val all450rr = VehicleCatalog.search("450RR").map { it.profile }
-        assertEquals(setOf(Vehicles.EASYRIDE, Vehicles.KOVE_450RR_MAN_ISLAND_2, Vehicles.KOVE_450RR_HP), all450rr.toSet())
+        assertEquals(setOf(Vehicles.EASYRIDE, Vehicles.KOVE_450RR_MAN_ISLAND_2), all450rr.toSet())
         assertEquals(all450rr.size, all450rr.toSet().size)
         assertEquals(Vehicles.KOVE_450RR_MAN_ISLAND_2, VehicleCatalog.search("曼岛二代").single().profile)
     }

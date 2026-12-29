@@ -24,7 +24,7 @@ object EasyConnDialects {
     const val EASYRIDE_PACKAGE = "net.easyconn.carman.easyride"
     const val SUNDIRO_HONDA_PACKAGE = "com.sundirohonda.app"
 
-    /** 通用亿连（CarWithin `EASYCONN_TCP`）：春风、贝纳利、无极、升仕 368/703、钱江、凯越 450RR 高性能版等。 */
+    /** 通用亿连（CarWithin `EASYCONN_TCP`）：春风、贝纳利、无极、升仕 368/703、钱江等。 */
     val GENERIC = PxcVariant(
         hostPackage = CARWITHIN_PACKAGE,
         identityKeyBits = 2048,

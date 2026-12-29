@@ -243,6 +243,7 @@ sealed interface LinkSpec {
     /**
      * 亿连 / CarbitLink 蓝牙配网：手机按蓝牙名或亿连服务 UUID 找到仪表，经 GATT 握手后
      * 手机建 5GHz Wi-Fi 直连组，把热点名和密码发给仪表，仪表连入后回报自己的 IP。
+     * [qrFirst] 时先扫仪表上的二维码（按码里写的加入仪表热点或 Wi‑Fi 直连），蓝牙配网是第二个入口。
      */
     data class EasyConnBle(
         /** 这款车仪表的蓝牙广播名前缀。 */
@@ -250,8 +251,9 @@ sealed interface LinkSpec {
         /** 亿连方案通用的名称关键字。 */
         val nameKeywords: List<String> = listOf("CARBIT", "EASYCONN"),
         override val prepareHint: String = "在仪表上打开「连接设置 → WIFI连接」页面",
+        val qrFirst: Boolean = false,
     ) : LinkSpec {
-        override val label get() = "蓝牙 + Wi‑Fi 直连"
+        override val label get() = if (qrFirst) "扫码或蓝牙 + Wi‑Fi" else "蓝牙 + Wi‑Fi 直连"
     }
 
     /** 凯越尔雅 GATT 配网，手机建立本地 Wi-Fi 并从仪表读取 TCP 目标地址。 */

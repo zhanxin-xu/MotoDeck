@@ -13,13 +13,15 @@ import kotlinx.coroutines.flow.StateFlow
  * - 亿连蓝牙配网：仪表的蓝牙地址和蓝牙名；
  * - 加入仪表的 Wi‑Fi 直连组：仪表的 Wi‑Fi 直连设备地址和设备名；
  * - 连仪表热点：没有可扫描的设备，[address] 是 [hotspot] 生成的固定值，名称只用于显示；
- * - ThinkerRide 蓝牙模式：仪表的蓝牙地址和蓝牙名，可选扫码后加密保存的热点。
+ * - ThinkerRide 蓝牙模式：仪表的蓝牙地址和蓝牙名，可选扫码后加密保存的热点；
+ * - 亿连扫码：[address] 是由二维码里的设备名或热点名生成的固定值，连法在 [easyConn]。
  */
 data class ClusterDevice(
     val address: String,
     val name: String,
     val thinkerFlags: Int? = null,
     val thinkerNetwork: ThinkerNetwork? = null,
+    val easyConn: EasyConnBinding? = null,
 ) {
     val isHotspot get() = address.startsWith(HOTSPOT_PREFIX)
 
@@ -50,7 +52,11 @@ interface ClusterLink {
 }
 
 /** 连接页的扫描结果。 */
-data class ScanState(val devices: List<ClusterDevice> = emptyList(), val status: String = "", val scanning: Boolean = false)
+data class ScanState(
+    val devices: List<ClusterDevice> = emptyList(), val status: String = "", val scanning: Boolean = false,
+    /** [devices] 里不能确定是仪表的那些地址，只能由用户选，不自动连。 */
+    val unsure: Set<String> = emptySet(),
+)
 
 /** 连接页用的扫描器（添加车辆、重新绑定时）。 */
 interface ClusterScanner {
@@ -64,10 +70,15 @@ interface ClusterScanner {
 object ClusterLinks {
     fun open(context: Context, spec: LinkSpec, device: ClusterDevice, phoneId: () -> String, callbacks: ClusterLink.Callbacks): ClusterLink =
         when (spec) {
-            is LinkSpec.EasyConnBle -> EasyConnBleLink(
-                context, device, phoneId(), { message, _ -> callbacks.onStatus(message) },
-                callbacks.onLog, callbacks.onRoute, callbacks.onFailed,
-            )
+            is LinkSpec.EasyConnBle -> when {
+                device.easyConn != null -> EasyConnQrLink(context, device.easyConn, callbacks)
+                // 用户没让记住热点密码：用手机当前连着的仪表热点
+                device.isHotspot -> ClusterHotspotLink(context, ClusterHotspotLink.Rule(scanHint = true), callbacks)
+                else -> EasyConnBleLink(
+                    context, device, phoneId(), { message, _ -> callbacks.onStatus(message) },
+                    callbacks.onLog, callbacks.onRoute, callbacks.onFailed,
+                )
+            }
             is LinkSpec.KoveBle -> KoveBleLink(context, device, callbacks)
             is LinkSpec.LeqiBle -> LeqiBleLink(context, device, callbacks)
             is LinkSpec.ClusterWifi -> if (device.isHotspot) {
@@ -82,12 +93,12 @@ object ClusterLinks {
     fun scanner(context: Context, spec: LinkSpec): ClusterScanner? = when (spec) {
         is LinkSpec.EasyConnBle -> EasyConnBleLink.Scanner(context, spec)
         is LinkSpec.KoveBle -> EasyConnBleLink.Scanner(
-            context, KoveBleLink.SERVICE,
+            context, setOf(KoveBleLink.SERVICE),
             { name -> name.startsWith("KY_", ignoreCase = true) || name.startsWith("iTE", ignoreCase = true) },
             "凯越", KoveBleLink::binding,
         )
         // 乐骑机车按蓝牙名认仪表（另有服务器下发的名单，拿不到）；仪表广播 AAA0 服务时也认
-        is LinkSpec.LeqiBle -> EasyConnBleLink.Scanner(context, null, LeqiBleLink::matchesName, "乐骑")
+        is LinkSpec.LeqiBle -> EasyConnBleLink.Scanner(context, emptySet(), LeqiBleLink::matchesName, "乐骑")
         is LinkSpec.ClusterWifi -> WifiDirectClientLink.Scanner(context, spec)
         is LinkSpec.ThinkerRide -> if (spec.wifiOnly) null else ThinkerRideBle.Scanner(context)
     }
@@ -105,7 +116,7 @@ object ClusterLinks {
     const val WIFI_OFF = "请开启手机 Wi‑Fi 后再使用"
 
     /**
-     * 连接前是否要先确认手机 Wi‑Fi 开着。只有亿连蓝牙配网要：手机建 Wi‑Fi 直连组，Wi‑Fi 关着时系统一律拒绝。
+     * 连接前是否要先确认手机 Wi‑Fi 开着。只有亿连（蓝牙配网和扫码）要：直连组和仪表热点都由系统 Wi‑Fi 管，关着时一律拒绝。
      * 其余方式不在这里拦：凯越、乐骑能改用手机热点，加入仪表直连组的和思骑有自己的提示。
      */
     fun needsWifiOn(spec: LinkSpec): Boolean = spec is LinkSpec.EasyConnBle
