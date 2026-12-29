@@ -89,6 +89,7 @@ import dev.motodeck.dock.LandscapeMode
 import dev.motodeck.dock.QuickApps
 import dev.motodeck.launch.AppLog
 import dev.motodeck.launch.Launcher
+import dev.motodeck.launch.Pairing
 import dev.motodeck.launch.WifiState
 import dev.motodeck.session.DisplaySession
 import dev.motodeck.session.ProjectionService
@@ -161,7 +162,7 @@ fun MainScreen(open: (Page) -> Unit) {
     // 仪表已断开：投屏中断开（如熄火），虚拟屏还在，等用户「重新连接」（交互设计 5.2）
     val end = lastEnd
     val disconnected = cluster == null && end?.projecting == true
-    // 主界面原地直连失败：还没出画面就结束了，留在主界面展示原因并给「重试连接 / 重新扫描」出口
+    // 主界面原地直连失败：还没出画面就结束了，留在主界面展示原因并给「重试连接 / 重新绑定」出口
     val connectFailed = cluster == null && end != null && !end.projecting && !end.end.everStreamed &&
         current != null && end.vehicle.id == current.modelId
     // 手机 Wi‑Fi 没开：先弹窗，打开后接着连
@@ -229,7 +230,10 @@ fun MainScreen(open: (Page) -> Unit) {
             work { if (!Launcher.keepAlive(ctx)) AppLog.i("保持运行：没有打开 USB 调试") }
         }
         else if (outdoorTip != null) Banner(outdoorTip, Moto.Yellow, "去处理") { open(Page.RunCheck) }
-        launchError?.let { if (!running && !launching) Banner(it, Moto.Red) }
+        launchError?.let {
+            if (running || launching) return@let
+            if (remember(tick, rev, it) { Pairing.isPaired(ctx) }) Banner(it, Moto.Red) else Banner("还没有配对，或配对已失效", Moto.Red, "去配对") { open(Page.Pair) }
+        }
         ScreenArea(display, current, running, onFullscreen = { open(Page.Fullscreen) }, onClose = {
             // 正在连仪表 / 投屏时先确认；没连仪表直接关
             if (cluster != null) confirmClose = true else work { ProjectionService.clearLastEnd(); ProjectionService.closeDisplay(ctx) }
@@ -663,7 +667,7 @@ private fun MainButton(
         hasCluster && streaming -> Triple("断开仪表", true) { work { ProjectionService.detachCluster() } }
         hasCluster -> Triple("取消", true) { work { ProjectionService.detachCluster() } }
         vehicle == null -> Triple("添加车辆", true) { open(Page.SelectModel()) }
-        // 已绑定车辆统一在主界面原地一键直连（不跳二级页），出问题时下方给「重新扫描」进连接页排查
+        // 已绑定车辆统一在主界面原地一键直连（不跳二级页），出问题时下方给「重新绑定」进连接页排查
         disconnected -> Triple("重新连接", true) { onConnectCurrent() }
         connectFailed -> Triple("重试连接", true) { onConnectCurrent() }
         else -> Triple("连接仪表", true) { onConnectCurrent() }
@@ -674,7 +678,7 @@ private fun MainButton(
         shape = RoundedCornerShape(14.dp),
         colors = if (hasCluster) ButtonDefaults.buttonColors(containerColor = Moto.CardHigh, contentColor = Moto.Text) else ButtonDefaults.buttonColors(),
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-    val rebindLabel = if (vehicle?.profile?.link is LinkSpec.ThinkerRide) "切换连接方式" else "重新扫描"
+    val rebindLabel = if (vehicle?.profile?.link is LinkSpec.ThinkerRide) "切换连接方式" else "重新绑定"
     if (disconnected && !hasCluster && vehicle != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -687,13 +691,16 @@ private fun MainButton(
         }
     } else if (connectFailed && !hasCluster && vehicle != null && lastEnd != null) {
         val thinkerRide = vehicle.profile?.link is LinkSpec.ThinkerRide
-        Text(clusterFailureText(lastEnd.end, vehicle.name, thinkerRide), fontSize = 12.sp, color = Moto.Red)
+        val failure = clusterFailureText(lastEnd.end, vehicle.name, thinkerRide, hint.orEmpty())
+        val bluetoothOff = vehicle.profile?.link?.let(ClusterLinks::usesBluetooth) == true && rememberBluetoothOff()
+        Text(failure, fontSize = 12.sp, color = Moto.Red)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (vehicle.device.isHotspot || thinkerRide || wifiOff) {
                 Link("打开 Wi‑Fi 设置", fontSize = 13.sp) {
                     ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
+            if (bluetoothOff && "蓝牙" in failure) BluetoothOnLink(13.sp)
             Link(rebindLabel, fontSize = 13.sp) { open(Page.Connect(ConnectMode.Rebind(vehicle.id))) }
             Link("忽略", color = Moto.TextDim, fontSize = 13.sp) { ProjectionService.clearLastEnd() }
         }

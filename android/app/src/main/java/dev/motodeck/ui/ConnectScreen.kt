@@ -59,6 +59,7 @@ import dev.motodeck.garage.ClusterConnect
 import dev.motodeck.garage.Garage
 import dev.motodeck.garage.SavedVehicle
 import dev.motodeck.launch.AppLog
+import dev.motodeck.launch.Pairing
 import dev.motodeck.launch.WifiState
 import dev.motodeck.session.ProjectionService
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +80,7 @@ private sealed interface Step {
  * 已绑定时按记住的仪表直连不扫描；添加和重新绑定时扫描，附近只有一块按名称规则认出的仪表就直接连，不让用户选。
  */
 @Composable
-fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit) {
+fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onPair: () -> Unit, onConnected: () -> Unit) {
     val saved = when (mode) {
         is ConnectMode.Bound -> Garage.byId(mode.vehicleId)
         is ConnectMode.Rebind -> Garage.byId(mode.vehicleId)
@@ -151,7 +152,7 @@ fun ConnectScreen(mode: ConnectMode, onBack: () -> Unit, onConnected: () -> Unit
     val launching by Starter.launching.collectAsState()
     val readiness = connectionReadiness(daemon?.let { DaemonClient.isCurrent(it) } == true, launching)
     if (readiness != ConnectionReadiness.READY) {
-        ConnectionStartup(profile.title, readiness, previous)
+        ConnectionStartup(profile.title, readiness, onPair, previous)
         return
     }
     val selected = if (thinker != null) {
@@ -180,9 +181,13 @@ internal fun connectionReadiness(current: Boolean, launching: Boolean) = when {
 }
 
 @Composable
-private fun ConnectionStartup(title: String, readiness: ConnectionReadiness, onBack: () -> Unit) {
+private fun ConnectionStartup(title: String, readiness: ConnectionReadiness, onPair: () -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
+    // 启动时才发现配对失效的，也会更新到这里
+    val pairedState by Pairing.paired.collectAsState()
+    val paired = pairedState ?: Pairing.isPaired(ctx)
     val error by Starter.lastError.collectAsState()
+    val wifi = rememberWifiConnected()
     BackHandler(onBack = onBack)
     Column(
         Modifier.fillMaxSize().background(Moto.Bg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
@@ -193,10 +198,17 @@ private fun ConnectionStartup(title: String, readiness: ConnectionReadiness, onB
         if (readiness == ConnectionReadiness.STARTING) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text("正在启动后台服务，启动后将继续连接。", fontSize = 15.sp)
+        } else if (!paired) {
+            // 没配对时启动一定失败，和 Wi‑Fi 无关：只给配对入口
+            Text("手机还没有和 MotoDeck 配对，或系统已经让之前的配对失效。配对一次后就能启动后台服务。", fontSize = 15.sp)
+            Button(onClick = onPair, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("去配对") }
         } else {
-            Text("后台服务尚未就绪。请先连接可信的 Wi‑Fi，启动服务后再连接仪表。", fontSize = 15.sp)
+            Text(
+                if (wifi) "后台服务还没有启动，启动后再连接仪表。" else "后台服务还没有启动。启动需要连着 Wi‑Fi，可以连家里的 Wi‑Fi 或朋友的热点。",
+                fontSize = 15.sp,
+            )
             error?.let { Text(it, fontSize = 14.sp, color = Moto.Red) }
-            WifiSettingsLink()
+            if (!wifi) WifiSettingsLink()
             Button(onClick = { Starter.launch(ctx) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
                 Text(if (error == null) "启动后台服务" else "重试启动")
             }
@@ -238,6 +250,8 @@ private fun ConnectFlow(
     val lastEnd by ProjectionService.lastEnd.collectAsState()
     // 进页面前留下的结束记录不算这次的失败
     val staleEnd = remember { ProjectionService.lastEnd.value }
+
+    val bluetoothOff = ClusterLinks.usesBluetooth(spec) && rememberBluetoothOff()
 
     val scope = rememberCoroutineScope()
     // 手机 Wi‑Fi 没开：先弹窗，打开后接着连这块仪表
@@ -357,7 +371,7 @@ private fun ConnectFlow(
         val s = step
         if (s is Step.Connecting && !e.end.everStreamed) {
             if (thinkerRide) AppLog.i("ThinkerRide：连接失败（${if (e.end.linkLost) "网络或蓝牙断开" else "未开始推流"}）")
-            step = Step.Failed(clusterFailureText(e.end, saved?.name, thinkerRide), s.device)
+            step = Step.Failed(clusterFailureText(e.end, saved?.name, thinkerRide, spec.prepareHint), s.device)
         }
     }
 
@@ -445,12 +459,15 @@ private fun ConnectFlow(
                         Text("连接 ›", color = Moto.Accent)
                     }
                 }
-                if (!scan.scanning && scan.devices.isEmpty()) Text(
+                if (!scan.scanning && scan.devices.isEmpty() && bluetoothOff) {
+                    Text("手机蓝牙没有打开，找不到仪表。", fontSize = 14.sp, color = Moto.Yellow)
+                    BluetoothOnLink { scanner.start(showAll) }
+                } else if (!scan.scanning && scan.devices.isEmpty()) Text(
                     when {
                         wifi != null -> "没找到仪表。请确认已${spec.prepareHint}、手机 Wi‑Fi 已打开，然后重新扫描。"
                         easyConn?.qrFirst == true -> "没找到仪表。请确认仪表停在投屏页面、手机蓝牙已打开，然后重新扫描；仪表显示二维码时请改用扫码连接。"
                         thinkerRide -> "没找到仪表蓝牙。请确认仪表停在手机互联页面、手机蓝牙已打开，然后重新扫描。"
-                        else -> "没找到仪表。请确认仪表停在 WIFI连接 页面、手机蓝牙已打开，然后重新扫描。"
+                        else -> "没找到仪表。请确认已${spec.prepareHint}，然后重新扫描。"
                     },
                     fontSize = 14.sp, color = Moto.Yellow,
                 )
@@ -474,6 +491,7 @@ private fun ConnectFlow(
             is Step.Failed -> {
                 Text(s.reason, fontSize = 15.sp, color = Moto.Red)
                 if (s.device.isHotspot || thinkerRide) WifiSettingsLink()
+                if (bluetoothOff && "蓝牙" in s.reason) BluetoothOnLink()
                 if (easyConn?.qrFirst == true) {
                     Link("重新扫码连接 ›") { useQr() }
                     if (s.device.easyConn != null) Link("改用蓝牙连接 ›") { useBluetooth(null) }
@@ -518,24 +536,28 @@ internal fun WifiSettingsLink() {
     Link("打开 Wi‑Fi 设置") { ctx.startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-/** [ClusterSession] 重试用尽时给原因加的前缀；ThinkerRide 不自动重试，提示里去掉它。 */
+/** [ClusterSession] 重试用尽时给原因加的前缀，提示里去掉它。 */
 private const val RETRY_FAILED = "画面推送恢复失败（"
 
-/** 失败原因说成「在仪表上做什么」（体验约定 3）；技术细节在日志里。供连接页和主界面原地直连共用。 */
-internal fun clusterFailureText(end: ClusterSession.End, vehicleName: String?, thinkerRide: Boolean): String {
-    val r = end.reason
+/**
+ * 失败原因说成「在仪表上做什么」（体验约定 3）；技术细节在日志里。供连接页和主界面原地直连共用。
+ * 原因里已经写明该做什么（带「请」）的原样显示；没写的按这台车的 [prepareHint] 提示，各家仪表的页面名字不一样。
+ */
+internal fun clusterFailureText(end: ClusterSession.End, vehicleName: String?, thinkerRide: Boolean, prepareHint: String): String {
+    val r = end.reason.let { if (it.startsWith(RETRY_FAILED) && it.endsWith("）")) it.substring(RETRY_FAILED.length, it.length - 1) else it }
     return when {
         r == ClusterLinks.WIFI_OFF -> "$r。"
         // 思骑连接层自行处理通道重接，显示具体原因。
-        thinkerRide -> (if (r.startsWith(RETRY_FAILED) && r.endsWith("）")) r.substring(RETRY_FAILED.length, r.length - 1) else r) + "。"
+        thinkerRide -> "$r。"
+        "权限" in r -> "缺少蓝牙或附近设备权限：$r"
+        "开启蓝牙" in r || "开启手机蓝牙" in r -> "请先打开手机蓝牙。"
+        "请" in r -> "$r。"
         // 亿连骑行的连接层报错已经写明该做什么
         "扫码" in r || "二维码" in r -> "$r。"
         // 亿连 Wi‑Fi 族的连接层报错已经写明该做什么
         "仪表热点" in r || "Wi‑Fi 直连" in r || "直连组" in r -> "$r。"
         "蓝牙已断开" in r || "连接异常" in r || "超时" in r ->
-            (vehicleName?.let { "没连上「$it」的仪表。" } ?: "没连上仪表。") + "请确认仪表已打开、停在 WIFI连接 页面，然后重试。"
-        "权限" in r -> "缺少蓝牙或附近设备权限：$r"
-        "开启蓝牙" in r -> "请先打开手机蓝牙。"
+            (vehicleName?.let { "没连上「$it」的仪表。" } ?: "没连上仪表。") + "请确认仪表已打开，按这一步准备好再重试：$prepareHint。"
         "热点" in r || "Wi-Fi Direct" in r -> "$r。如果开着个人热点，先关掉再试。"
         else -> "连接失败：$r"
     }

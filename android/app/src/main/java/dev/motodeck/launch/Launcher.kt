@@ -53,7 +53,7 @@ object Launcher {
             }
 
             val ports = AdbMdns.discoverPorts(ctx, AdbMdns.CONNECT, 12_000)
-            if (ports.isEmpty()) return fail("没找到无线调试端口")
+            if (ports.isEmpty()) return fail("没找到无线调试端口。请在开发者选项里把「无线调试」关掉再打开，然后重试")
 
             MotoAdbManager.reset()
             var adb = MotoAdbManager.get(ctx)
@@ -63,13 +63,13 @@ object Launcher {
                     if (adb.connect("127.0.0.1", p) || adb.isConnected) { port = p; break }
                 } catch (e: AdbPairingRequiredException) {
                     Pairing.markUnpaired(ctx)
-                    return fail("还没有配对：先在 App 里点「配对」")
+                    return fail("还没有配对，或配对已失效：请打开 MotoDeck 点「去配对」")
                 } catch (e: Exception) {
                     AppLog.e("127.0.0.1:$p 连接失败", e)
                     MotoAdbManager.reset(); adb = MotoAdbManager.get(ctx)
                 }
             }
-            if (port < 0) return fail("所有端口都连不上")
+            if (port < 0) return fail("连不上本机的无线调试。请在开发者选项里把「无线调试」关掉再打开，然后重试")
             AppLog.i("✅ adb 自连成功 127.0.0.1:$port")
 
             if (!t.canWrite()) {
@@ -80,9 +80,9 @@ object Launcher {
             // libadb 却一直收不到流结束而永久阻塞，导致后面的开关恢复没有执行
             val out = shellWithTimeout(adb, Protocol.launchCommand(ctx.applicationInfo.uid, ctx.packageName) + debugShellSuffix, 10_000) { DaemonClient.get() != null }
             AppLog.i("拉起：$out")
-            if (!DaemonClient.await(8000)) return fail("8 秒内没收到守护进程 Binder（$out）")
+            if (!DaemonClient.await(8000)) return fail("后台服务没有启动成功，请重试；还不行请到「设置 → 诊断与日志」复制日志反馈")
             val info = DaemonClient.hello()
-            if (!DaemonClient.isCurrent(info)) return fail("守护进程版本不一致")
+            if (!DaemonClient.isCurrent(info)) return fail("后台服务还是旧版本，请重试；还不行请重启手机")
             ok = true
             Pairing.markPaired(ctx)
             // 自动拉起不临时打开 USB 调试：自动启动只在它本来就常开时进行（交互设计 4.6）。

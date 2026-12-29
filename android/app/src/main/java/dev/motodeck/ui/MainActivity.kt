@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
                     brand = page.brand, onBack = back, onBrand = { open(Page.SelectModel(it)) },
                     onPick = { id, brand -> open(Page.Connect(ConnectMode.Add(id, brand))) },
                 )
-                is Page.Connect -> ConnectScreen(page.mode, onBack = back, onConnected = done)
+                is Page.Connect -> ConnectScreen(page.mode, onBack = back, onPair = { open(Page.Pair) }, onConnected = done)
                 is Page.VehicleSettings -> VehicleSettingsScreen(page.id, open = open, onBack = back)
                 Page.Guide -> GuideScreen(open = open)
                 Page.RunCheck -> RunCheckScreen(guide = false, open = open, onBack = back)
