@@ -67,6 +67,21 @@ class SavedVehicleJsonTest {
         assertFalse((checkNotNull(rebound.profile).link as LinkSpec.ThinkerRide).wifiOnly)
     }
 
+    @Test fun easyConnBindingRoundTripsAndOldVehiclesHaveNone() {
+        val old = SavedVehicle("v1", "车", "easyride", "AA:BB", "KY")
+        assertFalse(SavedVehicleJson.write(old).has("easyConn"))
+        assertNull(SavedVehicleJson.read(SavedVehicleJson.write(old)).easyConn)
+        val stored = """{"type":"p2p","name":"CAR-01"}"""
+        val v = old.boundTo(dev.motodeck.cluster.link.ClusterDevice("p2p:CAR-01", "CAR-01", easyConn = dev.motodeck.cluster.link.EasyConnBinding.restore(stored)))
+        val back = SavedVehicleJson.read(SavedVehicleJson.write(v))
+        assertEquals(v, back)
+        assertEquals(stored, back.device.easyConn?.persisted)
+        // 改绑蓝牙仪表后不留扫码信息
+        assertNull(v.boundTo(dev.motodeck.cluster.link.ClusterDevice("AA:BB", "KY")).easyConn)
+        // 认不出的内容当作没有，车辆照样读得出来
+        assertNull(SavedVehicleJson.read(SavedVehicleJson.write(old).put("easyConn", "???")).easyConn)
+    }
+
     @Test fun insetsDefaultToFullScreenAndFollowTheVehicle() {
         val old = SavedVehicleJson.read(legacy(""","screenShape":8"""))
         assertEquals(ScreenInsets.NONE, old.insets)

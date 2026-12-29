@@ -218,6 +218,11 @@ private fun ConnectFlow(
     val koveBle = spec is LinkSpec.KoveBle
     // 乐骑：只列蓝牙名认得的仪表，由用户自己选（乐骑机车也这样），换了仪表就改绑
     val leqiBle = spec is LinkSpec.LeqiBle
+    val easyConn = spec as? LinkSpec.EasyConnBle
+    // 亿连骑行：先扫码，用户说仪表没有二维码才扫蓝牙
+    var scanQr by remember { mutableStateOf(easyConn?.qrFirst == true) }
+    // 二维码写明了仪表的蓝牙地址：扫到它就连
+    var wantedBle by remember { mutableStateOf<String?>(null) }
     // 没有可靠名称规则的车型只能列出附近全部设备，由用户自己选
     val mustShowAll = wifi != null && wifi.namePattern == null
     var showAll by remember { mutableStateOf(mustShowAll) }
@@ -282,8 +287,23 @@ private fun ConnectFlow(
             connect(binding)
         } else {
             step = Step.Scanning
-            scanner?.start(showAll)
+            if (!scanQr) scanner?.start(showAll)
         }
+    }
+
+    fun useBluetooth(address: String?) {
+        scanQr = false
+        wantedBle = address
+        showAll = address != null
+        step = Step.Scanning
+        scanner?.start(showAll)
+    }
+
+    fun useQr() {
+        scanner?.stop()
+        scanQr = true
+        wantedBle = null
+        step = Step.Scanning
     }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -293,9 +313,16 @@ private fun ConnectFlow(
     LaunchedEffect(Unit) { if (granted) begin() else ask.launch(ClusterLinks.permissions(spec)) }
     DisposableEffect(Unit) { onDispose { scanner?.stop() } }
 
-    // 附近只有一块符合的仪表时直接连（体验约定 2）
+    // 附近只有一块符合的仪表时直接连（体验约定 2）；拿不准是不是仪表的设备只列出来
     LaunchedEffect(scan?.scanning, scan?.devices?.size) {
-        if (scan != null && step == Step.Scanning && !showAll && !koveBle && !leqiBle && !thinkerRide && wifi?.autoConnect != false && !scan.scanning && scan.devices.size == 1) connect(scan.devices.first())
+        if (scan == null || step != Step.Scanning || scanQr) return@LaunchedEffect
+        val wanted = wantedBle
+        if (wanted != null) {
+            scan.devices.firstOrNull { it.address.equals(wanted, ignoreCase = true) }?.let(::connect)
+            return@LaunchedEffect
+        }
+        val sure = scan.devices.filter { it.address !in scan.unsure }
+        if (!showAll && !koveBle && !leqiBle && !thinkerRide && wifi?.autoConnect != false && !scan.scanning && sure.size == 1) connect(sure.first())
     }
     // 成功：添加车辆时这时才保存；重新绑定时替换；回主界面
     LaunchedEffect(succeeded) {
@@ -310,7 +337,7 @@ private fun ConnectFlow(
                 if (existed) Toast.makeText(ctx, "这块仪表已经是「${v.name}」", Toast.LENGTH_LONG).show()
             }
             is ConnectMode.Rebind -> Garage.rebind(mode.vehicleId, device, shape)
-            is ConnectMode.Bound -> if ((koveBle || leqiBle || thinkerRide) && saved?.device != device) {
+            is ConnectMode.Bound -> if ((koveBle || leqiBle || thinkerRide || easyConn != null) && saved?.device != device) {
                 Garage.rebind(mode.vehicleId, device, shape)
             } else {
                 Garage.touch(mode.vehicleId)
@@ -379,7 +406,13 @@ private fun ConnectFlow(
             return@Column
         }
         when (val s = step) {
-            Step.Scanning -> if (scanner == null || scan == null) {
+            Step.Scanning -> if (scanQr) {
+                EasyConnQrOption(
+                    modelId = profile.id, openAtOnce = mode !is ConnectMode.Bound,
+                    onDevice = ::connect, onBluetooth = ::useBluetooth,
+                )
+                Link("仪表没有二维码？用蓝牙连接 ›") { useBluetooth(null) }
+            } else if (scanner == null || scan == null) {
                 Text("思骑出行 · Wi‑Fi 连接", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Text("请确认手机连的是自己仪表的热点，提示无法上网时选择保持连接。", fontSize = 14.sp, color = Moto.TextDim)
                 ThinkerQrOption(scanIfOffline = mode !is ConnectMode.Bound) {
@@ -395,8 +428,9 @@ private fun ConnectFlow(
                     Text(if (scan.scanning) scan.status else "", Modifier.weight(1f), fontSize = 13.sp, color = Moto.TextDim)
                     Link("重新扫描", Modifier.padding(start = 12.dp), enabled = !scan.scanning) { scanner.start(showAll) }
                 }
-                if ((wifi != null && !mustShowAll) || koveBle) {
-                    Link(if (showAll) "只显示认得的仪表" else "找不到？显示附近全部设备") { showAll = !showAll; scanner.start(showAll) }
+                if (easyConn?.qrFirst == true) Link("改用扫码连接 ›") { useQr() }
+                if ((wifi != null && !mustShowAll) || koveBle || easyConn != null) {
+                    Link(if (showAll) "只显示认得的仪表" else "找不到？显示附近全部设备") { showAll = !showAll; wantedBle = null; scanner.start(showAll) }
                 }
                 if (scan.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (scan.devices.size > 1) Text("附近有 ${scan.devices.size} 块仪表，选你的那一块：", fontSize = 14.sp)
@@ -414,6 +448,7 @@ private fun ConnectFlow(
                 if (!scan.scanning && scan.devices.isEmpty()) Text(
                     when {
                         wifi != null -> "没找到仪表。请确认已${spec.prepareHint}、手机 Wi‑Fi 已打开，然后重新扫描。"
+                        easyConn?.qrFirst == true -> "没找到仪表。请确认仪表停在投屏页面、手机蓝牙已打开，然后重新扫描；仪表显示二维码时请改用扫码连接。"
                         thinkerRide -> "没找到仪表蓝牙。请确认仪表停在手机互联页面、手机蓝牙已打开，然后重新扫描。"
                         else -> "没找到仪表。请确认仪表停在 WIFI连接 页面、手机蓝牙已打开，然后重新扫描。"
                     },
@@ -439,13 +474,17 @@ private fun ConnectFlow(
             is Step.Failed -> {
                 Text(s.reason, fontSize = 15.sp, color = Moto.Red)
                 if (s.device.isHotspot || thinkerRide) WifiSettingsLink()
+                if (easyConn?.qrFirst == true) {
+                    Link("重新扫码连接 ›") { useQr() }
+                    if (s.device.easyConn != null) Link("改用蓝牙连接 ›") { useBluetooth(null) }
+                }
                 if (thinkerRide) {
                     ThinkerQrOption { connect(withNetwork(s.device, it)) }
                     if (s.device.thinkerNetwork != null) {
                         Link("仅用当前 Wi‑Fi 连接") { connect(s.device.copy(thinkerNetwork = null)) }
                     }
                 }
-                Button(onClick = { if (scanner == null) connect(s.device) else begin() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
+                Button(onClick = { if (scanner == null || s.device.easyConn != null) connect(s.device) else begin() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
             }
         }
         if (step is Step.Connecting || step is Step.Failed) CopyDebugLog()
@@ -489,6 +528,8 @@ internal fun clusterFailureText(end: ClusterSession.End, vehicleName: String?, t
         r == ClusterLinks.WIFI_OFF -> "$r。"
         // 思骑连接层自行处理通道重接，显示具体原因。
         thinkerRide -> (if (r.startsWith(RETRY_FAILED) && r.endsWith("）")) r.substring(RETRY_FAILED.length, r.length - 1) else r) + "。"
+        // 亿连骑行的连接层报错已经写明该做什么
+        "扫码" in r || "二维码" in r -> "$r。"
         // 亿连 Wi‑Fi 族的连接层报错已经写明该做什么
         "仪表热点" in r || "Wi‑Fi 直连" in r || "直连组" in r -> "$r。"
         "蓝牙已断开" in r || "连接异常" in r || "超时" in r ->

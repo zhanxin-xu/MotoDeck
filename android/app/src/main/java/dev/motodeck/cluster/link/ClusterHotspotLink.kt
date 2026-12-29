@@ -37,6 +37,8 @@ class ClusterHotspotLink(
         val preferActive: Boolean = false,
         /** 状态和日志里怎么称呼这个网络。 */
         val label: String = "仪表热点",
+        /** 找不到时提示也可以重新扫码（亿连骑行）。 */
+        val scanHint: Boolean = false,
     ) {
         companion object {
             fun of(hotspot: LinkSpec.ClusterWifi.Hotspot) = Rule(gateway = hotspot.gateway)
@@ -58,7 +60,7 @@ class ClusterHotspotLink(
                 val reason = when {
                     candidates.size > 1 -> "同时连着多个 Wi‑Fi，认不出哪个是${rule.label}"
                     rule.gateway != null -> "没找到${rule.label}（网关 ${rule.gateway}），请先在系统 Wi‑Fi 里连上${rule.label}"
-                    else -> "没找到${rule.label}，请先在系统 Wi‑Fi 里连上${rule.label}"
+                    else -> "没找到${rule.label}，请先在系统 Wi‑Fi 里连上${rule.label}" + if (rule.scanHint) "，或在「重新绑定」里重新扫码" else ""
                 }
                 return@post fail(reason)
             }

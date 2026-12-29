@@ -22,4 +22,10 @@ class WifiOffTextTest {
         val end = ClusterSession.End(ClusterLinks.WIFI_OFF, everStreamed = false, linkLost = true)
         assertEquals("请开启手机 Wi‑Fi 后再使用。", clusterFailureText(end, "我的车", thinkerRide = false))
     }
+
+    /** 连接层让用户改用扫码时，不能被「超时」「热点」等通用说法盖掉。 */
+    @Test fun qrAdviceIsShownAsIs() {
+        for (reason in listOf("蓝牙配网超时：请改用扫码连接", "二维码里的热点名无效"))
+            assertEquals("$reason。", clusterFailureText(ClusterSession.End(reason, everStreamed = false, linkLost = true), "我的车", thinkerRide = false))
+    }
 }

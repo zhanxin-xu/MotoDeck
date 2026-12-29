@@ -28,4 +28,9 @@ data class ClusterRoute(
     val peerName: String? = null,
     /** 连接层读到的仪表能力标记，由对应协议解释（如乐骑：仪表是否提供 `aaa9` / `aaaa` 蓝牙特征）；多数连接方式为空。 */
     val features: Set<String> = emptySet(),
-)
+    /** 主动唤醒仪表时用的参数，只有连接方式比协议默认更清楚时才给；null 表示照协议默认。 */
+    val wake: Wake? = null,
+) {
+    /** [port] 是仪表自己公布的唤醒端口，null 表示用协议默认端口。 */
+    data class Wake(val port: Int? = null, val attempts: Int, val retryDelayMs: Long)
+}

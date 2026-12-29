@@ -437,6 +437,9 @@ class VehiclesTest {
         // 450RR 做法的配置留作诊断页退路和对照基准，不再出现在车型列表
         assertFalse(Vehicles.KOVE_450RR_MAN_ISLAND_1 in Vehicles.all)
         assertTrue(Vehicles.EASYRIDE.experimental)
+        // 亿连骑行先扫码；诊断页的 450RR 做法只用蓝牙
+        assertTrue((Vehicles.EASYRIDE.link as LinkSpec.EasyConnBle).qrFirst)
+        assertFalse((Vehicles.KOVE_450RR_MAN_ISLAND_1.link as LinkSpec.EasyConnBle).qrFirst)
     }
 
     @Test

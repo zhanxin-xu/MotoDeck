@@ -169,8 +169,12 @@ object Vehicles {
     val EASYRIDE = VehicleProfile(
         id = "easyride", brand = GENERIC_BRAND, model = "亿连骑行通用",
         video = VideoSpec(width = 640, height = 352, fps = 30, bitrate = 4_194_304),
-        // 亿连骑行列出附近所有有名字的蓝牙设备；这里先认亿连服务 UUID 和常见名字，找不到时用「显示全部」
-        link = LinkSpec.EasyConnBle(namePrefixes = listOf("KY")),
+        // 和亿连骑行一样先扫码、蓝牙是第二个入口。亿连骑行列出附近所有有名字的蓝牙设备；
+        // 这里先认亿连服务 UUID 和常见名字，找不到时用「显示全部」
+        link = LinkSpec.EasyConnBle(
+            namePrefixes = listOf("KY"), qrFirst = true,
+            prepareHint = "在仪表上打开显示二维码的手机投屏页面（有的叫「WIFI连接」）",
+        ),
         protocol = ProtocolSpec.EasyRide(),
         status = VehicleProfile.Status.PORTED_UNTESTED,
         doc = "docs/vehicles/easyride.md",
