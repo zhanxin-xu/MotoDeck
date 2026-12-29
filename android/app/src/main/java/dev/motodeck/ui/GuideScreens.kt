@@ -289,9 +289,7 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
     val enteredAt = remember { android.os.SystemClock.elapsedRealtime() }
     val pairedAt by Pairing.pairedAt.collectAsState()
     val progress by PairingProgress.state.collectAsState()
-    var tick by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose {} }
-    val wifi = remember(tick) { WifiState.isConnected(ctx) }
+    val wifi = rememberWifiConnected()
     LaunchedEffect(Unit) { if (guide && Pairing.isPaired(ctx)) onPaired() }
     LaunchedEffect(pairedAt) { if (pairedAt > enteredAt) onPaired() }
     // 还在找弹窗时每秒刷新，找了一阵（SLOW_SEARCH_MS）还没找到就把处理办法摆出来
@@ -328,17 +326,23 @@ fun PairScreen(guide: Boolean, onBack: () -> Unit, onPaired: () -> Unit) {
                     Text("打开开发者选项（开在旁边）")
                 }
             }
-            if (!wifi) Text("请先连上 Wi‑Fi：系统只在连着 Wi‑Fi 时允许打开无线调试。", fontSize = 13.sp, color = Moto.Yellow)
+            if (!wifi) {
+                Text("请先连上 Wi‑Fi：系统只在连着 Wi‑Fi 时允许打开无线调试。", fontSize = 13.sp, color = Moto.Yellow)
+                WifiSettingsLink()
+            }
             return@Column
         }
-        Text("让 MotoDeck 连上本机的调试服务。一部手机只做一次，约 1 分钟。点「开始配对」会打开开发者选项，然后：", fontSize = 14.sp, color = Moto.TextDim)
+        Text("让 MotoDeck 连上本机的调试服务，约 1 分钟。覆盖安装不用重配；超过 7 天没启动过，系统可能会让配对失效，再配一次就好。点「开始配对」会打开开发者选项，然后：", fontSize = 14.sp, color = Moto.TextDim)
         listOf(
             "点「无线调试」这几个字，进入它的页面，打开里面的开关（有的手机列表上也有开关，只拨它不够，一定要点进去）",
             "在这个页面点「使用配对码配对设备」（小米叫「输入配对码配对设备」），会弹出 6 位配对码，弹窗不要关",
             "下拉通知栏，展开 MotoDeck 的通知，点「输入配对码」，填弹窗上的 6 位数字",
         ).forEachIndexed { i, s -> Text("${i + 1}. $s", fontSize = 16.sp) }
         Link("看图文教程（每一步都有截图）") { tutorial = true }
-        if (!wifi) Text("请先连上 Wi‑Fi：系统只在连着 Wi‑Fi 时允许打开无线调试。", fontSize = 14.sp, color = Moto.Yellow)
+        if (!wifi) {
+            Text("请先连上 Wi‑Fi：系统只在连着 Wi‑Fi 时允许打开无线调试。", fontSize = 14.sp, color = Moto.Yellow)
+            WifiSettingsLink()
+        }
         Button(
             onClick = { start() },
             enabled = wifi, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
@@ -486,6 +490,9 @@ private fun FirstLaunchScreen(onBack: () -> Unit, onDone: () -> Unit) {
     val error by Starter.lastError.collectAsState()
     val daemon by DaemonClient.state.collectAsState()
     val running = daemon?.let { DaemonClient.isCurrent(it) } == true
+    val pairedState by Pairing.paired.collectAsState()
+    val paired = pairedState ?: Pairing.isPaired(ctx)
+    val wifi = rememberWifiConnected()
     LaunchedEffect(Unit) { if (!running) Starter.launch(ctx) }
     LaunchedEffect(running, launching) { if (running && !launching) onDone() }
 
@@ -498,7 +505,13 @@ private fun FirstLaunchScreen(onBack: () -> Unit, onDone: () -> Unit) {
         }
         if (!launching && error != null) {
             Text(error ?: "", fontSize = 15.sp, color = Moto.Red)
-            Button(onClick = { Starter.launch(ctx) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
+            // 没配对时重试也一定失败：回第 2 步
+            if (!paired) {
+                Button(onClick = onBack, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("去配对") }
+            } else {
+                if (!wifi) WifiSettingsLink()
+                Button(onClick = { Starter.launch(ctx) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("重试") }
+            }
         }
     }
 }

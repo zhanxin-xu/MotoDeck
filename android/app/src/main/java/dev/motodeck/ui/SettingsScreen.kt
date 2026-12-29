@@ -66,6 +66,7 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
     val daemon by DaemonClient.state.collectAsState()
     val running = daemon?.let { DaemonClient.isCurrent(it) } == true
     val launching by Starter.launching.collectAsState()
+    val launchError by Starter.lastError.collectAsState()
     val display by ProjectionService.current.collectAsState()
     val vehicles by Garage.vehicles.collectAsState()
     var confirmStop by remember { mutableStateOf(false) }
@@ -105,7 +106,7 @@ fun SettingsScreen(open: (Page) -> Unit, onBack: () -> Unit) {
             }
         }
         if (running) Entry("停止后台服务", "会关闭虚拟屏、断开仪表，关回临时打开的 USB 调试") { confirmStop = true }
-        else Entry(if (launching) "启动中…" else "启动后台服务", if (WifiState.isConnected(ctx)) "约 5 秒" else "需要连着 Wi‑Fi") {
+        else Entry(if (launching) "启动中…" else "启动后台服务", launchError?.takeIf { !launching } ?: if (WifiState.isConnected(ctx)) "约 5 秒" else "需要连着 Wi‑Fi") {
             if (!launching) Starter.launch(ctx)
         }
         Entry("重新配对", "配对失效时用") { open(Page.Pair) }

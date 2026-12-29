@@ -121,6 +121,13 @@ object ClusterLinks {
      */
     fun needsWifiOn(spec: LinkSpec): Boolean = spec is LinkSpec.EasyConnBle
 
+    /** 找仪表要不要用手机蓝牙：蓝牙关着时提示打开。 */
+    fun usesBluetooth(spec: LinkSpec): Boolean = when (spec) {
+        is LinkSpec.EasyConnBle, is LinkSpec.KoveBle, is LinkSpec.LeqiBle -> true
+        is LinkSpec.ThinkerRide -> !spec.wifiOnly
+        is LinkSpec.ClusterWifi -> false
+    }
+
     /** 连接页需要申请的运行时权限。 */
     fun permissions(spec: LinkSpec): Array<String> = when (spec) {
         is LinkSpec.EasyConnBle, is LinkSpec.KoveBle, is LinkSpec.LeqiBle -> EasyConnBleLink.permissions(scan = true)

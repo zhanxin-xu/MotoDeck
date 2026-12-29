@@ -219,7 +219,7 @@ object RunChecks {
             }
             add(Item(
                 Id.PAIRED, Group.REQUIRED, "已配对",
-                "让 MotoDeck 能连本机的调试服务，一部手机只做一次",
+                "让 MotoDeck 能连本机的调试服务。超过 7 天没启动过，系统可能会让配对失效，要重新配一次",
                 Pairing.isPaired(ctx), action = "去配对",
             ))
             add(Item(

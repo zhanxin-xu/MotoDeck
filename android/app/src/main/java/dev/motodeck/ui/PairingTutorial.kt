@@ -49,7 +49,7 @@ fun PairingTutorial(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TopBar("图文配对教程", onBack)
-        Para("MotoDeck 靠手机自带的「无线调试」在后台拉起投屏服务，第一次使用时要和它配对一次。每部手机只做一次，大约 1 分钟。")
+        Para("MotoDeck 靠手机自带的「无线调试」在后台拉起投屏服务，第一次使用时要和它配对一次，大约 1 分钟。覆盖安装不用重配；超过 7 天没启动过，系统可能会让配对失效，再配一次就好。")
         Para("截图来自小米 HyperOS。其他品牌的菜单位置和名字可能略有不同，按相近的名字找就行。", dim = true)
 
         Heading("开始前")
