@@ -183,7 +183,7 @@ internal class EasyConnP2pLink(
         delivered = true
         main.removeCallbacks(timeout)
         stopDiscovery()
-        cb.onLog("亿连直连：${if (info.isGroupOwner) "手机" else "仪表"}是组主，$iface ${local.hostAddress} → ${remote.hostAddress}")
+        cb.onLog("亿连直连：${if (info.isGroupOwner) "手机" else "仪表"}是组主（$iface），两端地址已就绪")
         // 仪表刚入组时还没开始监听，等一下再唤醒
         main.postDelayed({
             if (!closed) cb.onRoute(ClusterRoute(iface, local, remote, "Wi‑Fi 直连 ${target.name}", peerName = target.name, wake = wake))

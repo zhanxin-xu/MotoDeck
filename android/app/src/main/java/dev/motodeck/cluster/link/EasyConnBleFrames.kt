@@ -95,7 +95,7 @@ object EasyConnBleFrames {
         return result
     }
 
-    /** 时间同步：小端 8 字节，值是当地时间的毫秒数（UTC 毫秒 + 时区偏移）。 */
+    /** 时间同步：小端 8 字节，值是当地时间的毫秒数（UTC 毫秒 + 时区偏移，含夏令时）。 */
     fun syncTimeFrame(utcMs: Long, zoneOffsetMs: Int): ByteArray =
         encode(CMD_SYNC_TIME, ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(utcMs + zoneOffsetMs).array())
 
@@ -111,15 +111,24 @@ object EasyConnBleFrames {
         val wantsPhoneIp get() = functions != null && functions and 8 != 0
     }
 
-    /** 不是握手回应、或长度不够时返回 null。多字节整数都是小端。 */
+    /**
+     * 不是握手回应、或长度不够时返回 null。多字节整数都是小端。
+     * 老仪表用手机发握手的同一个命令字 `0x30` 回 JSON；内容读不懂也算回应（能力未知），
+     * 只有手机自己那条被原样弹回来时不算。
+     */
     fun parseHello(frame: Frame): Hello? {
         val p = frame.payload
         val le = ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN)
         return when (frame.cmd) {
-            CMD_HANDSHAKE_REQ -> runCatching {
-                val json = JSONObject(frame.payloadText())
-                if (!json.has("supportFunction")) null else Hello(json.optInt("supportFunction"), needsVerify = json.optInt("blesdk") == 1)
-            }.getOrNull()
+            CMD_HANDSHAKE_REQ -> {
+                val json = runCatching { JSONObject(frame.payloadText()) }.getOrNull()
+                when {
+                    json == null -> Hello(null)
+                    json.has("supportFunction") -> Hello(json.optInt("supportFunction"), needsVerify = json.optInt("blesdk") == 1)
+                    json.has("phoneID") -> null
+                    else -> Hello(null, needsVerify = json.optInt("blesdk") == 1)
+                }
+            }
             // channel 4 + uuid 32 + pwd 32 + supportFunction 4 + blesdk 1 + wpn 1，后面可能还有品牌车型
             CMD_HANDSHAKE_RESP -> if (p.size < 74) null else
                 Hello(le.getInt(68), channel = le.getInt(0), needsVerify = p[72].toInt() == 1)
@@ -127,6 +136,10 @@ object EasyConnBleFrames {
             else -> null
         }
     }
+
+    /** 握手回应里有哪些字段，只列名字：值里有仪表的编号和口令，不能进日志。 */
+    fun helloFields(frame: Frame): String = if (frame.cmd != CMD_HANDSHAKE_REQ) "二进制" else
+        runCatching { JSONObject(frame.payloadText()).keys().asSequence().sorted().joinToString("/") }.getOrDefault("不是 JSON")
 
     /** 建网状态 `0x50`。[phoneApFrequency] 是仪表指定的手机热点频率（MHz），0 表示没指定。 */
     data class BuildNet(val status: Int, val phoneApFrequency: Int = 0, val cluster: ClusterNet? = null)

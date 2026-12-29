@@ -7,6 +7,7 @@ import dev.motodeck.cluster.link.ClusterDevice
 import dev.motodeck.cluster.protocol.thinkerride.ThinkerNetwork
 import dev.motodeck.cluster.link.ClusterLinks
 import dev.motodeck.cluster.link.EasyConnBinding
+import dev.motodeck.cluster.link.EasyConnQr
 import dev.motodeck.cluster.vehicle.ScreenInsets
 import dev.motodeck.cluster.vehicle.VehicleProfile
 import dev.motodeck.cluster.vehicle.Vehicles
@@ -93,7 +94,11 @@ internal object SavedVehicleJson {
         knownActivated = o.optBoolean("knownActivated") || o.optBoolean("thinkerActivated"),
         insets = readInsets(o.optJSONObject("insets")),
         easyConn = o.optString("easyConn").takeIf { it.isNotEmpty() }?.let(EasyConnBinding::restore),
-    )
+    ).let { v -> if (o.getString("modelId") == Vehicles.KOVE_450RR_HP_ID) wifiDirectToEasyConn(v) else v }
+
+    /** 450RR 高性能版以前记的是 Wi‑Fi 直连设备，并入亿连骑行通用后不能当成蓝牙地址，改成扫码直连的绑定，照旧按设备名直连。 */
+    private fun wifiDirectToEasyConn(v: SavedVehicle): SavedVehicle =
+        if (v.deviceName.isBlank()) v else v.boundTo(EasyConnBinding.device(EasyConnQr.P2p(v.deviceName, v.deviceAddress, null)))
 
     /** 逐边读，缺的按 0；超出范围的收回到允许的最大值。 */
     private fun readInsets(o: JSONObject?): ScreenInsets = ScreenInsets.Edge.entries.fold(ScreenInsets.NONE) { acc, edge ->

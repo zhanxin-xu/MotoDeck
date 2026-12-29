@@ -1,5 +1,7 @@
 # 凯越 450RR 高性能版
 
+> **2026-12-30 起并入[亿连骑行通用](easyride.md)**：车型列表不再单列，选车页「凯越」下的「亿连骑行通用」写着参考车型；已保存的车自动迁移，原来绑定的 Wi‑Fi 直连设备照旧按名称连接。原因：车友反馈本车型配置（仪表自己开 Wi‑Fi）搜不到仪表，官方软件是亿连骑行；按亿连蓝牙能搜到（蓝牙名 KY 开头），仪表对握手回了 118 字节的 `0x30`，旧版不认识这种回应而超时。新版已处理，**这款车上还没有投屏成功的记录**。`Vehicles.KOVE_450RR_HP` 已删除，下文保留作历史记录。
+
 - 车辆配置：`Vehicles.KOVE_450RR_HP`（id `kove-450rr-hp`）
 - 协议族：PXC（亿连 RV 投屏，TCP），方言 `EasyConnDialects.GENERIC`（CarWithin `EASYCONN_TCP`，通用亿连）；连接方式：仪表自己开 Wi‑Fi，手机加入（Wi‑Fi 直连）
 - 来源：CarWithin（xmz28，AGPL-3.0）上游 `4e2ebf2` + #271~#280 的 `InstrumentModel.KOVE_450RR_HP`（标题「凯越 450RR 高性能版（实验）」）、`StreamProfile.easyConn(800,480,30,3500000…)`、`TailingConnection.java` 的亿连路径

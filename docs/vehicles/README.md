@@ -55,7 +55,7 @@
 | [升仕 703RR](zontes-703rr.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [升仕 150D](zontes-150d.md) | PXC（ZONTES_150D） | 仪表 Wi‑Fi：Wi‑Fi 直连 / 热点 | 已移植，待实车测试 |
 | [钱江 SRT550](qj-srt550.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
-| [凯越 450RR 高性能版](kove-450rr-hp.md) | PXC（GENERIC） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
+| [凯越 450RR 高性能版](kove-450rr-hp.md) | PXC | 同亿连骑行通用 | 2026-12-30 起并入[亿连骑行通用](easyride.md)，待实车测试 |
 | [台铃 4.3 寸仪表车型](tailing-4-3in.md) | PXC 厂商分支（TAILING_DASH，JPEG） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [极核 6.2 寸仪表车型](zeeho-6-2in.md) | PXC 厂商分支（ZEEHO_LEGACY） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |
 | [极核 AE5i Pro](zeeho-ae5i-pro.md) | PXC 厂商分支（ZEEHO_FIXED） | 仪表 Wi‑Fi：Wi‑Fi 直连 | 已移植，待实车测试 |

@@ -243,6 +243,10 @@ class EasyConnBleLink(
         }
     }
 
+    private val noBuildNetTask = Runnable {
+        fail("仪表回应了蓝牙握手，但不支持用蓝牙配网：请把仪表切到显示二维码的投屏页面，改用扫码连接")
+    }
+
     private val bondReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
             val bonded = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
@@ -485,12 +489,12 @@ class EasyConnBleLink(
             EasyConnBleFrames.CMD_BUILD_NET -> onBuildNet(frame)
             EasyConnBleFrames.CMD_CAR_NET_INFO -> {
                 val ip = EasyConnBleFrames.parseCarIpv4(frame.payload)
-                onLog("亿连 BLE：收到仪表网络信息 (0x53) ip=$ip")
+                onLog("亿连 BLE：收到仪表网络信息 (0x53)${if (ip == null) "，里面没有可用的地址" else ""}")
                 if (ip != null) deliverRoute(ip)
             }
             EasyConnBleFrames.CMD_SYNC_TIME -> {
                 val now = System.currentTimeMillis()
-                enqueueFrame(EasyConnBleFrames.syncTimeFrame(now, TimeZone.getDefault().rawOffset))
+                enqueueFrame(EasyConnBleFrames.syncTimeFrame(now, TimeZone.getDefault().getOffset(now)))
             }
             EasyConnBleFrames.CMD_QUERY_TIME ->
                 enqueueFrame(EasyConnBleFrames.queryTimeFrame(SimpleDateFormat("dd.MM.yyyy HH:mm:ss:zzz", Locale.US).format(Date())))
@@ -502,14 +506,18 @@ class EasyConnBleLink(
         val hello = EasyConnBleFrames.parseHello(frame)
         val cmd = "0x${frame.cmd.toString(16)}"
         // 有的蓝牙模块会把手机发的内容原样弹回来，那不是仪表的回应
-        if (hello == null && frame.cmd == EasyConnBleFrames.CMD_HANDSHAKE_REQ) return onLog("亿连 BLE：收到 $cmd，不是握手回应，忽略")
+        if (hello == null && frame.cmd == EasyConnBleFrames.CMD_HANDSHAKE_REQ) return onLog("亿连 BLE：收到手机自己发的握手 ($cmd)，忽略")
         if (greeted) return onLog("亿连 BLE：又收到握手回应 ($cmd)，忽略")
         greeted = true
         for (task in listOf(noReplyTask, giveUpTask)) main.removeCallbacks(task)
-        onLog("亿连 BLE：收到握手回应 ($cmd，${frame.payload.size} 字节)，能力 ${hello?.functions ?: "未知"}，channel ${hello?.channel ?: "未知"}")
+        onLog("亿连 BLE：收到握手回应 ($cmd，${frame.payload.size} 字节，字段 ${EasyConnBleFrames.helloFields(frame)})，能力 ${hello?.functions ?: "未知"}，channel ${hello?.channel ?: "未知"}")
         if (frame.cmd == EasyConnBleFrames.CMD_HANDSHAKE_RESP_HUD)
             return fail("这块仪表的蓝牙只接收导航信息，不能用来投屏：请把仪表切到显示二维码的投屏页面，改用扫码连接")
-        if (hello?.canBuildNet == false) onLog("亿连 BLE：仪表没有声明支持蓝牙配网，仍然试一次")
+        if (hello?.canBuildNet != true) {
+            // 亿连骑行遇到没声明的仪表不会请求建网；试一次，没回应就早点告诉用户换扫码，不等到总超时
+            onLog("亿连 BLE：仪表没有声明支持蓝牙配网，仍然试一次")
+            main.postDelayed(noBuildNetTask, NO_BUILD_NET_MS)
+        }
         wantsPhoneIp = hello?.wantsPhoneIp == true
         if (hello?.needsVerify == true) enqueueFrame(EasyConnBleFrames.verifyResultFrame())
         onStatus("蓝牙握手成功，正在请求建网…", true)
@@ -524,7 +532,7 @@ class EasyConnBleLink(
     private fun onBuildNet(frame: EasyConnBleFrames.Frame) {
         val net = EasyConnBleFrames.parseBuildNet(frame.payload)
         greeted = true
-        for (task in listOf(noReplyTask, giveUpTask)) main.removeCallbacks(task)
+        for (task in listOf(noReplyTask, giveUpTask, noBuildNetTask)) main.removeCallbacks(task)
         // 已经按仪表的回答开始建网，之后重复的状态不再处理
         if (p2pStarted || child != null || discovery != null) return onLog("亿连 BLE：建网中又收到 0x50 status=${net?.status}，忽略")
         main.removeCallbacks(buildNetRetryTask)
@@ -764,7 +772,7 @@ class EasyConnBleLink(
         if (!apInfoSent) {
             apInfoSent = true
             main.removeCallbacks(groupPollTask)
-            onLog("亿连 P2P：热点就绪 ssid=$ssid iface=$iface ip=${local.hostAddress}，通过蓝牙下发 (0x52)")
+            onLog("亿连 P2P：热点就绪 ssid=$ssid iface=$iface，通过蓝牙下发 (0x52)")
             onStatus("已建热点 $ssid，等待仪表连入…", true)
             enqueueFrame(EasyConnBleFrames.apInfoFrame(ssid, pwd, ip = if (wantsPhoneIp) local.hostAddress else null))
         }
@@ -791,7 +799,7 @@ class EasyConnBleLink(
         routeDelivered = true
         deliveredRemoteIp = remoteIpStr
         main.removeCallbacks(connectTimeout)
-        onLog("亿连链路就绪：$iface ${local.hostAddress} → ${remote.hostAddress}")
+        onLog("亿连链路就绪：$iface")
         onRoute(route)
     }
 
@@ -899,6 +907,7 @@ class EasyConnBleLink(
         private const val HANDSHAKE_DELAY_MS = 1_000L
         private const val NO_REPLY_MS = 6_000L
         private const val GIVE_UP_MS = 12_000L
+        private const val NO_BUILD_NET_MS = 10_000L
         private const val LAN_TIMEOUT_MS = 12_000L
         private val random = SecureRandom()
 

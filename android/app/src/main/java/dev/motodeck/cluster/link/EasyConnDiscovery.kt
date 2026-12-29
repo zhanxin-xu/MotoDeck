@@ -67,7 +67,7 @@ internal class EasyConnDiscovery(
             override fun onServiceUpdated(service: NsdServiceInfo) {
                 if (closed) return
                 val address = service.hostAddresses.firstNotNullOfOrNull { it as? Inet4Address } ?: return
-                log("亿连局域网发现：找到仪表 ${address.hostAddress}:${service.port}")
+                log("亿连局域网发现：找到仪表，端口 ${service.port}")
                 found(Found(address, service.port))
             }
         }

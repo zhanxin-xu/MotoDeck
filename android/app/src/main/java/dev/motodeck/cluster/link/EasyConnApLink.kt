@@ -59,7 +59,7 @@ internal class EasyConnApLink(
                 properties = props
                 if (local() == null) return
                 when {
-                    ap.ip != null -> deliver(InetAddress.getByName(ap.ip) as Inet4Address, null)
+                    ap.ip != null -> deliver(InetAddress.getByName(ap.ip) as Inet4Address, null, fromCode = true)
                     first || discovery == null -> discover(n)
                 }
             }
@@ -94,7 +94,7 @@ internal class EasyConnApLink(
     private fun gateway(): Inet4Address? = properties?.dhcpServerAddress
         ?: properties?.routes?.firstNotNullOfOrNull { r -> (r.gateway as? Inet4Address)?.takeIf { r.isDefaultRoute && !it.isAnyLocalAddress } }
 
-    private fun deliver(remote: Inet4Address, port: Int?) {
+    private fun deliver(remote: Inet4Address, port: Int?, fromCode: Boolean = false) {
         val n = network ?: return
         val local = local() ?: return
         if (closed || delivered) return
@@ -103,7 +103,7 @@ internal class EasyConnApLink(
         discovery?.close()
         discovery = null
         val iface = properties?.interfaceName.orEmpty()
-        cb.onLog("亿连热点：已连上，$iface ${local.hostAddress} → ${remote.hostAddress}")
+        cb.onLog("亿连热点：已连上（$iface），仪表地址来自${if (fromCode) "二维码" else if (port != null) "局域网发现" else "网关"}")
         cb.onRoute(
             ClusterRoute(
                 iface, local, remote, "仪表热点", bind = { n.bindSocket(it) },

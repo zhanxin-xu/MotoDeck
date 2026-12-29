@@ -61,6 +61,11 @@ class EasyConnBleFramesTest {
         assertFalse(old.wantsPhoneIp || old.needsVerify)
         // 手机自己的握手被原样弹回来，不能当成仪表的回应
         assertNull(hello(0x30, """{"phoneType":0,"phoneID":"x"}""".toByteArray()))
+        // 老仪表的 0x30 回应：字段不全或读不懂也算回应，否则会一直等到超时
+        assertEquals(EasyConnBleFrames.Hello(null), hello(0x30, """{"uuid":"u","pwd":"p"}""".toByteArray()))
+        assertEquals(EasyConnBleFrames.Hello(null), hello(0x30, ByteArray(118) { 1 }))
+        val fields = EasyConnBleFrames.helloFields(EasyConnBleFrames.Frame(0x30, """{"uuid":"id-1","pwd":"secret","supportFunction":2}""".toByteArray()))
+        assertEquals("pwd/supportFunction/uuid", fields)
         assertFalse(checkNotNull(hello(0x58, ByteArray(100))).canBuildNet)
     }
 
